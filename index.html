@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="Cayenne Paris">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="format-detection" content="telephone=no">
-  <meta name="description" content="Cayenne de Paris : acces a votre espace membre et a l'espace du bureau pour les presences, les evenements et le suivi annuel.">
+  <meta name="description" content="Portail numérique de la Cayenne de Paris : présences, espaces du bureau et raccourcis de gestion.">
   <link rel="manifest" href="site.webmanifest">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
@@ -51,16 +51,17 @@
       .spaces{grid-template-columns:1fr;gap:16px}.space{padding:20px}.description{font-size:14px;margin-bottom:20px;max-width:none}.action{font-size:15px}
     }
     @media(max-width:360px){.hero-inner,main{padding-left:16px;padding-right:16px}.logo{width:235px}h1{font-size:34px}.space{padding:18px}}
-  </style>
+  .management{margin-top:38px}.management .intro{align-items:center}.management .space h2{font-size:21px}.management .badge{background:#edf1f3;color:#4b5a65}.management .action{background:var(--green)}.management .action:hover{background:var(--green-dark)}.pending{margin-top:auto;color:var(--muted);font-size:14px}.tools-btn{border:1px solid var(--line);border-radius:8px;padding:12px 16px;background:white;color:var(--wine);font:inherit;font-weight:700;cursor:pointer}.tool-link[hidden],[hidden]{display:none!important}.settings{padding:20px;margin-top:18px;border:1px solid var(--line);border-radius:8px;background:white}.settings label{display:block;font-weight:650;margin-top:14px}.settings input:not([type=file]){width:100%;padding:12px;border:1px solid #aeb8c3;border-radius:6px;font:inherit}.settings p{color:var(--muted);font-size:14px;margin:12px 0}.settings .controls{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}.settings button{font:inherit;cursor:pointer}.settings .save{background:var(--wine);color:#fff;border:0;border-radius:7px;padding:12px 18px;font-weight:700}.settings .import{padding:10px 0;max-width:100%}.settings .status{color:var(--green);font-weight:600}.section-label{color:var(--wine);font-size:13px;font-weight:750;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px}
+</style>
 </head>
 <body>
   <header class="hero">
     <div class="hero-inner">
       <div>
         <img class="logo" src="assets/logo-paris.webp" alt="Union Compagnonnique Paris" width="640" height="371" decoding="async">
-        <p class="eyebrow">Presences et engagements</p>
+        <p class="eyebrow">Portail numérique</p>
         <h1>Cayenne de Paris</h1>
-        <p class="lead">Un seul accueil pour repondre aux evenements, suivre ses engagements et acceder au bureau.</p>
+        <p class="lead">Toutes les applications de la Cayenne réunies en un seul endroit : vie compagnonnique, administration et trésorerie.</p>
       </div>
       <img class="phone-icon" src="assets/icons/icon-512.png" alt="" width="512" height="512" aria-hidden="true" decoding="async">
     </div>
@@ -69,7 +70,7 @@
   <main>
     <section class="intro" aria-labelledby="intro-title">
       <div>
-        <h2 id="intro-title">Choisir votre espace</h2>
+        <h2 id="intro-title">Vie compagnonnique</h2>
         <p>Ajoutez cette page a l'ecran d'accueil du telephone pour ouvrir l'application plus vite.</p>
       </div>
     </section>
@@ -99,9 +100,29 @@
       </section>
     </nav>
 
+<section class="management" aria-labelledby="gestion-title">
+<div class="intro"><div><p class="section-label">Administration & trésorerie</p><h2 id="gestion-title">Mes outils de gestion</h2><p>Raccourcis personnels, conservés sur cet appareil.</p></div><button class="tools-btn" id="toggle-settings" type="button" aria-expanded="false" aria-controls="settings">Configurer les liens</button></div>
+<div class="spaces"><section class="space tool"><div class="badge" aria-hidden="true">C</div><h2>Comptabilité</h2><p class="description">BRED, Crédit Mutuel, La Poste, SumUp, bilan et rapprochements.</p><a class="action tool-link" data-key="compta" hidden>Ouvrir <span aria-hidden="true">→</span></a><p class="pending" data-pending="compta">Lien à configurer</p></section>
+<section class="space tool"><div class="badge" aria-hidden="true">C</div><h2>Caisse & Jour J</h2><p class="description">Encaissements, ventes et suivi des événements.</p><a class="action tool-link" data-key="caisse" hidden>Ouvrir <span aria-hidden="true">→</span></a><p class="pending" data-pending="caisse">Lien à configurer</p></section>
+<section class="space tool"><div class="badge" aria-hidden="true">Q</div><h2>Quittances de loyer</h2><p class="description">Édition, envoi et archivage des quittances.</p><a class="action tool-link" data-key="quittances" hidden>Ouvrir <span aria-hidden="true">→</span></a><p class="pending" data-pending="quittances">Lien à configurer</p></section>
+<section class="space tool"><div class="badge" aria-hidden="true">C</div><h2>Contrats de location</h2><p class="description">Génération et archivage des contrats PDF.</p><a class="action tool-link" data-key="contrats" hidden>Ouvrir <span aria-hidden="true">→</span></a><p class="pending" data-pending="contrats">Lien à configurer</p></section>
+<section class="space tool"><div class="badge" aria-hidden="true">R</div><h2>Réservations de chambres</h2><p class="description">Gestion des disponibilités et des réservations.</p><a class="action tool-link" data-key="reservation" hidden>Ouvrir <span aria-hidden="true">→</span></a><p class="pending" data-pending="reservation">Lien à configurer</p></section>
+<section class="space tool"><div class="badge" aria-hidden="true">R</div><h2>Registre locatif</h2><p class="description">Suivi des locataires et des chambres.</p><a class="action tool-link" data-key="registre" hidden>Ouvrir <span aria-hidden="true">→</span></a><p class="pending" data-pending="registre">Lien à configurer</p></section>
+<section class="space tool"><div class="badge" aria-hidden="true">C</div><h2>Caisse des jeunes</h2><p class="description">Suivi financier du Bureau des jeunes.</p><a class="action tool-link" data-key="jeunes" hidden>Ouvrir <span aria-hidden="true">→</span></a><p class="pending" data-pending="jeunes">Lien à configurer</p></section></div>
+<section class="settings" id="settings" hidden><h2>Configurer mes applications</h2><p>Collez les liens de vos applications ou importez le fichier de configuration. Les liens ne sont pas publiés sur le site. Chaque application doit conserver ses propres protections et autorisations Google.</p><form id="link-form"><label for="url-compta">Comptabilité</label><input id="url-compta" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
+<label for="url-caisse">Caisse & Jour J</label><input id="url-caisse" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
+<label for="url-quittances">Quittances de loyer</label><input id="url-quittances" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
+<label for="url-contrats">Contrats de location</label><input id="url-contrats" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
+<label for="url-reservation">Réservations de chambres</label><input id="url-reservation" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
+<label for="url-registre">Registre locatif</label><input id="url-registre" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
+<label for="url-jeunes">Caisse des jeunes</label><input id="url-jeunes" type="url" inputmode="url" placeholder="https://…" autocomplete="off"><div class="controls"><button type="submit" class="save">Enregistrer</button><button type="button" class="tools-btn" id="clear-links">Effacer les liens locaux</button></div></form><label for="import-config">Importer une configuration JSON</label><input class="import" id="import-config" type="file" accept=".json,application/json"><p class="status" id="settings-status" role="status"></p></section></section>
     <p class="install"><strong>Sur iPhone :</strong> ouvrez cette page dans Safari, touchez Partager, puis "Sur l'ecran d'accueil". L'icone "Cayenne Paris" apparaitra comme une application.</p>
   </main>
 
   <footer>Union Compagnonnique - Cayenne de Paris</footer>
+<script>
+(()=>{'use strict';const ids=["compta","caisse","quittances","contrats","reservation","registre","jeunes"];const key='uc-paris-local-links-v1';const settings=document.getElementById('settings');const toggle=document.getElementById('toggle-settings');const status=document.getElementById('settings-status');let links={};function valid(v){if(typeof v!=='string')return '';try{const u=new URL(v.trim());return u.protocol==='https:'&&['script.google.com','docs.google.com','drive.google.com','sites.google.com'].includes(u.hostname)&&!u.username&&!u.password?u.href:''}catch(e){return ''}}function clean(o){const r={};for(const id of ids){const v=valid(o&&o[id]);if(v)r[id]=v}return r}function render(){for(const id of ids){const a=document.querySelector('[data-key="'+id+'"]'),p=document.querySelector('[data-pending="'+id+'"]'),input=document.getElementById('url-'+id);a.hidden=!links[id];p.hidden=!!links[id];if(links[id])a.href=links[id];else a.removeAttribute('href');input.value=links[id]||''}}function save(o){links=clean(o);render();try{localStorage.setItem(key,JSON.stringify(links));status.textContent='Configuration enregistrée sur cet appareil.'}catch(e){status.textContent='Configuration active pour cette session seulement : stockage indisponible.'}}try{links=clean(JSON.parse(localStorage.getItem(key)||'{}'))}catch(e){}render();toggle.addEventListener('click',()=>{settings.hidden=!settings.hidden;toggle.setAttribute('aria-expanded',String(!settings.hidden));toggle.textContent=settings.hidden?'Configurer les liens':'Fermer les réglages'});document.getElementById('link-form').addEventListener('submit',e=>{e.preventDefault();const o={};for(const id of ids){const value=document.getElementById('url-'+id).value.trim();if(value&&!valid(value)){status.textContent='Lien HTTPS Google invalide : vérifiez les adresses.';return}o[id]=value}save(o)});document.getElementById('clear-links').addEventListener('click',()=>{if(confirm('Effacer les raccourcis de cet appareil ?'))save({})});document.getElementById('import-config').addEventListener('change',async e=>{try{const f=e.target.files[0];if(!f)return;const o=JSON.parse(await f.text());if(!o||typeof o!=='object'||Array.isArray(o)||!Object.keys(clean(o)).length)throw Error();save({...links,...clean(o)})}catch(err){status.textContent='Impossible de lire la configuration.'}finally{e.target.value=''}});
+})();
+</script>
 </body>
 </html>
