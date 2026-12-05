@@ -4,6 +4,10 @@
   <base target="_top">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <?!= include('Styles'); ?>
+  <style>
+    .member-young-cash-heading{margin-top:24px;align-items:flex-start}.member-young-cash-heading h2{margin-top:12px}.member-young-cash-heading .btn{flex:none}.member-young-cash-updated{margin:0 0 16px}.member-young-cash-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.member-young-cash-kpi{min-width:0}.member-young-cash-kpi .kpi-top{line-height:1.55;white-space:normal}.member-young-cash-kpi strong{font-size:clamp(20px,3vw,30px);line-height:1.3;overflow-wrap:anywhere;white-space:normal}.member-young-cash-kpi.primary{grid-column:1/-1;background:var(--green-soft);border-color:#c8e4d6}.member-young-cash-kpi.primary strong{color:var(--green)}
+    @media(max-width:700px){.member-young-cash-heading{flex-direction:column;align-items:stretch}.member-young-cash-heading .btn{width:100%;min-height:46px}.member-young-cash-grid{grid-template-columns:1fr;gap:12px}.member-young-cash-kpi{padding:18px}.member-young-cash-kpi .kpi-top{font-size:12px}.member-young-cash-kpi strong{font-size:24px}}
+  </style>
 </head>
 <body>
   <?!= include('Ui'); ?>
@@ -53,6 +57,7 @@
       <div class="button-row" id="memberTabs" role="tablist" aria-label="Navigation de mon espace">
         <button id="memberTabMain" class="btn secondary" type="button" role="tab" aria-selected="true" data-member-tab="main">Mes rendez-vous</button>
         <button id="memberTabDashboard" class="btn secondary" type="button" role="tab" aria-selected="false" data-member-tab="dashboard">Dashboard</button>
+        <button id="memberTabYoungCash" class="btn secondary" type="button" role="tab" aria-selected="false" data-member-tab="cash">Caisse des jeunes</button>
         <button id="memberTabSettings" class="btn secondary" type="button" role="tab" aria-selected="false" data-member-tab="settings">Paramètres</button>
       </div>
       <section id="memberMainPanel" role="tabpanel" aria-labelledby="memberTabMain">
@@ -67,6 +72,16 @@
           <div class="panel panel-pad"><div class="section-head"><div><h2>Activité mensuelle</h2><p>Événements et participations sur l’année.</p></div></div><div id="memberDashboardMonthly"></div></div>
           <div class="panel panel-pad"><div class="section-head"><div><h2>Par événement</h2><p>Présences, absences, excuses et aides, sans données personnelles.</p></div></div><div id="memberDashboardEvents"></div></div>
         </div>
+      </section>
+      <section id="memberYoungCashPanel" role="tabpanel" aria-labelledby="memberTabYoungCash" aria-busy="false" hidden>
+        <div class="section-head member-young-cash-heading">
+          <div><span class="tag green">Consultation</span><h2>Tableau de bord de la caisse des jeunes</h2><p>Le solde, les recettes, les dépenses et la situation de la caisse.</p></div>
+          <button id="memberYoungCashRefresh" class="btn secondary" type="button">Actualiser <span data-icon="refresh"></span></button>
+        </div>
+        <p id="memberYoungCashUpdated" class="small member-young-cash-updated" role="status" hidden></p>
+        <p id="memberYoungCashLoading" class="notice" role="status" hidden>Chargement du tableau de bord de la caisse…</p>
+        <div id="memberYoungCashNotice" class="notice" role="alert" hidden></div>
+        <div id="memberYoungCashKpis" class="kpi-grid member-young-cash-grid" hidden></div>
       </section>
       <section id="memberSettingsPanel" role="tabpanel" aria-labelledby="memberTabSettings" hidden>
         <div class="panel panel-pad">
@@ -109,6 +124,50 @@
   const label=v=>v==='Absent excusé'?'Excusé':v==='Je ne sais pas encore'?'À compléter':v;
   const esc=Ui.escape;
   Ui.mountIcons();
+  const memberYoungCash={request:0,busy:false,loaded:false,owner:'',timer:0};
+  document.getElementById('memberYoungCashRefresh').addEventListener('click',loadMemberYoungCash);
+  function resetMemberYoungCash(){
+    memberYoungCash.request++;clearTimeout(memberYoungCash.timer);memberYoungCash.timer=0;memberYoungCash.busy=false;memberYoungCash.loaded=false;memberYoungCash.owner='';
+    document.getElementById('memberYoungCashKpis').replaceChildren();
+    ['memberYoungCashKpis','memberYoungCashLoading','memberYoungCashNotice','memberYoungCashUpdated'].forEach(id=>document.getElementById(id).hidden=true);
+    document.getElementById('memberYoungCashNotice').textContent='';document.getElementById('memberYoungCashUpdated').textContent='';
+    document.getElementById('memberYoungCashPanel').setAttribute('aria-busy','false');
+    Ui.loading('memberYoungCashRefresh',false);
+  }
+  function loadMemberYoungCash(){
+    if(!state.token||!state.config||state.config.mustChoosePassword===true||state.memberTab!=='cash'||memberYoungCash.busy)return;
+    const epoch=state.epoch,token=state.token,request=++memberYoungCash.request;
+    const current=()=>epoch===state.epoch&&token===state.token&&request===memberYoungCash.request;
+    const finish=()=>{clearTimeout(memberYoungCash.timer);memberYoungCash.timer=0;memberYoungCash.busy=false;document.getElementById('memberYoungCashLoading').hidden=true;document.getElementById('memberYoungCashPanel').setAttribute('aria-busy','false');Ui.loading('memberYoungCashRefresh',false);};
+    memberYoungCash.busy=true;memberYoungCash.loaded=false;memberYoungCash.owner=token;
+    document.getElementById('memberYoungCashKpis').replaceChildren();
+    ['memberYoungCashKpis','memberYoungCashNotice','memberYoungCashUpdated'].forEach(id=>document.getElementById(id).hidden=true);
+    document.getElementById('memberYoungCashNotice').textContent='';document.getElementById('memberYoungCashUpdated').textContent='';
+    document.getElementById('memberYoungCashLoading').hidden=false;document.getElementById('memberYoungCashPanel').setAttribute('aria-busy','true');Ui.loading('memberYoungCashRefresh',true,'Actualisation…');
+    memberYoungCash.timer=setTimeout(()=>{if(!current())return;finish();memberYoungCash.request++;Ui.notice('memberYoungCashNotice','Le chargement prend trop de temps. Touchez « Actualiser » pour réessayer.');},30000);
+    google.script.run.withSuccessHandler(data=>{
+      if(!current())return;
+      try{renderMemberYoungCash(data);memberYoungCash.loaded=true;}
+      catch(_){document.getElementById('memberYoungCashKpis').replaceChildren();document.getElementById('memberYoungCashKpis').hidden=true;document.getElementById('memberYoungCashUpdated').hidden=true;Ui.notice('memberYoungCashNotice','Le tableau de bord de la caisse est momentanément indisponible. Réessayez dans un instant.');}
+      finish();
+    }).withFailureHandler(error=>{
+      if(!current())return;finish();
+      if(String(error&&error.message||error).includes('SESSION_EXPIRED')){memberError(error);return;}
+      Ui.notice('memberYoungCashNotice','Le tableau de bord de la caisse est momentanément indisponible. Réessayez dans un instant.');
+    }).getMemberYoungCashDashboard(token);
+  }
+  function renderMemberYoungCash(data){
+    if(!data||typeof data.updatedAt!=='string'||!/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/.test(data.updatedAt)||!Array.isArray(data.kpis)||data.kpis.length!==7||data.kpis.some(row=>!row||typeof row.label!=='string'||!row.label.trim()||row.label.length>500||typeof row.value!=='string'||row.value.length>2000))throw new Error('Données de caisse incomplètes.');
+    const cards=data.kpis.map((row,index)=>{
+      const card=document.createElement('article');card.className='kpi member-young-cash-kpi'+(index===0?' primary':'');
+      const label=document.createElement('div');label.className='kpi-top';label.textContent=row.label;
+      const value=document.createElement('strong');value.textContent=row.value===''?'Non renseigné':row.value;
+      card.append(label,value);return card;
+    });
+    document.getElementById('memberYoungCashKpis').replaceChildren(...cards);document.getElementById('memberYoungCashKpis').hidden=false;
+    document.getElementById('memberYoungCashUpdated').textContent='Actualisé le '+data.updatedAt+' · heure de Paris';document.getElementById('memberYoungCashUpdated').hidden=false;
+  }
+
   document.getElementById('memberLoginForm').addEventListener('submit',loginMember);
   document.getElementById('showPasswordReset').addEventListener('click',()=>{const panel=document.getElementById('memberResetPanel');panel.hidden=!panel.hidden;if(!panel.hidden)document.getElementById('memberResetEmail').focus();});
   document.getElementById('memberResetRequestForm').addEventListener('submit',requestPasswordReset);
@@ -136,21 +195,26 @@
   if(state.token){Ui.loading('memberLoginBtn',true,'Reconnexion…');loadSpace();}
   function newRequestId(){return typeof crypto.randomUUID==='function'?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);}
   function setMemberTab(name){
-    if(!['main','dashboard','settings'].includes(name))name='main';
+    if(!['main','dashboard','cash','settings'].includes(name))name='main';
     const required=state.config?.mustChoosePassword===true;
     if(required&&name!=='settings'){Ui.notice('publicNotice','Pour votre première connexion, choisissez d’abord votre mot de passe personnel.');name='settings';}
+    if(required)resetMemberYoungCash();
     state.memberTab=name;
-    const main=name==='main'&&!required,dashboard=name==='dashboard'&&!required,settings=name==='settings';
+    const main=name==='main'&&!required,dashboard=name==='dashboard'&&!required,cash=name==='cash'&&!required,settings=name==='settings';
     document.getElementById('memberMainPanel').hidden=!main;
     document.getElementById('memberDashboardPanel').hidden=!dashboard;
+    document.getElementById('memberYoungCashPanel').hidden=!cash;
     document.getElementById('memberSettingsPanel').hidden=!settings;
     document.getElementById('formContent').hidden=!main;
     document.getElementById('memberGuide').hidden=!main;
     document.getElementById('memberTabMain').disabled=required;
     document.getElementById('memberTabDashboard').disabled=required;
+    document.getElementById('memberTabYoungCash').disabled=required;
     document.getElementById('memberTabMain').setAttribute('aria-selected',String(main));
     document.getElementById('memberTabDashboard').setAttribute('aria-selected',String(dashboard));
+    document.getElementById('memberTabYoungCash').setAttribute('aria-selected',String(cash));
     document.getElementById('memberTabSettings').setAttribute('aria-selected',String(settings));
+    if(cash){if(memberYoungCash.owner!==state.token)resetMemberYoungCash();if(!memberYoungCash.loaded&&!memberYoungCash.busy)loadMemberYoungCash();}
   }
   function discardChanges(){return !state.dirty.size||window.confirm('Des réponses ne sont pas enregistrées. Les abandonner ?');}
   function loginMember(e){e.preventDefault();if(document.getElementById('memberLoginBtn').disabled)return;const code=document.getElementById('memberCode').value,remember=document.getElementById('rememberMember').checked,epoch=++state.epoch;Ui.loading('memberLoginBtn',true,'Connexion…');google.script.run.withSuccessHandler(r=>{if(epoch!==state.epoch)return;state.token=r.token;state.remembered=false;state.storageWarning=false;try{sessionStorage.setItem(memberSessionKey,r.token);}catch(_){}try{if(r.remembered){localStorage.setItem(rememberedMemberKey,r.token);state.remembered=true;}else localStorage.removeItem(rememberedMemberKey);}catch(_){state.storageWarning=!!r.remembered;}document.getElementById('memberCode').value='';loadSpace();}).withFailureHandler(error=>{if(epoch!==state.epoch)return;Ui.loading('memberLoginBtn',false);memberError(error);}).loginMember(code,remember);}
@@ -165,7 +229,7 @@
     const epoch=++state.epoch;Ui.loading('memberResetConfirmBtn',true,'Réinitialisation…');
     google.script.run.withSuccessHandler(r=>{if(epoch!==state.epoch)return;Ui.loading('memberResetConfirmBtn',false);state.token=r.token;state.remembered=false;state.storageWarning=false;try{sessionStorage.setItem(memberSessionKey,r.token);}catch(_){}try{if(r.remembered){localStorage.setItem(rememberedMemberKey,r.token);state.remembered=true;}else localStorage.removeItem(rememberedMemberKey);}catch(_){state.storageWarning=!!r.remembered;}document.getElementById('memberResetRequestForm').reset();document.getElementById('memberResetConfirmForm').reset();document.getElementById('memberResetRequestForm').hidden=false;document.getElementById('memberResetConfirmForm').hidden=true;document.getElementById('memberResetPanel').hidden=true;Ui.notice('publicNotice',r.message,'ok');loadSpace();}).withFailureHandler(error=>{if(epoch!==state.epoch)return;Ui.loading('memberResetConfirmBtn',false);Ui.notice('publicNotice',error.message||error);}).confirmMemberPasswordReset(email,code,password,confirmation,remember);
   }
-  function lockMember(revoke){const token=state.token;state.epoch++;state.request++;state.token='';state.config=null;state.drafts.clear();state.dirty.clear();state.saveRequests.clear();state.busy=false;state.remembered=false;state.storageWarning=false;state.memberTab='main';try{sessionStorage.removeItem(memberSessionKey);}catch(_){}try{if(localStorage.getItem(rememberedMemberKey)===token)localStorage.removeItem(rememberedMemberKey);}catch(_){}form.reset();document.getElementById('memberOwnEmailForm').reset();['memberOverview','formContent'].forEach(id=>document.getElementById(id).hidden=true);['events','memberHistory','memberSummary','memberIdentity','memberConnection','emailHelp','memberDashboardKpis','memberDashboardMonthly','memberDashboardEvents','memberDashboardYear'].forEach(id=>document.getElementById(id).textContent='');document.getElementById('memberWelcome').textContent='Mon espace membre';document.getElementById('memberIntro').textContent='Connectez-vous avec votre mot de passe personnel ou, pour un premier accès, avec le code temporaire remis par le bureau.';document.getElementById('activeYear').textContent='—';document.getElementById('memberLogin').hidden=false;document.getElementById('memberGuide').hidden=false;document.getElementById('memberCode').value='';document.getElementById('rememberMember').checked=true;document.getElementById('memberResetPanel').hidden=true;document.getElementById('memberResetRequestForm').reset();document.getElementById('memberResetConfirmForm').reset();document.getElementById('memberResetRequestForm').hidden=false;document.getElementById('memberResetConfirmForm').hidden=true;document.getElementById('memberYear').disabled=false;['memberLoginBtn','memberRefresh','saveOwnEmail','submitBtn','saveAllTop'].forEach(id=>Ui.loading(id,false));clearSaveNotice();updateSummary();if(revoke&&token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
+  function lockMember(revoke){resetMemberYoungCash();const token=state.token;state.epoch++;state.request++;state.token='';state.config=null;state.drafts.clear();state.dirty.clear();state.saveRequests.clear();state.busy=false;state.remembered=false;state.storageWarning=false;state.memberTab='main';try{sessionStorage.removeItem(memberSessionKey);}catch(_){}try{if(localStorage.getItem(rememberedMemberKey)===token)localStorage.removeItem(rememberedMemberKey);}catch(_){}form.reset();document.getElementById('memberOwnEmailForm').reset();['memberOverview','formContent'].forEach(id=>document.getElementById(id).hidden=true);['events','memberHistory','memberSummary','memberIdentity','memberConnection','emailHelp','memberDashboardKpis','memberDashboardMonthly','memberDashboardEvents','memberDashboardYear'].forEach(id=>document.getElementById(id).textContent='');document.getElementById('memberWelcome').textContent='Mon espace membre';document.getElementById('memberIntro').textContent='Connectez-vous avec votre mot de passe personnel ou, pour un premier accès, avec le code temporaire remis par le bureau.';document.getElementById('activeYear').textContent='—';document.getElementById('memberLogin').hidden=false;document.getElementById('memberGuide').hidden=false;document.getElementById('memberCode').value='';document.getElementById('rememberMember').checked=true;document.getElementById('memberResetPanel').hidden=true;document.getElementById('memberResetRequestForm').reset();document.getElementById('memberResetConfirmForm').reset();document.getElementById('memberResetRequestForm').hidden=false;document.getElementById('memberResetConfirmForm').hidden=true;document.getElementById('memberYear').disabled=false;['memberLoginBtn','memberRefresh','saveOwnEmail','submitBtn','saveAllTop'].forEach(id=>Ui.loading(id,false));clearSaveNotice();updateSummary();if(revoke&&token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
   function clearSaveNotice(){['publicNotice','saveFeedback'].forEach(id=>{document.getElementById(id).hidden=true;document.getElementById(id).textContent='';});}
   function saveNotice(message,type='error'){['publicNotice','saveFeedback'].forEach(id=>Ui.notice(id,message,type));}
   function renderConnection(){document.getElementById('memberConnection').textContent=state.remembered?'Session conservée sur cet appareil pendant 90 jours. Le gestionnaire de mots de passe du téléphone peut enregistrer votre mot de passe séparément.':state.storageWarning?'Votre navigateur empêche la mémorisation. Votre connexion reste ouverte pour cette visite.':'Connexion pour cette visite. Cochez la mémorisation à la prochaine connexion si vous souhaitez conserver votre accès sur cet appareil.';}
