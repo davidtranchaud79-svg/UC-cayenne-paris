@@ -111,7 +111,16 @@ jobs:
       - name: Vérifier la version publique membre, bureau et jeunes
         run: |
           EXPECTED_APP_VERSION="$(node -e "const fs=require('fs');const m=fs.readFileSync('src/Code.gs','utf8').match(/version:\\s*'([^']+)'/);if(!m)process.exit(2);process.stdout.write(m[1]);")"
-          EXPECTED_APP_VERSION="$EXPECTED_APP_VERSION" node scripts/check-web-app.mjs
+          for attempt in 1 2 3 4 5 6; do
+            if EXPECTED_APP_VERSION="$EXPECTED_APP_VERSION" node scripts/check-web-app.mjs; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 6 ]; then
+              echo "Propagation Google en cours, nouvelle vérification ($attempt/6)…"
+              sleep 4
+            fi
+          done
+          exit 1
 
       - name: Remove runner credentials
         if: always()
