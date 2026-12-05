@@ -408,3 +408,30 @@ test('bulk access delivery resumes without resending members already completed i
   const first=c.sendAllMemberAccessCodes(bureau);assert.equal(first.summary.sent+first.summary.link_sent,2);assert.equal(sent.length,2);
   const second=c.sendAllMemberAccessCodes(bureau);assert.equal(second.summary.already_sent,2);assert.equal(second.summary.sent+second.summary.link_sent,0);assert.equal(sent.length,2);
 });
+
+test('new members accept international telephone numbers while keeping French and historical input',()=>{
+  for(const telephone of ['+33 6 12 34 56 78','0612345678','06.12.34.56.78','+44 (0)20 1234 5678','+33\u202f6\u00a012 34 56 78','à demander','']){
+    const {c,db,bureau,sent}=fixture();
+    const result=c.createMemberAccess({nom:'Nouveau',prenom:'Sam',statut:'Sociétaire',cayenne:'Paris',telephone},bureau);
+    assert.equal(db.MEMBRES.length,3);
+    assert.equal(db.MEMBRES[2].Telephone,telephone);
+    assert.equal(result.profile.telephone,telephone);
+    assert.ok(result.code);
+    assert.equal(result.delivery.state,'no_email');
+    assert.equal(sent.length,0);
+  }
+});
+
+test('member creation still rejects formula-like inputs, invalid fields and duplicates before creating access',()=>{
+  const base={nom:'Nouveau',prenom:'Sam',statut:'Sociétaire',cayenne:'Paris',telephone:'+33 6 12 34 56 78'};
+  const invalid=[...['=1+1','+SUM(1,2)','@SUM(1,2)','+1+2','+33\n6 12','+texte','+','+()','1'.repeat(201)].map(telephone=>({telephone})),
+    {nom:'+Injected'},{prenom:'@Injected'},{nom:''},{statut:'Inconnu'},{cayenne:'Inconnue'},{email:'invalide'},
+    {nom:'Exemple',prenom:'Camille',email:'camille@example.test'}];
+  for(const changes of invalid){
+    const {c,db,bureau,sent,props}=fixture(),before=structuredClone(db.MEMBRES),beforeProps=[...props];
+    assert.throws(()=>c.createMemberAccess({...base,...changes},bureau));
+    assert.deepEqual(db.MEMBRES,before);
+    assert.deepEqual([...props],beforeProps);
+    assert.equal(sent.length,0);
+  }
+});

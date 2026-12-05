@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {randomUUID,createHash} from 'node:crypto';
 
 function fixture(){
-  const props=new Map([['uc.participation.schema','2']]),cache=new Map(),sheets=new Map(),writes=[],sent=[],driveFiles=new Map();let driveSeq=0;
+  const props=new Map([['uc.participation.schema','2']]),cache=new Map(),sheets=new Map(),writes=[],formats=[],sent=[],driveFiles=new Map();let driveSeq=0;
   let locked=false,failWrite=null;
   function makeSheet(name,grid=[]){
     const sheet={grid,getName:()=>name,getSheetId:()=>Array.from(sheets.keys()).indexOf(name)+1,
@@ -26,6 +26,7 @@ function fixture(){
             values.forEach((r,i)=>r.forEach((v,j)=>{grid[row-1+i]??=[];grid[row-1+i][col-1+j]=v;}));return range;
           },setValue:v=>(n===1&&m===1?range.setValues([[v]]):sheet.getRange(row,col,1,1).setValue(v)),clearContent:()=>range.setValues(Array.from({length:n},()=>Array(m).fill('')))};
         for(const f of ['merge','setFontWeight','setFontColor','setBackground','setFontSize','setNumberFormat','setWrap','setVerticalAlignment','setHorizontalAlignment','setFontStyle','insertCheckboxes','setDataValidation'])range[f]=()=>range;
+        range.setNumberFormat=format=>{formats.push({name,row,col,n,m,format});return range;};
         return range;
       }
     };sheets.set(name,sheet);return sheet;
@@ -59,7 +60,7 @@ function fixture(){
   appendResponse();
   c.getSpreadsheet_=()=>ss;c.getSettings_=()=>({admin_pin:'bureau-test-code',jeunes_pin:'jeunes-test-code',annee_active:2026});c.getOptionList_=(_,fallback)=>fallback;
   const bureau=c.loginBureau('bureau-test-code').token,youth=c.loginYouthBureau('jeunes-test-code').token;
-  return {c,props,cache,sheets,members,calendar,responses,headers,writes,sent,driveFiles,bureau,youth,appendResponse,makeSheet,failWrite:fn=>failWrite=fn,locked:()=>locked};
+  return {c,props,cache,sheets,members,calendar,responses,headers,writes,formats,sent,driveFiles,bureau,youth,appendResponse,makeSheet,failWrite:fn=>failWrite=fn,locked:()=>locked};
 }
 
 test('additive migration keeps row-three validation headers, original cells and history; interrupted ID assignment is recoverable',()=>{
@@ -418,3 +419,40 @@ test('Youth bulk event import mirrors the Youth event form, enforces permissions
   assert.deepEqual(Array.from(headers.slice(2,11)),['Date','Nom de l’événement','Début','Fin','Lieu','Choix proposés aux membres','Type','Cayenne','Commentaire']);
 });
 
+
+test('profile updates accept +33, preserve legacy telephone text and still reject expressions',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();const member=f.c.getRowsAsObjects_('MEMBRES')[0],key=member.ID_Membre;
+  const history=structuredClone(f.responses.grid);
+  for(const telephone of ['+33 6 12 34 56 78','0612345678','à demander','']){
+    const result=f.c.updateMemberProfile({key,telephone},f.bureau);
+    assert.equal(result.ok,true);
+    const updated=f.c.getRowsAsObjects_('MEMBRES').find(m=>m.ID_Membre===key);
+    assert.equal(updated.Telephone,telephone);
+    assert.equal(updated.Email,member.Email);
+    assert.equal(updated.Notes,'NOTE_ORIGINALE');
+  }
+  for(const telephone of ['=1+1','@SUM(1,2)','+SUM(1,2)','+1+2']){
+    const before=structuredClone(f.members.grid),writesBefore=f.writes.length;
+    assert.throws(()=>f.c.updateMemberProfile({key,telephone},f.bureau),/Téléphone invalide/);
+    assert.deepEqual(f.members.grid,before);assert.equal(f.writes.length,writesBefore);
+  }
+  assert.deepEqual(structuredClone(f.responses.grid),history);
+  assert.equal(f.sent.length,0);
+});
+
+test('member telephone writes use plain text and leave other cells, formulas and unrelated formats intact',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();
+  f.members.grid[3][7]='=6*7';
+  for(const telephone of ['+33612345678','0612345678','']){
+    const before=structuredClone(f.members.grid[3]),formatStart=f.formats.length;
+    f.c.writeRecord_('MEMBRES',4,{Telephone:telephone});
+    before[5]=telephone;
+    assert.deepEqual(f.members.grid[3],before);
+    assert.deepEqual(f.formats.slice(formatStart),[{name:'MEMBRES',row:4,col:6,n:1,m:1,format:'@'}]);
+  }
+  const before=structuredClone(f.members.grid[3]),formatStart=f.formats.length;
+  f.c.writeRecord_('MEMBRES',4,{Email:'changed@example.test'});
+  before[4]='changed@example.test';
+  assert.deepEqual(f.members.grid[3],before);
+  assert.equal(f.formats.length,formatStart);
+});

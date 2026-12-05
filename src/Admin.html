@@ -25,7 +25,7 @@
         <div class="breadcrumb"><span>Bureau</span><span data-icon="chevron"></span><b id="breadcrumbTitle">Vue d’ensemble</b></div>
         <div class="topbar-tools"><a class="btn secondary compact app-home-link" target="_top" href="<?= homeUrl ?>" aria-label="Retour à l’accueil"><span data-icon="home"></span><span>Accueil</span></a><span class="tag"><span data-icon="lock"></span>Administration</span><div class="year-control"><span data-icon="calendar"></span><label class="sr-only" for="adminYear">Année du suivi</label><input id="adminYear" type="number" min="2020" max="2100" value="2026"></div><button class="btn secondary compact" id="refreshDashboard" type="button" title="Actualiser les données" aria-label="Actualiser les données" disabled><span data-icon="refresh"></span><span>Actualiser</span></button></div>
       </div>
-      <div class="heading-row"><div><div class="eyebrow">Présences &amp; engagements</div><h1 class="serif" id="screenTitle">Vue d’ensemble</h1><p id="screenSubtitle">La vie de votre Cayenne, en un regard.</p></div><button class="btn" type="button" data-go="events" aria-label="Préparer un événement"><span data-icon="plus"></span><span>Nouvel événement</span></button></div>
+      <div class="heading-row"><div><div class="eyebrow">Présences &amp; engagements</div><h1 class="serif" id="screenTitle">Vue d’ensemble</h1><p id="screenSubtitle">La vie de votre Cayenne, en un regard.</p></div><button class="btn" id="headerNewEvent" type="button" data-go="events" aria-label="Préparer un événement"><span data-icon="plus"></span><span>Nouvel événement</span></button><button class="btn" id="openNewMember" type="button" aria-controls="newMemberDetails" hidden><span data-icon="plus"></span><span>Ajouter un membre</span></button></div>
       <div id="adminNotice" class="notice" role="status" aria-live="polite" hidden></div>
       <section class="panel access-panel" id="accessPanel" aria-labelledby="accessTitle">
         <div class="access-copy"><div class="access-icon"><span data-icon="lock"></span></div><div><h2 id="accessTitle">Bienvenue dans l’espace bureau.</h2><p>Entrez votre code pour retrouver les présences, préparer les événements et générer les comptes rendus.</p></div></div>
@@ -69,14 +69,15 @@
           <p class="small muted">Lorsqu’un code est créé ou remplacé, il est envoyé automatiquement au membre si son adresse email est valide. L’envoi global remplace uniquement les codes temporaires ; les mots de passe personnels déjà choisis sont conservés.</p>
           <div id="accessNotice" class="notice" role="status" hidden></div>
           <div id="bulkAccessSummary" class="notice" role="status" hidden></div>
-          <details><summary>Ajouter un membre</summary>
+          <div id="memberAccessLoadNotice" class="notice error" role="status" hidden><p id="memberAccessLoadMessage"></p><button id="retryMemberAccess" class="text-button" type="button">Réessayer le chargement de la liste</button></div>
+          <details id="newMemberDetails"><summary>Formulaire d’ajout d’un membre</summary>
             <form id="newMemberForm" class="fields">
               <div class="field"><label for="newPrenom">Prénom</label><input id="newPrenom" name="prenom" maxlength="200" required></div>
               <div class="field"><label for="newNom">Nom</label><input id="newNom" name="nom" maxlength="200" required></div>
               <div class="field"><label for="newStatut">Statut</label><select id="newStatut" name="statut" required><option>Sociétaire</option><option>Aspirant</option><option>Compagnon</option></select></div>
               <div class="field"><label for="newCayenne">Cayenne</label><select id="newCayenne" name="cayenne" required><option>Paris</option><option>Autre</option></select></div>
               <div class="field"><label for="newEmail">Email (facultatif)</label><input id="newEmail" type="email" name="email" maxlength="200"></div>
-              <div class="field"><label for="newTelephone">Téléphone (facultatif)</label><input id="newTelephone" name="telephone" maxlength="40"></div>
+              <div class="field"><label for="newTelephone">Téléphone (facultatif)</label><input id="newTelephone" type="tel" name="telephone" autocomplete="tel" maxlength="40" placeholder="06… ou +33…"></div>
               <button class="btn" id="newMemberBtn" type="submit" data-protected>Créer le membre et son code</button>
             </form>
           </details>
@@ -86,7 +87,7 @@
               <div class="field"><label for="memberEditStatut">Statut</label><select id="memberEditStatut"><option>Sociétaire</option><option>Aspirant</option><option>Compagnon</option></select></div>
               <div class="field"><label for="memberEditCayenne">Cayenne</label><select id="memberEditCayenne"><option>Paris</option><option>Autre</option></select></div>
               <div class="field"><label for="memberEmailValue">Adresse email</label><input id="memberEmailValue" type="email" maxlength="200"></div>
-              <div class="field"><label for="memberEditTelephone">Téléphone</label><input id="memberEditTelephone" maxlength="200"></div>
+              <div class="field"><label for="memberEditTelephone">Téléphone</label><input id="memberEditTelephone" type="tel" autocomplete="tel" maxlength="200"></div>
             </div><label class="remember-choice"><input id="memberEditActive" type="checkbox"><span>Membre actif<small>Décochez pour suspendre son accès sans supprimer son historique.</small></span></label>
             <div class="access-actions"><button id="saveMemberEmail" class="btn" type="submit">Enregistrer les modifications</button><button id="cancelMemberEmail" class="text-button" type="button">Annuler</button><button id="deleteMemberBtn" class="text-button danger" type="button">Supprimer définitivement le membre</button></div></form>
           <div id="issuedCodePanel" class="issued-code" hidden>
@@ -130,7 +131,7 @@
   </div>
   <?!= include('AdminTools'); ?>
   <script>
-  const initialAdminScreen=location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':'dashboard';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false};
+  const initialAdminScreen=location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':'dashboard';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false};
   const titles={dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],members:['Les membres','Un suivi lisible, personne par personne.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
   Ui.mountIcons();
   let attendanceRoster=null, attendanceRequest=0;
@@ -203,10 +204,11 @@
       const html='<h3>'+Ui.escape((event.date?event.date+' · ':'')+(event.title||'Événement'))+'</h3><div class="grid-2">'+block('Présents',groups.present)+block('Absents',groups.absent)+block('Absents excusés',groups.excused)+block('Indécis',groups.undecided)+block('Sans réponse',groups.noResponse)+'</div>';root.innerHTML=html;globalRoot.innerHTML=html;
     }).withFailureHandler(error=>{if(request===state.confidentialRequest&&session===state.session&&!root.hidden){const message='<p>'+Ui.escape(error.message||error)+'</p>';root.innerHTML=message;globalRoot.innerHTML=message;}}).getEventConfidentialDetails(eventId,pin());
   }
-  function init(){google.script.run.withSuccessHandler(config=>{state.config=config;document.getElementById('adminYear').value=config.activeYear;wireUrls(config.urls || {});fillSelect('templateSelect',config.eventTemplates || [],x=>x.name,x=>x.id);fillSelect('eventType',config.eventTypes || []);fillSelect('eventCayenne',config.cayennes || []);applySelectedTemplate();renderAudience();}).withFailureHandler(e=>Ui.notice('adminNotice',e.message || e)).getBootstrapConfig();}
+  function init(){google.script.run.withSuccessHandler(config=>{state.config=config;document.getElementById('adminYear').value=config.activeYear;wireUrls(config.urls || {});fillSelect('templateSelect',config.eventTemplates || [],x=>x.name,x=>x.id);fillSelect('eventType',config.eventTypes || []);fillSelect('eventCayenne',config.cayennes || []);if(config.statuses?.length)['newStatut','memberEditStatut'].forEach(id=>fillMemberSelect(id,config.statuses));if(config.cayennes?.length)['newCayenne','memberEditCayenne'].forEach(id=>fillMemberSelect(id,config.cayennes));applySelectedTemplate();renderAudience();}).withFailureHandler(e=>Ui.notice('adminNotice',e.message || e)).getBootstrapConfig();}
   function wireUrls(urls){if(urls.publicUrl)['publicLink','settingsPublicUrl'].forEach(id=>document.getElementById(id).href=urls.publicUrl);if(urls.adminUrl)document.getElementById('settingsAdminUrl').href=urls.adminUrl;if(urls.youthUrl)document.getElementById('settingsYouthUrl').href=urls.youthUrl;}
   function fillSelect(id,values,label=x=>x,value=x=>x){document.getElementById(id).innerHTML=values.map(x=>'<option value="'+Ui.escape(value(x))+'">'+Ui.escape(label(x))+'</option>').join('');}
-  function showScreen(screen){if(!titles[screen])return;state.currentScreen=screen;if(history.replaceState)history.replaceState(null,'','#'+screen);document.querySelectorAll('.screen').forEach(n=>n.classList.toggle('active',n.id==='screen-'+screen));document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.screen===screen;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});document.getElementById('screenTitle').textContent=titles[screen][0];document.getElementById('screenSubtitle').textContent=titles[screen][1];document.getElementById('breadcrumbTitle').textContent=titles[screen][0];if(screen==='settings'&&state.token){loadYouthProfiles();loadBureauTestStatus();}}
+  function fillMemberSelect(id,values){const input=document.getElementById(id),selected=input.value;fillSelect(id,values);if(values.includes(selected))input.value=selected;}
+  function showScreen(screen){if(!titles[screen])return;state.currentScreen=screen;if(history.replaceState)history.replaceState(null,'','#'+screen);document.querySelectorAll('.screen').forEach(n=>n.classList.toggle('active',n.id==='screen-'+screen));document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.screen===screen;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});document.getElementById('screenTitle').textContent=titles[screen][0];document.getElementById('screenSubtitle').textContent=titles[screen][1];document.getElementById('breadcrumbTitle').textContent=titles[screen][0];document.getElementById('openNewMember').hidden=screen!=='members';document.getElementById('headerNewEvent').hidden=screen==='members';if(screen==='settings'&&state.token){loadYouthProfiles();loadBureauTestStatus();}}
   function applySelectedTemplate(){const tpl=(state.config?.eventTemplates || []).find(t=>t.id===document.getElementById('templateSelect').value) || {};const values={eventTitle:tpl.defaultTitle || tpl.name || '',eventType:tpl.type || 'Autre',eventCayenne:tpl.cayenne || 'Paris',eventStart:tpl.start || '',eventEnd:tpl.end || '',eventPlace:tpl.place || 'Cayenne de Paris',eventModalites:tpl.modalites || 'Standard',eventComment:tpl.comment || ''};Object.entries(values).forEach(([id,value])=>document.getElementById(id).value=value);}
   function pin(){return state.token;}
   function loginBureau(){
@@ -214,6 +216,18 @@
     google.script.run.withSuccessHandler(result=>{if(session!==state.session)return;state.token=result.token;state.testSession=result.test===true;document.getElementById('adminPin').value='';loadDashboard();loadMemberAccess();}).withFailureHandler(error=>{if(session!==state.session)return;Ui.loading('loadDashboard',false);Ui.notice('adminNotice',error.message || error);}).loginBureau(document.getElementById('adminPin').value);
   }
   function year(){return Number(document.getElementById('adminYear').value);}
+  function openMemberCreation(){
+    if(!state.token){
+      Ui.notice('adminNotice','Ouvrez l’espace bureau avec votre code pour ajouter un membre.');
+      const access=document.getElementById('accessPanel');access.hidden=false;access.scrollIntoView({block:'start'});
+      document.getElementById('adminPin').focus({preventScroll:true});return;
+    }
+    document.getElementById('memberAccessPanel').hidden=false;
+    const details=document.getElementById('newMemberDetails');details.open=true;details.scrollIntoView({block:'start'});
+    document.getElementById('newPrenom').focus({preventScroll:true});
+  }
+  document.getElementById('openNewMember').addEventListener('click',openMemberCreation);
+  document.getElementById('retryMemberAccess').addEventListener('click',loadMemberAccess);
   document.getElementById('newMemberForm').addEventListener('submit',event=>{
     event.preventDefault();if(state.accessBusy||!state.token)return;
     const payload=Object.fromEntries(new FormData(event.target));
@@ -305,10 +319,21 @@
   });
 
   function hideIssuedCode(){document.getElementById('issuedCodePanel').hidden=true;document.getElementById('issuedCode').value='';document.getElementById('issuedCodeLabel').textContent='Code personnel à transmettre';}
-  function clearMemberAccess(){clearAuditPanels();state.accessMembers=[];state.youthProfiles=[];state.bureauTestEnabled=false;state.testSession=false;state.accessBusy=false;state.bulkAccessSummary=null;document.getElementById('memberAccessPanel').hidden=true;document.getElementById('memberAccessList').textContent='';document.getElementById('youthProfilesList').textContent='';document.getElementById('bureauTestStatus').textContent='Connectez-vous pour consulter l’état.';document.getElementById('bureauTestCode').value='';document.getElementById('bureauTestCodePanel').hidden=true;document.getElementById('accessNotice').hidden=true;document.getElementById('bulkAccessSummary').hidden=true;hideIssuedCode();document.getElementById('newMemberForm').reset();document.getElementById('bureauCodeForm').reset();document.getElementById('youthCodeForm').reset();['newMemberBtn','changeBureauCodeBtn','changeYouthCodeBtn','sendAllAccessCodes','refreshYouthProfiles','createBureauTestAccess'].forEach(id=>Ui.loading(id,false));}
+  function clearMemberAccess(){clearAuditPanels();state.accessRequest++;document.getElementById('memberAccessLoadNotice').hidden=true;document.getElementById('memberAccessLoadMessage').textContent='';document.getElementById('newMemberDetails').open=false;state.accessMembers=[];state.youthProfiles=[];state.bureauTestEnabled=false;state.testSession=false;state.accessBusy=false;state.bulkAccessSummary=null;document.getElementById('memberAccessPanel').hidden=true;document.getElementById('memberAccessList').textContent='';document.getElementById('youthProfilesList').textContent='';document.getElementById('bureauTestStatus').textContent='Connectez-vous pour consulter l’état.';document.getElementById('bureauTestCode').value='';document.getElementById('bureauTestCodePanel').hidden=true;document.getElementById('accessNotice').hidden=true;document.getElementById('bulkAccessSummary').hidden=true;hideIssuedCode();document.getElementById('newMemberForm').reset();document.getElementById('bureauCodeForm').reset();document.getElementById('youthCodeForm').reset();['newMemberBtn','changeBureauCodeBtn','changeYouthCodeBtn','sendAllAccessCodes','refreshYouthProfiles','createBureauTestAccess'].forEach(id=>Ui.loading(id,false));}
   function loadMemberAccess(){
-    if(!state.token)return;const session=state.session;
-    google.script.run.withSuccessHandler(members=>{if(session!==state.session)return;state.accessMembers=members;document.getElementById('memberAccessPanel').hidden=false;renderMemberAccess();}).withFailureHandler(error=>{if(session!==state.session)return;Ui.notice('adminNotice',error.message || error);}).listMemberAccess(pin());
+    if(!state.token)return;const session=state.session,request=++state.accessRequest;
+    document.getElementById('memberAccessPanel').hidden=false;
+    document.getElementById('memberAccessLoadNotice').hidden=true;
+    document.getElementById('retryMemberAccess').disabled=true;
+    google.script.run.withSuccessHandler(members=>{
+      if(session!==state.session||request!==state.accessRequest)return;
+      state.accessMembers=members;renderMemberAccess();
+    }).withFailureHandler(error=>{
+      if(session!==state.session||request!==state.accessRequest)return;
+      document.getElementById('memberAccessLoadMessage').textContent='La liste des accès n’a pas pu être chargée. '+(error.message || error);
+      document.getElementById('memberAccessLoadNotice').hidden=false;
+      document.getElementById('retryMemberAccess').disabled=false;
+    }).listMemberAccess(pin());
   }
   function renderAccessDelivery_(m){
     const d=m.delivery||{},stateName=d.state||'';

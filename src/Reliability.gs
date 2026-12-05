@@ -123,6 +123,10 @@ function writeRecord_(sheetName, rowNumber, record) {
       }
     });
   }
+  if (sheetName === UC_APP.sheets.membres && Object.prototype.hasOwnProperty.call(record, 'Telephone')) {
+    // Telephone numbers are identifiers: preserve a leading + or 0 as entered.
+    sheet.getRange(rowNumber, headers.indexOf('Telephone') + 1).setNumberFormat('@');
+  }
   range.setValues([values]);
 }
 
@@ -440,6 +444,15 @@ function deleteYouthEvent(eventId, token) {
     return deleteEventData_(id);
   });
 }
+function assertMemberTelephone_(value) {
+  const telephone = clean_(value);
+  // Allow + only for a telephone-like numeric value; keep legacy text compatibility.
+  const international = /^\+[\d(][\d ().\-\u00a0\u202f]*$/.test(telephone) && /\d/.test(telephone);
+  if (telephone.length > 200 || (/^[=+@]/.test(telephone) && !international)) {
+    throw new Error('Téléphone invalide : après +, utilisez des chiffres, des espaces, des points, des tirets ou des parenthèses.');
+  }
+}
+
 function updateMemberProfile(payload, token) {
   assertAdmin_(token); ensureAuditSchema_();
   return accessLocked_(function() {
@@ -457,7 +470,8 @@ function updateMemberProfile(payload, token) {
     if (!changes.Nom || !changes.Prenom) throw new Error('Nom et prénom obligatoires.');
     if (!getOptionList_('D', UC_APP.defaults.statuses).includes(changes.Statut) || !getOptionList_('E', UC_APP.defaults.cayennes).includes(changes.Cayenne)) throw new Error('Statut ou Cayenne invalide.');
     if (changes.Email && !mailAddressValid_(changes.Email)) throw new Error('Adresse email invalide.');
-    if ([changes.Nom,changes.Prenom,changes.Email,changes.Telephone].some(function(v) { return v.length > 200 || /^[=+@]/.test(v); })) throw new Error('Un champ est invalide ou trop long.');
+    if ([changes.Nom,changes.Prenom,changes.Email].some(function(v) { return v.length > 200 || /^[=+@]/.test(v); })) throw new Error('Un champ est invalide ou trop long.');
+    assertMemberTelephone_(changes.Telephone);
     queueFollowup_(calendarRows_().map(function(e) { return e.ID_Evenement; }));
     writeRecord_(UC_APP.sheets.membres, table.rowNumbers[index], changes);
     sortMembersByRank_();

@@ -684,7 +684,8 @@ function createMemberAccess(payload, token) {
       Cayenne: clean_(payload.cayenne), Email: clean_(payload.email), Telephone: clean_(payload.telephone), Actif: 'Oui'};
     if (!member.Nom || !member.Prenom) throw new Error('Nom et prénom obligatoires.');
     if (!getOptionList_('D', UC_APP.defaults.statuses).includes(member.Statut) || !getOptionList_('E', UC_APP.defaults.cayennes).includes(member.Cayenne)) throw new Error('Choisissez un statut et une Cayenne dans les listes.');
-    if (Object.keys(member).some(function(k) { return member[k].length > 200 || /^[=+@]/.test(member[k]); })) throw new Error('Un champ est invalide ou trop long.');
+    if (Object.keys(member).filter(function(k) { return k !== 'Telephone'; }).some(function(k) { return member[k].length > 200 || /^[=+@]/.test(member[k]); })) throw new Error('Un champ est invalide ou trop long.');
+    assertMemberTelephone_(member.Telephone);
     if (getRowsAsObjects_(UC_APP.sheets.membres).some(function(m) { return legacyMemberKey_(m) === legacyMemberKey_(member); })) throw new Error('Ce membre existe déjà. Créez son code depuis la liste.');
     if (member.Email && !mailAddressValid_(member.Email)) throw new Error('Adresse mail invalide.');
     member.ID_Membre = 'MEM-' + Utilities.getUuid();

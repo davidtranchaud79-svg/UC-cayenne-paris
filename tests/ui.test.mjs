@@ -85,7 +85,7 @@ function app(file, overrides={}) {
     }});return runner;}}};
   }});
   const doc=dom.window.document;
-  function flush(){while(queue.length)queue.shift()();assert.equal(errors.length,0,errors.map(e=>e.message).join('\n'));}
+  function flush(limit=Infinity){let processed=0;while(queue.length&&processed++<limit)queue.shift()();assert.equal(errors.length,0,errors.map(e=>e.message).join('\n'));}
   function fill(id,value,event='input'){const node=doc.getElementById(id);node.value=value;node.dispatchEvent(new dom.window.Event(event,{bubbles:true}));}
   function submit(id){const node=doc.getElementById(id);assert.equal(node.checkValidity(),true,'Form should be valid');node.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));}
   function login(){fill('adminPin','LOCAL_TEST_VALUE');submit('accessForm');flush();}
@@ -94,6 +94,94 @@ function app(file, overrides={}) {
   return {dom,doc,calls,flush,fill,submit,login,memberLogin};
 }
 function identity(a){assert.equal(a.doc.getElementById('prenom').value,'Camille');assert.ok(a.doc.getElementById('prenom').disabled);}
+
+test('member creation is visible in the Members header and requires a bureau session',()=>{
+ const a=app('Admin.html');
+ const button=a.doc.getElementById('openNewMember');
+ assert.equal(button.hidden,true);
+ a.doc.querySelector('[data-screen="members"]').click();
+ assert.equal(button.hidden,false);assert.equal(button.disabled,false);
+ assert.equal(a.doc.getElementById('headerNewEvent').hidden,true);
+ button.click();
+ assert.match(a.doc.getElementById('adminNotice').textContent,/code.*ajouter un membre/);
+ assert.equal(a.doc.activeElement.id,'adminPin');
+ assert.equal(a.doc.getElementById('newMemberDetails').open,false);
+ assert.equal(a.doc.getElementById('newMemberBtn').disabled,true);
+ assert.equal(a.calls.some(c=>c.method==='createMemberAccess'),false);
+ a.login();button.click();
+ assert.equal(a.doc.getElementById('memberAccessPanel').hidden,false);
+ assert.equal(a.doc.getElementById('newMemberDetails').open,true);
+ assert.equal(a.doc.activeElement.id,'newPrenom');
+ assert.equal(a.doc.getElementById('newMemberBtn').disabled,false);
+ a.dom.window.close();
+});
+
+test('new member form sends the selected configuration and telephone then refreshes the list',()=>{
+ const custom={...structuredClone(config),statuses:['Sociétaire','Aspirant','Compagnon'],cayennes:['Paris','Lyon']};
+ const a=app('Admin.html',{getBootstrapConfig:()=>custom});a.login();
+ a.doc.querySelector('[data-screen="members"]').click();a.doc.getElementById('openNewMember').click();
+ a.fill('newPrenom','Lou');a.fill('newNom','Exemple');a.fill('newStatut','Aspirant','change');a.fill('newCayenne','Lyon','change');
+ a.fill('newTelephone','+33 6 12 34 56 78');
+ const before=a.calls.filter(c=>c.method==='listMemberAccess').length;
+ a.submit('newMemberForm');
+ assert.equal(a.doc.getElementById('newMemberBtn').disabled,true);
+ a.flush();
+ const calls=a.calls.filter(c=>c.method==='createMemberAccess');assert.equal(calls.length,1);
+ assert.deepEqual({...calls[0].args[0]},{prenom:'Lou',nom:'Exemple',statut:'Aspirant',cayenne:'Lyon',email:'',telephone:'+33 6 12 34 56 78'});
+ assert.equal(calls[0].args[1],'BUREAU_SESSION');
+ assert.equal(a.calls.filter(c=>c.method==='listMemberAccess').length,before+1);
+ assert.equal(a.doc.getElementById('newPrenom').value,'');
+ a.dom.window.close();
+});
+
+test('member list failure keeps addition available and can be retried without losing the form',()=>{
+ let fail=true;
+ const a=app('Admin.html',{listMemberAccess:()=>{if(fail)throw Error('Chargement interrompu');return [{...config.profile,key:'MEM-CAMILLE',active:true,hasCode:false}];},createMemberAccess:()=>{throw Error('Vérifiez les informations saisies.');}});
+ a.login();a.doc.querySelector('[data-screen="members"]').click();
+ assert.equal(a.doc.getElementById('memberAccessPanel').hidden,false);
+ assert.equal(a.doc.getElementById('memberAccessLoadNotice').hidden,false);
+ a.doc.getElementById('openNewMember').click();a.fill('newPrenom','Lou');a.fill('newNom','Exemple');
+ a.doc.getElementById('refreshDashboard').click();a.flush();
+ assert.equal(a.doc.getElementById('memberAccessLoadNotice').hidden,false,'dashboard refresh must not hide a member-list error');
+ assert.match(a.doc.getElementById('memberAccessLoadMessage').textContent,/Chargement interrompu/);
+ fail=false;a.doc.getElementById('retryMemberAccess').click();a.flush();
+ assert.equal(a.doc.getElementById('memberAccessLoadNotice').hidden,true);
+ assert.match(a.doc.getElementById('memberAccessList').textContent,/Camille Exemple/);
+ assert.equal(a.doc.getElementById('newPrenom').value,'Lou');
+ assert.equal(a.doc.getElementById('newMemberDetails').open,true);
+ a.submit('newMemberForm');a.flush();
+ assert.equal(a.doc.getElementById('newPrenom').value,'Lou');
+ assert.equal(a.doc.getElementById('newNom').value,'Exemple');
+ assert.match(a.doc.getElementById('accessNotice').textContent,/Vérifiez/);
+ assert.equal(a.doc.getElementById('newMemberBtn').disabled,false);
+ a.dom.window.close();
+});
+
+test('a configuration response preserves status and Cayenne already chosen in member forms',()=>{
+ const a=app('Admin.html');a.login();
+ a.doc.getElementById('openNewMember').click();
+ a.fill('newStatut','Aspirant','change');a.fill('newCayenne','Autre','change');
+ a.doc.querySelector('[data-email-member]').click();
+ a.fill('memberEditStatut','Compagnon','change');a.fill('memberEditCayenne','Autre','change');
+ a.dom.window.init();a.flush();
+ assert.equal(a.doc.getElementById('newStatut').value,'Aspirant');
+ assert.equal(a.doc.getElementById('newCayenne').value,'Autre');
+ assert.equal(a.doc.getElementById('memberEditStatut').value,'Compagnon');
+ assert.equal(a.doc.getElementById('memberEditCayenne').value,'Autre');
+ a.dom.window.close();
+});
+
+test('a late member list cannot reopen the panel after the bureau locks',()=>{
+ const a=app('Admin.html');
+ a.fill('adminPin','LOCAL_TEST_VALUE');a.submit('accessForm');a.flush(1);
+ a.doc.getElementById('lockSession').click();a.flush();
+ assert.equal(a.doc.getElementById('memberAccessPanel').hidden,true);
+ assert.equal(a.doc.getElementById('memberAccessLoadNotice').hidden,true);
+ assert.equal(a.doc.getElementById('newMemberDetails').open,false);
+ assert.equal(a.doc.getElementById('memberAccessList').textContent,'');
+ assert.equal(a.calls.some(c=>c.method==='createMemberAccess'),false);
+ a.dom.window.close();
+});
 
 test('bureau mail status shows pending deliveries and clears at logout',()=>{
  const a=app('Admin.html',{getDashboardData:()=>({...structuredClone(dashboard),notifications:{enabled:true,waiting:2,review:1,lastRun:'2026-09-22T10:00:00Z',error:''}})});
