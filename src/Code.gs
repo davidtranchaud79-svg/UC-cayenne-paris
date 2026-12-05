@@ -115,6 +115,7 @@ function doGet(e) {
   template.youthUrl = urls.youthUrl;
   template.appVersion = UC_APP.version;
   template.homeUrl = UC_APP.defaults.landingPageUrl;
+  template.memberInitialTab = page === 'public' && e && e.parameter && e.parameter.vue === 'caisse-jeunes' ? 'cash' : 'main';
 
   return template
     .evaluate()
