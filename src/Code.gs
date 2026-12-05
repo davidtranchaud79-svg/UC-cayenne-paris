@@ -161,6 +161,54 @@ function setupSystem_() {
   };
 }
 
+function memberDashboard_(year) {
+  const data = computeDashboard_(year);
+  return {
+    year: data.year,
+    kpis: {
+      events: Number(data.kpis.events || 0),
+      members: Number(data.kpis.members || 0),
+      responses: Number(data.kpis.responses || 0),
+      presents: Number(data.kpis.presents || 0),
+      absent: Number(data.kpis.absent || 0),
+      excused: Number(data.kpis.excused || 0),
+      aids: Number(data.kpis.aids || 0),
+      noResponse: Number(data.kpis.noResponse || 0)
+    },
+    monthly: (data.monthly || []).map(function(month) {
+      return {
+        month: month.month,
+        label: month.label,
+        events: Number(month.events || 0),
+        responses: Number(month.responses || 0),
+        presents: Number(month.presents || 0),
+        absent: Number(month.absent || 0),
+        excused: Number(month.excused || 0),
+        aids: Number(month.aids || 0),
+        noResponse: Number(month.noResponse || 0)
+      };
+    }),
+    events: (data.events || []).map(function(event) {
+      return {
+        id: event.id,
+        title: event.title,
+        type: event.type,
+        date: event.date,
+        presents: Number(event.presents || 0),
+        absent: Number(event.absent || 0),
+        excused: Number(event.excused || 0),
+        aids: Number(event.aids || 0),
+        noResponse: Number(event.noResponse || 0),
+        meals: Number(event.meals || 0),
+        agapeYes: Number(event.agapeYes || 0),
+        agapeNo: Number(event.agapeNo || 0),
+        morning: Number(event.morning || 0),
+        evening: Number(event.evening || 0)
+      };
+    })
+  };
+}
+
 function getPublicConfig(token, requestedYear) {
   const member = assertMember_(token);
   setupSystemIfMissing_();
@@ -176,6 +224,7 @@ function getPublicConfig(token, requestedYear) {
     mustChoosePassword: memberCredentialKind_(member) !== 'password',
     notifications: {enabled: PropertiesService.getScriptProperties().getProperty('uc.mail.enabled') === 'true'},
     responses: memberResponses_(member, year),
+    dashboard: memberDashboard_(year),
     urls: { publicUrl: urls.publicUrl },
     statuses: getOptionList_('D', UC_APP.defaults.statuses),
     cayennes: getOptionList_('E', UC_APP.defaults.cayennes),
