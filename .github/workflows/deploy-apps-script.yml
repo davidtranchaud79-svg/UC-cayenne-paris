@@ -103,22 +103,15 @@ jobs:
       - name: Push sources to Apps Script
         run: clasp push --force
 
-      # Updating this deployment through the API reproduced a Google 403 even
-      # with unchanged scopes and ANYONE_ANONYMOUS. Keep the owner's published
-      # version intact; publish from the Google editor after source sync.
-      - name: Indiquer la validation Google restante
+      - name: Publier une nouvelle version du déploiement existant
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: node scripts/deploy-apps-script.mjs
+
+      - name: Vérifier la version publique membre, bureau et jeunes
         run: |
-          cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
-          ## Sources synchronisées
-
-          Les tests ont réussi et les fichiers ont été envoyés vers Apps Script.
-          La version publique n'a pas été modifiée automatiquement.
-
-          Depuis le compte propriétaire : **Déployer > Gérer les déploiements > Modifier > Nouvelle version > Déployer**.
-          Conserver **Exécuter en tant que : Moi** et **Accès : Tout le monde**, ainsi que le déploiement existant.
-
-          La publication automatique est suspendue après un refus d'accès Google reproduit après une mise à jour API.
-          TEXT
+          EXPECTED_APP_VERSION="$(node -e "const fs=require('fs');const m=fs.readFileSync('src/Code.gs','utf8').match(/version:\\s*'([^']+)'/);if(!m)process.exit(2);process.stdout.write(m[1]);")"
+          EXPECTED_APP_VERSION="$EXPECTED_APP_VERSION" node scripts/check-web-app.mjs
 
       - name: Remove runner credentials
         if: always()
