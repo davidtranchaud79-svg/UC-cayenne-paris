@@ -1,0 +1,67 @@
+/* Adaptation commune : ordinateur, tablette et Android.
+   Présentation uniquement : aucune donnée sensible ni permission ne transite ici. */
+:root{--tap-size:44px}
+html{max-width:100%;overflow-x:clip}
+body{min-width:320px;max-width:100%;overflow-wrap:break-word}
+.wrap,.hero,.app,.app-copy,.vault,.group,.featured{min-width:0}
+.app h3,.app p,.featured p,.notice,.install p{overflow-wrap:anywhere}
+img{max-width:100%}
+a,button,summary{touch-action:manipulation}
+.tools-btn,.quick a,.open,.open-chrome,.featured a,.save,.vault button{min-height:var(--tap-size)}
+.quick{overscroll-behavior-x:contain;scroll-snap-type:x proximity}
+.quick a{scroll-snap-align:start}
+.install{align-items:flex-start;line-height:1.55}
+.install a{font-weight:750;color:var(--wine);text-underline-offset:3px}
+.device-install-link{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tap-size);padding:9px 14px;border:1px solid #d5c6c8;border-radius:10px;background:white;color:var(--wine);font-weight:700;text-decoration:none}
+.device-install-link:hover{background:#f9f0f3}
+@media(min-width:1280px){
+  .apps{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hero{padding-block:46px}
+  .group{padding-top:32px}
+}
+@media(min-width:601px) and (max-width:940px){
+  .hero{grid-template-columns:minmax(0,1fr) 120px;padding:30px}
+  .hero h1{font-size:clamp(34px,4.8vw,48px)}
+  .apps{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .member-layout{grid-template-columns:1fr 1fr}
+  .app{padding:14px;min-height:112px}
+  .app-icon{width:40px;height:40px}
+}
+@media(max-width:600px){
+  body{font-size:16px}
+  .top .wrap{gap:10px;padding-block:10px}
+  .top .brand{min-width:0;line-height:1.3}
+  .top .tools-btn{font-size:12px!important;white-space:normal;text-align:center;min-height:44px;max-width:45%;padding:10px 12px}
+  .hero{min-height:0}
+  .hero h1{font-size:clamp(31px,9vw,39px);overflow-wrap:normal}
+  .quick{padding-bottom:10px}
+  .quick a{min-height:44px}
+  .app{gap:10px}
+  .app-main{gap:10px;padding:13px}
+  .app-copy{overflow-wrap:anywhere}
+  .app .open{min-width:44px;min-height:44px}
+  .featured a{white-space:normal;text-align:center}
+  .vault{padding:16px}
+  .vault .apps{grid-template-columns:minmax(0,1fr)}
+  .vault .actions{align-items:stretch}
+  .vault .actions button,.vault .actions .save{min-height:44px}
+  .config-update{padding:12px}
+  .install{flex-wrap:wrap;gap:10px;margin-bottom:14px}
+  .device-install-link{width:100%}
+  footer{padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
+}
+@media(max-width:360px){
+  .top .brand img{width:40px}
+  .top .brand small{letter-spacing:.03em}
+  .top .tools-btn{font-size:11px!important;max-width:43%;padding:9px}
+  .hero{margin-inline:12px}
+  .wrap{padding-inline:12px}
+  .app-icon{width:38px;height:38px}
+  .app h3{font-size:14px}
+}
+@media(hover:none) and (pointer:coarse){
+  .tools-btn,.quick a,.app .open,.vault button,input[type=button],input[type=submit]{min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+}
