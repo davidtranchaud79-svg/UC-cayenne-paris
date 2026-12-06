@@ -46,4 +46,49 @@
 /* Gestion des membres : actions distinctes et confirmation nominative. */
 .member-create-panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 18px}.member-create-panel summary{color:var(--wine)}.member-management-list-head{margin:24px 0 14px}.member-delete-panel{margin-top:22px;border:1px solid #e6b7c0;background:#fff7f8;border-radius:12px;padding:18px}.member-delete-panel h3{color:var(--red)}.member-delete-panel p{font-size:13px;margin:12px 0}.member-delete-panel .field{max-width:380px;margin:18px 0}.btn.danger{background:var(--red);color:#fff}.btn.danger:hover:not(:disabled){background:#812238}#memberAccessList .access-actions{max-width:530px}#memberEditAccessHint{margin:12px 0}
 @media(max-width:700px){.admin-nav .nav-btn{max-width:none;min-width:0}.admin-main{padding-bottom:125px}.member-create-panel,.member-delete-panel{padding:15px}#memberAccessList .access-actions{width:100%;gap:8px}#memberAccessList .access-actions .btn,#memberAccessList .access-actions .text-button{min-height:44px}.heading-row>#openNewMember{flex:none}.heading-row>#openNewMember span:not([data-icon]){display:inline;font-size:11px;max-width:70px;text-align:left}}
+
+/* Adaptation multiécran Android / ordinateur (interface présences).
+   Aucun changement des contrôles d'accès, données ou traitements. */
+html{max-width:100%;overflow-x:clip}
+body{max-width:100%;overflow-x:clip}
+img,svg{max-width:100%}
+.admin-main,.public-main,.panel,.panel-pad,.member-table-wrap,.member-own-email-form{min-width:0}
+.panel,.member-create-panel,.member-delete-panel{overflow-wrap:anywhere}
+input,select,textarea{max-width:100%}
+button,a,summary,.btn{touch-action:manipulation}
+.member-table-wrap,#attendanceSummary{overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+@media(min-width:1440px){
+  .admin-main{max-width:1600px}
+  .public-main{max-width:1300px}
+}
+@media(max-width:940px){
+  .admin-main{width:100%;min-width:0}
+  .admin-nav{max-width:100%;overscroll-behavior-x:contain}
+}
+@media(max-width:700px){
+  .public-main,.admin-main{min-width:0}
+  .fields{grid-template-columns:minmax(0,1fr)}
+  .field.full{grid-column:auto}
+  .member-own-email-form{flex-wrap:wrap}
+  .member-own-email-form .field{flex-basis:100%}
+  .member-own-email-form .btn{width:100%}
+  .member-table-wrap{width:100%;max-width:100%;overflow-x:auto}
+  #attendanceSummary{max-width:100%}
+  .member-table{min-width:560px}
+  .button-row{align-items:stretch}
+  .button-row .btn{min-height:44px}
+  .event-status-options{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .event-status-options label{min-width:0;overflow-wrap:anywhere}
+  .sidebar{max-width:100%}
+}
+@media(max-width:370px){
+  .event-status-options{grid-template-columns:minmax(0,1fr)}
+  .event-answer,.panel-pad{padding:15px}
+  .event-answer-head{gap:9px}
+}
+@media(hover:none) and (pointer:coarse){
+  button,.btn,.nav-btn,.text-button{min-height:44px}
+  input,select,textarea{font-size:16px}
+}
+
 </style>
