@@ -1,7 +1,7 @@
 {
   "name": "Cayenne de Paris",
   "short_name": "Cayenne Paris",
-  "description": "Accueil des espaces membre et bureau pour les presences de la Cayenne de Paris.",
+  "description": "Accès aux applications de la Cayenne de Paris sur Android, tablette et ordinateur : membres, bureau, caisse, comptabilité, baux et réservations.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -24,5 +24,7 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "id": "./",
+  "orientation": "any"
 }
