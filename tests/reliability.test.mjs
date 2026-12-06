@@ -240,13 +240,86 @@ test('bureau can edit, deactivate and permanently delete a member with linked re
   const f=fixture();f.c.ensureAuditSchema_();const member=f.c.getRowsAsObjects_('MEMBRES')[0],key=member.ID_Membre;
   const issued=f.c.manageMemberCode(key,'issue',f.bureau);assert.ok(issued.code);
   const updated=f.c.updateMemberProfile({key,previousEmail:'camille@example.test',prenom:'Camille',nom:'Exemple',statut:'Compagnon',cayenne:'Paris',email:'new@example.test',telephone:'0600000000',active:false},f.bureau);
-  assert.match(updated.message,/accès a été révoqué/);assert.equal(f.c.getRowsAsObjects_('MEMBRES')[0].Email,'new@example.test');assert.equal(f.c.getRowsAsObjects_('REPONSES').length,1);
+  assert.match(updated.message,/accès personnel a été révoqué/);assert.equal(f.c.getRowsAsObjects_('MEMBRES')[0].Email,'new@example.test');assert.equal(f.c.getRowsAsObjects_('REPONSES').length,1);
   assert.throws(()=>f.c.loginMember(issued.code),/incorrect|désactivé/);
   f.c.updateMemberProfile({key,previousEmail:'new@example.test',prenom:'Camille',nom:'Exemple',statut:'Compagnon',cayenne:'Paris',email:'new@example.test',telephone:'0600000000',active:true},f.bureau);
   f.sheets.get('POINTAGES').grid.push(['P1',new Date(),'EVT-1',key,'Présent']);
   f.sheets.get('JOURNAL_MAILS').grid.push(['N1','CONFIRMATION','EVT-1','',key,'new@example.test','ENVOYE',new Date(),new Date(),'']);
   const result=f.c.deleteMember(key,f.bureau);assert.equal(result.deletedResponses,1);assert.equal(result.deletedAttendance,1);assert.equal(result.deletedMails,1);
   assert.equal(f.c.getRowsAsObjects_('MEMBRES').some(m=>m.ID_Membre===key),false);
+});
+
+test('deactivation survives partial edits, retains history and invalidates recovery codes before reactivation',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();const member=f.c.getRowsAsObjects_('MEMBRES')[0],key=member.ID_Membre;
+  const issued=f.c.manageMemberCode(key,'issue',f.bureau);
+  const remembered=f.c.loginMember(issued.code,true),short=f.c.loginMember(issued.code,false);
+  f.c.requestMemberPasswordReset(member.Email);
+  const recovery=f.sent.at(-1).body.match(/Votre code de récupération : ([A-F0-9-]+)/)[1];
+  assert.ok([...f.props.keys()].some(k=>k.startsWith('uc.password.reset.token.')));
+  const history=structuredClone(f.responses.grid),sentBefore=f.sent.length;
+  f.c.updateMemberProfile({key,active:false},f.bureau);
+  f.c.updateMemberProfile({key,telephone:'+33 6 00 00 00 00'},f.bureau);
+  assert.equal(f.c.getRowsAsObjects_('MEMBRES').find(m=>m.ID_Membre===key).Actif,'Non','editing a contact field does not restore access');
+  assert.deepEqual(structuredClone(f.responses.grid),history);
+  assert.throws(()=>f.c.assertMember_(remembered.token),/SESSION_EXPIRED/);
+  assert.throws(()=>f.c.assertMember_(short.token),/SESSION_EXPIRED/);
+  assert.equal([...f.props.keys()].some(k=>k.startsWith('uc.password.reset.token.')),false);
+  const restored=f.c.updateMemberProfile({key,active:true},f.bureau);
+  assert.equal(restored.requiresNewCode,true);assert.match(restored.message,/nouveau code d’accès/);
+  assert.throws(()=>f.c.loginMember(issued.code),/incorrect|désactivé/);
+  assert.throws(()=>f.c.confirmMemberPasswordReset(member.Email,recovery,'nouveau-mot-de-passe','nouveau-mot-de-passe',false),/invalide ou expiré/);
+  assert.equal(f.sent.length,sentBefore,'deactivation, editing and reactivation do not send mail');
+  assert.deepEqual(structuredClone(f.responses.grid),history);
+  assert.equal(f.c.computeDashboard_(2026).members.find(m=>m.key===key).presents,1,'reactivation reconnects the same historical identity');
+  const newCode=f.c.manageMemberCode(key,'issue',f.bureau).code;
+  assert.equal(f.c.loginMember(newCode).profile.email,member.Email);
+});
+
+test('profile edits reject email or identity collisions with inactive records before writing',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();const member=f.c.getRowsAsObjects_('MEMBRES')[0],key=member.ID_Membre;
+  const other=f.c.getRowsAsObjects_('MEMBRES')[1];
+  f.c.updateMemberProfile({key:other.ID_Membre,active:false},f.bureau);
+  const original=structuredClone(f.members.grid),history=structuredClone(f.responses.grid);
+  assert.throws(()=>f.c.updateMemberProfile({key,email:' ALEX@EXAMPLE.TEST '},f.bureau),/autre fiche/);
+  assert.deepEqual(structuredClone(f.members.grid),original);assert.deepEqual(structuredClone(f.responses.grid),history);
+  f.c.updateMemberProfile({key:other.ID_Membre,email:''},f.bureau);
+  const beforeNames=structuredClone(f.members.grid);
+  assert.throws(()=>f.c.updateMemberProfile({key,email:'',prenom:'Alex',nom:'Autre'},f.bureau),/autre fiche/);
+  assert.deepEqual(structuredClone(f.members.grid),beforeNames);
+});
+
+test('an existing duplicate can be deactivated but cannot be reactivated with an ambiguous email',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();const member=f.c.getRowsAsObjects_('MEMBRES')[0],key=member.ID_Membre;
+  const table=f.c.getTableData_('MEMBRES');
+  f.c.writeRecord_('MEMBRES',table.rowNumbers[0],{Email:'alex@example.test'});
+  f.c.updateMemberProfile({key,active:false},f.bureau);
+  assert.equal(f.c.getRowsAsObjects_('MEMBRES').find(m=>m.ID_Membre===key).Actif,'Non');
+  assert.throws(()=>f.c.updateMemberProfile({key,active:true},f.bureau),/autre fiche/);
+  assert.equal(f.c.getRowsAsObjects_('MEMBRES').find(m=>m.ID_Membre===key).Actif,'Non');
+});
+
+test('permanent deletion removes personal recovery and youth grants while preserving another member',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();const people=f.c.getRowsAsObjects_('MEMBRES');
+  const member=people.find(m=>m.Email==='alex@example.test'),other=people.find(m=>m.Email==='camille@example.test'),key=member.ID_Membre;
+  f.c.saveYouthProfile({key,enabled:true,rights:['members']},f.bureau);
+  const issued=f.c.manageMemberCode(key,'issue',f.bureau),personal=f.c.loginMember(issued.code,true),youth=f.c.loginYouthBureau(issued.code);
+  f.c.requestMemberPasswordReset(member.Email);
+  const recovery=f.sent.at(-1).body.match(/Votre code de récupération : ([A-F0-9-]+)/)[1];
+  f.c.requestMemberPasswordReset(other.Email);
+  f.appendResponse({Cle_Personne:member.Cle_Historique,Nom:member.Nom,Prenom:member.Prenom,Email:member.Email});
+  const result=f.c.deleteMember(key,f.bureau);
+  assert.equal(result.deletedResponses,1);assert.equal(f.c.getRowsAsObjects_('REPONSES').length,1);
+  assert.equal(f.c.getRowsAsObjects_('MEMBRES').some(m=>m.ID_Membre===key),false);
+  assert.throws(()=>f.c.assertMember_(personal.token),/SESSION_EXPIRED/);
+  assert.throws(()=>f.c.assertYouthAdmin_(youth.token),/SESSION_EXPIRED/);
+  assert.throws(()=>f.c.confirmMemberPasswordReset(member.Email,recovery,'nouveau-mot-de-passe','nouveau-mot-de-passe',false),/invalide ou expiré/);
+  for(const alias of f.c.memberAliases_(member)){
+    assert.equal(f.props.has(f.c.youthGrantKey_(alias)),false);
+    assert.equal(f.props.has(f.c.passwordResetRateKey_(alias)),false);
+  }
+  const remainingResetTokens=[...f.props.entries()].filter(([k])=>k.startsWith('uc.password.reset.token.')).map(([,v])=>JSON.parse(v));
+  assert.equal(remainingResetTokens.length,1);assert.equal(remainingResetTokens[0].key,other.ID_Membre);
+  assert.ok(f.props.has(f.c.passwordResetRateKey_(other.ID_Membre)));
 });
 
 test('member rows automatically follow rank then alphabetical order after a promotion',()=>{

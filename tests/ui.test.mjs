@@ -472,7 +472,7 @@ test('bureau can edit the complete member profile and permanently delete a membe
  a.doc.querySelector('[data-email-member]').click();assert.equal(a.doc.getElementById('memberEditPrenom').value,'Camille');
  a.fill('memberEditStatut','Compagnon','change');a.fill('memberEditTelephone','0612345678');a.submit('memberEmailForm');a.flush();
  const edit=a.calls.find(c=>c.method==='updateMemberProfile');assert.equal(edit.args[0].statut,'Compagnon');assert.equal(edit.args[0].telephone,'0612345678');
- a.doc.querySelector('[data-email-member]').click();a.doc.getElementById('deleteMemberBtn').click();a.flush();
+ a.doc.querySelector('[data-email-member]').click();a.doc.getElementById('openMemberDelete').click();assert.equal(a.doc.getElementById('deleteMemberBtn').disabled,true);a.fill('memberDeleteConfirm','SUPPRIMER');a.doc.getElementById('deleteMemberBtn').click();a.flush();
  assert.equal(a.calls.find(c=>c.method==='deleteMember').args[0],'camille@example.test');a.dom.window.close();
 });
 test('first access forces the Settings tab until a personal password is chosen',()=>{
@@ -646,4 +646,56 @@ test('future events can be selected for read-only attendance preview',()=>{
  a.login();a.fill('attendanceEvent','evt-2','change');assert.equal(a.doc.getElementById('attendanceEvent').value,'evt-2');
  a.doc.getElementById('loadAttendance').click();a.flush();assert.equal(a.doc.getElementById('saveAttendance').disabled,true);
  assert.equal(a.doc.querySelector('[data-attendance-index]').disabled,true);assert.match(a.doc.getElementById('attendanceNotice').textContent,/jour de/);a.dom.window.close();
+});
+
+
+test('dedicated member management searches all identities and suspends or reactivates without deleting history',()=>{
+ let roster=[{nom:'Exemple',prenom:'Camille',statut:'Sociétaire',cayenne:'Paris',email:'camille@example.test',telephone:'',key:'MEM-CAMILLE',active:true,hasCode:true},{nom:'Autre',prenom:'Alex',statut:'Aspirant',cayenne:'Paris',email:'alex@example.test',telephone:'',key:'MEM-ALEX',active:false,hasCode:false}];
+ const a=app('Admin.html',{listMemberAccess:()=>structuredClone(roster),updateMemberProfile:payload=>{const member=roster.find(m=>m.key===payload.key);member.active=payload.active;if(!payload.active)member.hasCode=false;return {ok:true,message:'Accès personnel désactivé ; réponses conservées dans le classeur.'};}});
+ a.login();a.doc.querySelector('[data-screen="member-management"]').click();
+ assert.ok(a.doc.getElementById('screen-member-management').classList.contains('active'));
+ assert.equal(a.doc.getElementById('screen-members').contains(a.doc.getElementById('memberAccessPanel')),false);
+ assert.equal(a.doc.getElementById('screen-member-management').contains(a.doc.getElementById('memberAccessPanel')),true);
+ assert.equal(a.doc.querySelectorAll('#memberAccessPanel').length,1);
+ a.fill('accessMemberSearch','alex@example.test');assert.match(a.doc.getElementById('memberAccessList').textContent,/Alex Autre/);assert.doesNotMatch(a.doc.getElementById('memberAccessList').textContent,/Camille Exemple/);
+ a.fill('accessMemberActivity','active','change');assert.match(a.doc.getElementById('memberAccessList').textContent,/Aucun membre ne correspond/);
+ a.fill('accessMemberSearch','');a.fill('accessMemberActivity','all','change');
+ const confirmations=[];a.dom.window.confirm=text=>{confirmations.push(text);return true;};
+ a.doc.querySelector('[data-toggle-member="MEM-CAMILLE"]').click();assert.equal(a.doc.querySelector('[data-delete-member="MEM-ALEX"]').disabled,true);a.flush();
+ const suspended=a.calls.find(c=>c.method==='updateMemberProfile');assert.equal(suspended.args[0].key,'MEM-CAMILLE');assert.equal(suspended.args[0].active,false);assert.equal(suspended.args[1],'BUREAU_SESSION');
+ assert.match(confirmations[0],/Camille Exemple/);assert.match(confirmations[0],/réponses et pointages.*conservés/);
+ assert.equal(a.calls.some(c=>c.method==='deleteMember'),false);
+ a.fill('accessMemberActivity','inactive','change');assert.match(a.doc.getElementById('memberAccessList').textContent,/Camille Exemple/);
+ a.doc.querySelector('[data-toggle-member="MEM-CAMILLE"]').click();a.flush();a.fill('accessMemberActivity','active','change');
+ assert.equal(a.calls.filter(c=>c.method==='updateMemberProfile').at(-1).args[0].active,true);
+ assert.match(a.doc.querySelector('[data-member-key="MEM-CAMILLE"][data-access-action="issue"]').textContent,/Créer et envoyer l’accès/);
+ assert.equal(a.calls.some(c=>c.method==='manageMemberCode'||c.method==='createMemberAccess'),false);
+ assert.match(a.doc.getElementById('accessNotice').textContent,/nouvel accès personnel/);
+ a.dom.window.close();
+});
+
+test('permanent member deletion needs exact confirmation for the selected identity and cannot retarget while busy',()=>{
+ const roster=[{nom:'Exemple',prenom:'Camille',statut:'Sociétaire',cayenne:'Paris',email:'camille@example.test',telephone:'',key:'MEM-CAMILLE',active:true,hasCode:true},{nom:'Autre',prenom:'Alex',statut:'Aspirant',cayenne:'Paris',email:'alex@example.test',telephone:'',key:'MEM-ALEX',active:true,hasCode:true}];
+ let failDelete=true;
+ const a=app('Admin.html',{listMemberAccess:()=>structuredClone(roster),deleteMember:()=>{if(failDelete)throw Error('Connexion interrompue.');return {ok:true,message:'Membre supprimé.'};}});a.login();
+ a.doc.querySelector('[data-delete-member="MEM-CAMILLE"]').click();
+ assert.equal(a.doc.getElementById('memberDeletePanel').hidden,false);assert.match(a.doc.getElementById('memberDeleteName').textContent,/Camille Exemple/);
+ a.doc.getElementById('deleteMemberBtn').click();assert.equal(a.calls.some(c=>c.method==='deleteMember'),false);
+ a.fill('memberDeleteConfirm','supprimer');assert.equal(a.doc.getElementById('deleteMemberBtn').disabled,true);
+ a.fill('memberDeleteConfirm','SUPPRIMER');assert.equal(a.doc.getElementById('deleteMemberBtn').disabled,false);
+ const enter=new a.dom.window.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});a.doc.getElementById('memberDeleteConfirm').dispatchEvent(enter);
+ assert.equal(enter.defaultPrevented,true);assert.equal(a.calls.some(c=>c.method==='updateMemberProfile'||c.method==='deleteMember'),false);
+ a.doc.querySelector('[data-delete-member="MEM-ALEX"]').click();assert.equal(a.doc.getElementById('memberDeleteConfirm').value,'');assert.equal(a.doc.getElementById('deleteMemberBtn').disabled,true);
+ a.fill('memberDeleteConfirm','SUPPRIMER');let confirmation='';a.dom.window.confirm=text=>{confirmation=text;return false;};a.doc.getElementById('deleteMemberBtn').click();
+ assert.equal(a.calls.some(c=>c.method==='deleteMember'),false);assert.match(confirmation,/Alex Autre/);assert.match(confirmation,/réponses.*pointages.*journal/);
+ a.dom.window.confirm=()=>true;a.doc.getElementById('deleteMemberBtn').click();
+ assert.equal(a.doc.querySelector('[data-email-member="MEM-CAMILLE"]').disabled,true);assert.equal(a.doc.querySelector('[data-delete-member="MEM-CAMILLE"]').disabled,true);assert.equal(a.doc.getElementById('memberDeleteConfirm').disabled,true);
+ a.doc.querySelector('[data-delete-member="MEM-CAMILLE"]').click();a.doc.getElementById('deleteMemberBtn').click();
+ const calls=a.calls.filter(c=>c.method==='deleteMember');assert.equal(calls.length,1);assert.deepEqual(Array.from(calls[0].args),['MEM-ALEX','BUREAU_SESSION']);
+ a.flush();assert.match(a.doc.getElementById('accessNotice').textContent,/Connexion interrompue/);assert.equal(a.doc.getElementById('deleteMemberBtn').disabled,false);assert.equal(a.doc.querySelector('[data-email-member="MEM-CAMILLE"]').disabled,false);assert.match(a.doc.getElementById('memberDeleteName').textContent,/Alex Autre/);
+ failDelete=false;a.doc.getElementById('deleteMemberBtn').click();assert.equal(a.calls.filter(c=>c.method==='deleteMember').length,2);
+ a.doc.getElementById('lockSession').click();a.flush();
+ assert.equal(a.doc.getElementById('memberAccessPanel').hidden,true);assert.equal(a.doc.getElementById('memberDeletePanel').hidden,true);assert.equal(a.doc.getElementById('memberDeleteConfirm').value,'');assert.equal(a.doc.getElementById('memberAccessList').textContent,'');
+ a.login();assert.equal(a.doc.getElementById('memberAccessPanel').hidden,false);assert.equal(a.doc.getElementById('newMemberBtn').disabled,false);assert.equal(a.doc.querySelector('[data-email-member="MEM-CAMILLE"]').disabled,false);assert.equal(a.doc.getElementById('memberDeletePanel').hidden,true);
+ a.dom.window.close();
 });

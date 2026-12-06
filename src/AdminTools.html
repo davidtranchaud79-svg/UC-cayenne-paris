@@ -69,8 +69,22 @@ function deleteCalendarEvent(id){
   const session=state.session;state.eventBusy=true;
   google.script.run.withSuccessHandler(result=>{if(session!==state.session)return;state.eventBusy=false;Ui.notice('adminNotice',result.message,'ok');resetEventEdit();loadDashboard();}).withFailureHandler(error=>{if(session!==state.session)return;state.eventBusy=false;Ui.notice('adminNotice',error.message||error);}).deleteEvent(id,pin());
 }
+function syncMemberManagementControls(){
+  const busy=state.accessBusy||!state.token;
+  document.querySelectorAll('#memberAccessList button,#newMemberForm input,#newMemberForm select,#newMemberForm button,#memberEmailForm input,#memberEmailForm select,#memberEmailForm button').forEach(node=>node.disabled=busy);
+  ['accessMemberSearch','accessMemberActivity','sendAllAccessCodes'].forEach(id=>document.getElementById(id).disabled=busy);
+  document.getElementById('openNewMember').disabled=state.accessBusy;
+  document.getElementById('deleteMemberBtn').disabled=busy||!state.emailMember||document.getElementById('memberDeleteConfirm').value!=='SUPPRIMER';
+}
+function closeMemberDelete(){
+  document.getElementById('memberDeletePanel').hidden=true;
+  document.getElementById('memberDeleteConfirm').value='';
+  document.getElementById('memberDeleteName').textContent='';
+  document.getElementById('deleteMemberBtn').disabled=true;
+}
 function editMemberEmail(key){
-  const member=state.accessMembers.find(m=>m.key===key);if(!member||state.accessBusy)return;
+  const member=state.accessMembers.find(m=>m.key===key);if(!member||state.accessBusy||!state.token)return;
+  showScreen('member-management');closeMemberDelete();
   state.emailMember=member;document.getElementById('memberEmailForm').hidden=false;
   document.getElementById('memberEmailTitle').textContent='Modifier '+member.prenom+' '+member.nom;
   document.getElementById('memberEditPrenom').value=member.prenom||'';
@@ -80,9 +94,36 @@ function editMemberEmail(key){
   document.getElementById('memberEmailValue').value=member.email||'';
   document.getElementById('memberEditTelephone').value=member.telephone||'';
   document.getElementById('memberEditActive').checked=member.active!==false;
-  document.getElementById('memberEditPrenom').focus();
+  document.getElementById('memberEditAccessHint').textContent=member.active===false?'Après réactivation, créez un nouvel accès personnel depuis la liste. L’ancien code ou mot de passe reste révoqué.':'';
+  syncMemberManagementControls();
+  document.getElementById('memberEmailForm').scrollIntoView({block:'start'});
+  document.getElementById('memberEditPrenom').focus({preventScroll:true});
 }
-function closeMemberEmail(){state.emailMember=null;document.getElementById('memberEmailForm').reset();document.getElementById('memberEmailForm').hidden=true;document.getElementById('memberEmailTitle').textContent='Modifier le membre';Ui.loading('saveMemberEmail',false);Ui.loading('deleteMemberBtn',false);}
+function openMemberDelete(key){
+  if(state.accessBusy||!state.token)return;
+  editMemberEmail(key);const member=state.emailMember;if(!member||member.key!==key)return;
+  document.getElementById('memberDeletePanel').hidden=false;
+  document.getElementById('memberDeleteName').textContent=member.prenom+' '+member.nom;
+  document.getElementById('memberDeactivateFromDelete').hidden=member.active===false;
+  document.getElementById('memberDeletePanel').scrollIntoView({block:'start'});
+  document.getElementById('memberDeleteConfirm').focus({preventScroll:true});
+}
+function closeMemberEmail(){
+  state.emailMember=null;document.getElementById('memberEmailForm').reset();document.getElementById('memberEmailForm').hidden=true;
+  document.getElementById('memberEmailTitle').textContent='Modifier le membre';document.getElementById('memberEditAccessHint').textContent='';closeMemberDelete();
+  Ui.loading('saveMemberEmail',false);Ui.loading('deleteMemberBtn',false);syncMemberManagementControls();
+}
+function changeMemberActivity(key){
+  const member=state.accessMembers.find(m=>m.key===key);if(!member||state.accessBusy||!state.token)return;
+  const active=member.active===false,name=member.prenom+' '+member.nom;
+  const message=active?'Réactiver '+name+' ? Sa fiche revient dans les listes actives. Vous devrez créer un nouvel accès personnel pour lui permettre de se connecter.':'Désactiver '+name+' ? Son accès personnel sera révoqué et il sera retiré des listes et synthèses actives. Ses réponses et pointages seront conservés dans le classeur.';
+  if(!confirm(message))return;
+  const session=state.session;state.accessBusy=true;hideIssuedCode();renderMemberAccess();
+  google.script.run.withSuccessHandler(result=>{
+    if(session!==state.session)return;state.accessBusy=false;closeMemberEmail();
+    Ui.notice('accessNotice',active?'Membre réactivé. Créez et envoyez un nouvel accès personnel depuis la liste.':result.message,'ok');loadMemberAccess();loadDashboard();
+  }).withFailureHandler(error=>{if(session!==state.session)return;state.accessBusy=false;renderMemberAccess();Ui.notice('accessNotice',error.message||error);}).updateMemberProfile({key:member.key,previousEmail:member.email||'',active:active},pin());
+}
 function renderBackgroundStatus(data){
   document.getElementById('backgroundStatus').textContent=!data?'Connectez-vous pour consulter les traitements.':[
     data.ready?'Actualisation automatique active.':'Activation des traitements nécessaire par le propriétaire.',
@@ -123,19 +164,31 @@ document.getElementById('eventsRoot').addEventListener('click',event=>{
 });
 document.getElementById('agendaFileInput').addEventListener('change',event=>uploadAgendaPdf(event.target.files&&event.target.files[0]));
 document.getElementById('cancelEventEdit').addEventListener('click',()=>{if(!state.eventBusy)resetEventEdit();});
-document.getElementById('memberAccessList').addEventListener('click',event=>{const button=event.target.closest('[data-email-member]');if(button)editMemberEmail(button.dataset.emailMember);});
+document.getElementById('memberAccessList').addEventListener('click',event=>{
+  if(state.accessBusy||!state.token)return;
+  const edit=event.target.closest('[data-email-member]'),toggle=event.target.closest('[data-toggle-member]'),remove=event.target.closest('[data-delete-member]');
+  if(edit)editMemberEmail(edit.dataset.emailMember);else if(toggle)changeMemberActivity(toggle.dataset.toggleMember);else if(remove)openMemberDelete(remove.dataset.deleteMember);
+});
+document.getElementById('openMemberDelete').addEventListener('click',()=>{if(state.emailMember)openMemberDelete(state.emailMember.key);});
+document.getElementById('cancelMemberDelete').addEventListener('click',()=>{if(!state.accessBusy)closeMemberDelete();});
+document.getElementById('memberDeleteConfirm').addEventListener('input',syncMemberManagementControls);
+document.getElementById('memberDeleteConfirm').addEventListener('keydown',event=>{if(event.key==='Enter')event.preventDefault();});
+document.getElementById('memberDeactivateFromDelete').addEventListener('click',()=>{if(state.emailMember)changeMemberActivity(state.emailMember.key);});
 document.getElementById('cancelMemberEmail').addEventListener('click',closeMemberEmail);
 document.getElementById('memberEmailForm').addEventListener('submit',event=>{
-  event.preventDefault();if(!state.emailMember||!state.token||document.getElementById('saveMemberEmail').disabled)return;
-  const session=state.session,member=state.emailMember;Ui.loading('saveMemberEmail',true,'Enregistrement…');
+  event.preventDefault();if(!state.emailMember||!state.token||state.accessBusy)return;
+  const session=state.session,member=state.emailMember;
   const payload={key:member.key,previousEmail:member.email||'',prenom:document.getElementById('memberEditPrenom').value,nom:document.getElementById('memberEditNom').value,statut:document.getElementById('memberEditStatut').value,cayenne:document.getElementById('memberEditCayenne').value,email:document.getElementById('memberEmailValue').value,telephone:document.getElementById('memberEditTelephone').value,active:document.getElementById('memberEditActive').checked};
-  google.script.run.withSuccessHandler(result=>{if(session!==state.session)return;closeMemberEmail();Ui.notice('accessNotice',result.message,'ok');loadMemberAccess();loadDashboard();}).withFailureHandler(error=>{if(session!==state.session)return;Ui.loading('saveMemberEmail',false);Ui.notice('accessNotice',error.message||error);}).updateMemberProfile(payload,pin());
+  if(payload.active===false&&member.active!==false&&!confirm('Désactiver '+member.prenom+' '+member.nom+' ? Son accès personnel sera révoqué. Ses réponses et pointages resteront dans le classeur, mais il sera retiré des listes et synthèses actives.'))return;
+  state.accessBusy=true;Ui.loading('saveMemberEmail',true,'Enregistrement…');renderMemberAccess();
+  google.script.run.withSuccessHandler(result=>{if(session!==state.session)return;state.accessBusy=false;closeMemberEmail();Ui.notice('accessNotice',result.message,'ok');loadMemberAccess();loadDashboard();}).withFailureHandler(error=>{if(session!==state.session)return;state.accessBusy=false;Ui.loading('saveMemberEmail',false);renderMemberAccess();Ui.notice('accessNotice',error.message||error);}).updateMemberProfile(payload,pin());
 });
 document.getElementById('deleteMemberBtn').addEventListener('click',()=>{
-  const member=state.emailMember;if(!member||!state.token||state.accessBusy)return;
-  if(!confirm('Supprimer définitivement '+member.prenom+' '+member.nom+' ? Ses réponses, pointages, traces de mails et son accès seront supprimés. Cette action est irréversible.'))return;
-  const session=state.session;state.accessBusy=true;Ui.loading('deleteMemberBtn',true,'Suppression…');
-  google.script.run.withSuccessHandler(result=>{if(session!==state.session)return;state.accessBusy=false;Ui.loading('deleteMemberBtn',false);closeMemberEmail();Ui.notice('accessNotice',result.message,'ok');loadMemberAccess();loadDashboard();}).withFailureHandler(error=>{if(session!==state.session)return;state.accessBusy=false;Ui.loading('deleteMemberBtn',false);Ui.notice('accessNotice',error.message||error);}).deleteMember(member.key,pin());
+  const member=state.emailMember;
+  if(!member||!state.token||state.accessBusy||document.getElementById('memberDeletePanel').hidden||document.getElementById('memberDeleteConfirm').value!=='SUPPRIMER')return;
+  if(!confirm('Supprimer définitivement '+member.prenom+' '+member.nom+' ? Sa fiche, ses réponses, ses pointages et son journal d’envoi de mails seront effacés. Son accès personnel sera révoqué et les synthèses seront recalculées. Cette action est irréversible.'))return;
+  const session=state.session;state.accessBusy=true;hideIssuedCode();Ui.loading('deleteMemberBtn',true,'Suppression…');renderMemberAccess();
+  google.script.run.withSuccessHandler(result=>{if(session!==state.session)return;state.accessBusy=false;closeMemberEmail();Ui.notice('accessNotice',result.message,'ok');loadMemberAccess();loadDashboard();}).withFailureHandler(error=>{if(session!==state.session)return;state.accessBusy=false;Ui.loading('deleteMemberBtn',false);renderMemberAccess();Ui.notice('accessNotice',error.message||error);}).deleteMember(member.key,pin());
 });
 document.getElementById('loadMailLog').addEventListener('click',loadMailLog);
 document.getElementById('mailSearch').addEventListener('input',renderMailLog);

@@ -25,7 +25,7 @@ Ce pack contient une base Google Sheets + Apps Script pour suivre les présences
 
 Important : GitHub sert à stocker le code et la notice. Le formulaire public et le dashboard admin sont déployés dans Google Apps Script, car le code utilise `google.script.run`.
 
-La publication automatique est suspendue : le 19 septembre 2026, une mise à jour via l’API Google a rendu les deux espaces inaccessibles (HTTP 403), malgré des réglages publics identiques. Le retour à la version 17 n’a pas levé ce refus. GitHub synchronise désormais les sources et lance les tests ; le propriétaire valide la publication dans **Déployer > Gérer les déploiements > Modifier > Nouvelle version > Déployer**, en conservant le déploiement existant.
+Le workflow `Synchroniser Apps Script` publie automatiquement les changements des sources sur `main`, après les tests et la vérification du projet cible. Il conserve le déploiement existant, vérifie la nouvelle version auprès de Google, puis contrôle les interfaces membre, bureau et jeunes. Un changement dans `src/` peut donc mettre à jour l’application en production ; les modifications doivent être relues et testées avant le commit.
 
 ## Branchement Sheet et GitHub
 
@@ -101,17 +101,20 @@ Le code commun du bureau est celui de `PARAMETRES`, ligne `admin_pin`. Le code e
 
 ### Espaces personnels
 
-1. Ouvrir l’espace bureau avec le code commun, puis **Membres > Accès personnels**.
-2. Pour un membre déjà présent dans le Sheet, choisir **Créer le code**. Sinon, utiliser **Ajouter un membre**.
-3. Transmettre au membre son code et le lien de l’espace membres. Aucun message n’est envoyé automatiquement.
+1. Ouvrir l’espace bureau avec le code commun, puis **Ajouter / supprimer**. L’onglet **Membres** reste consacré aux statistiques de participation.
+2. Pour une nouvelle personne, utiliser **Ajouter un membre** et renseigner prénom, nom, statut, Cayenne, puis éventuellement email et téléphone. Le système vérifie les doublons, crée un identifiant stable et trie la liste. Pour une personne déjà inscrite, utiliser la recherche et les filtres de la liste de gestion.
+3. La création du membre ou d’un nouveau code envoie automatiquement ce code à l’adresse email valide renseignée. Sans adresse ou en cas d’échec de remise à Google, le code affiché une seule fois peut être copié et transmis manuellement. Aucun membre réel ne doit être créé pour tester le formulaire.
 4. Le membre entre son code et retrouve son identité, ses réponses et les événements. Il retrouve sa réponse sous chaque événement : **Présent**, **Absent**, **Je ne sais pas encore**, **Excusé**. Le bouton **Enregistrer toutes mes réponses**, disponible avant et après les événements, enregistre tous ses choix modifiés en un seul clic, y compris ceux masqués par les filtres. **Enregistrer cet événement uniquement** enregistre seulement la fiche concernée ; une alerte précise les autres réponses encore à enregistrer. Aucune seconde validation n’est nécessaire pour une réponse déjà enregistrée.
-5. **Remplacer le code** invalide l’ancien code et les sessions en cours. **Désactiver** retire l’accès sans effacer les réponses.
+5. **Réinitialiser l’accès** invalide l’ancien code et les sessions en cours. **Désactiver** révoque l’accès personnel, les sessions mémorisées et les demandes de récupération de mot de passe ; les réponses et pointages sont conservés dans le classeur. La personne sort des listes et synthèses actives. **Réactiver** réintègre sa fiche ; il faut ensuite créer un nouvel accès, car l’ancien a été révoqué. Les codes communs du bureau sont indépendants des fiches individuelles.
+6. **Supprimer définitivement** efface la fiche, ses réponses, ses pointages et les traces de mails associées, puis révoque ses accès. Le panneau précise le nom concerné et exige la saisie de `SUPPRIMER` avant la confirmation finale. Les autres membres et le calendrier sont conservés. Les listes et calculs sont actualisés, et la régénération des feuilles de synthèse est programmée.
+
+Ces actions concernent le classeur de présences. Elles ne constituent pas une synchronisation avec les autres classeurs de listing ou de publipostage.
 
 Les codes personnels sont affichés une seule fois et conservés sous forme d’empreintes dans les propriétés du script, pas dans le Sheet ni dans GitHub. **Rester connecté sur cet appareil**, coché par défaut, permet au membre de revenir sans ressaisir son code pendant 90 jours. Seul un jeton aléatoire est mémorisé dans le navigateur ; le code personnel n’y est pas conservé. La session persistante est enregistrée côté serveur sous l’empreinte de ce jeton et ne dépend pas du cache temporaire Google. Cinq appareils au maximum sont mémorisés par membre ; l’ajout d’un sixième remplace un ancien accès. La déconnexion, le remplacement du code ou sa révocation invalident l’accès mémorisé ; un membre inactif ne peut plus utiliser sa session.
 
 Sur un appareil partagé, décocher cette option : la connexion ne reste alors disponible que dans l’onglet courant, pendant quatre heures au maximum. Si le navigateur bloque la mémorisation, l’application le précise sans empêcher la connexion. L’effacement des données du navigateur peut imposer une nouvelle saisie du code. L’espace bureau conserve sa session de quatre heures ; les rôles restent distincts et contrôlés côté serveur à chaque appel.
 
-L’identité d’un compte est rattachée à la ligne MEMBRES par son email, ou à défaut par nom et prénom. Ne changez pas ces champs directement sans recréer l’accès ; les doublons de même identité sont refusés à la connexion. Les fonctions de maintenance terminées par `_` sont exécutables depuis le menu du classeur ou l’éditeur, pas depuis une page membre.
+L’identité d’un compte est rattachée à un identifiant stable `ID_Membre` ; les anciennes clés sont conservées pour retrouver l’historique. Modifier les coordonnées depuis le formulaire du bureau préserve cette liaison. Les doublons d’identité sont refusés. Les fonctions de maintenance terminées par `_` sont exécutables depuis le menu du classeur ou l’éditeur, pas depuis une page membre.
 
 ### Enregistrement et comptes rendus
 

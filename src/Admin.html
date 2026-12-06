@@ -15,6 +15,7 @@
         <button class="nav-btn active" type="button" data-screen="dashboard" aria-current="page"><span data-icon="grid"></span><span>Vue d’ensemble</span></button>
         <button class="nav-btn" type="button" data-screen="events"><span data-icon="calendar"></span><span>Événements</span></button>
         <button class="nav-btn" type="button" data-screen="members"><span data-icon="users"></span><span>Membres</span></button>
+        <button class="nav-btn" type="button" data-screen="member-management"><span data-icon="plus"></span><span>Ajouter / supprimer</span></button>
         <button class="nav-btn" type="button" data-screen="reports"><span data-icon="file"></span><span>Pointage et CR</span></button>
         <button class="nav-btn" type="button" data-screen="settings"><span data-icon="settings"></span><span>Réglages</span></button>
       </nav>
@@ -64,13 +65,17 @@
           <div class="kpi-grid" id="memberDashboardKpis"></div>
           <div id="memberDashboardSummary" class="count-line"></div>
         </div>
+        <div class="panel panel-pad"><div class="section-head"><div><h2>Les membres de la Cayenne</h2><p>Présences et engagements déclarés sur l’année.</p></div><span id="memberCount" class="tag wine">—</span></div><div class="toolbar"><div class="search-box"><span data-icon="search"></span><label class="sr-only" for="memberSearch">Rechercher un membre</label><input id="memberSearch" type="search" placeholder="Rechercher un nom, un prénom…"></div><label class="sr-only" for="memberStatusFilter">Filtrer par statut</label><select id="memberStatusFilter"><option value="">Tous les statuts</option><option>Sociétaire</option><option>Aspirant</option><option>Compagnon</option></select></div><div id="membersRoot"></div><p class="small muted" style="margin-top:18px">Le taux mesure les présences annoncées parmi les événements qui concernent le membre, futurs inclus. La présence réelle figure dans Pointage réel.</p></div>
+      </section>
+      <section id="screen-member-management" class="screen" aria-label="Ajouter, modifier ou supprimer un membre">
+        <div id="memberManagementLocked" class="empty"><strong>Gestion réservée au bureau</strong><p>Ouvrez l’espace bureau avec votre code pour ajouter un membre ou gérer son départ.</p></div>
         <div class="access-management" id="memberAccessPanel" hidden>
-          <div class="section-head"><div><h2>Accès personnels</h2><p>Créez, envoyez et suivez les accès des membres.</p></div><button id="sendAllAccessCodes" class="btn" type="button" data-protected disabled><span data-icon="arrow"></span>Envoyer tous les codes d’accès</button></div>
+          <div class="section-head"><div><h2>Ajouter et gérer les membres</h2><p>Fiche, code personnel et accès au suivi des présences.</p></div><button id="sendAllAccessCodes" class="btn" type="button" data-protected disabled><span data-icon="arrow"></span>Envoyer tous les codes d’accès</button></div>
           <p class="small muted">Lorsqu’un code est créé ou remplacé, il est envoyé automatiquement au membre si son adresse email est valide. L’envoi global remplace uniquement les codes temporaires ; les mots de passe personnels déjà choisis sont conservés.</p>
           <div id="accessNotice" class="notice" role="status" hidden></div>
           <div id="bulkAccessSummary" class="notice" role="status" hidden></div>
           <div id="memberAccessLoadNotice" class="notice error" role="status" hidden><p id="memberAccessLoadMessage"></p><button id="retryMemberAccess" class="text-button" type="button">Réessayer le chargement de la liste</button></div>
-          <details id="newMemberDetails"><summary>Formulaire d’ajout d’un membre</summary>
+          <details id="newMemberDetails" class="member-create-panel"><summary>Ajouter un membre</summary><p class="small">La fiche est ajoutée aux listes de présence qui la concernent. Son code est envoyé automatiquement si une adresse email valide est renseignée ; sinon, vous pourrez le copier pour le transmettre.</p>
             <form id="newMemberForm" class="fields">
               <div class="field"><label for="newPrenom">Prénom</label><input id="newPrenom" name="prenom" maxlength="200" required></div>
               <div class="field"><label for="newNom">Nom</label><input id="newNom" name="nom" maxlength="200" required></div>
@@ -78,7 +83,7 @@
               <div class="field"><label for="newCayenne">Cayenne</label><select id="newCayenne" name="cayenne" required><option>Paris</option><option>Autre</option></select></div>
               <div class="field"><label for="newEmail">Email (facultatif)</label><input id="newEmail" type="email" name="email" maxlength="200"></div>
               <div class="field"><label for="newTelephone">Téléphone (facultatif)</label><input id="newTelephone" type="tel" name="telephone" autocomplete="tel" maxlength="40" placeholder="06… ou +33…"></div>
-              <button class="btn" id="newMemberBtn" type="submit" data-protected>Créer le membre et son code</button>
+              <button class="btn" id="newMemberBtn" type="submit" data-protected>Créer le membre et envoyer son code</button>
             </form>
           </details>
           <form id="memberEmailForm" class="panel panel-pad" hidden><h3 id="memberEmailTitle">Modifier le membre</h3><div class="fields">
@@ -88,16 +93,28 @@
               <div class="field"><label for="memberEditCayenne">Cayenne</label><select id="memberEditCayenne"><option>Paris</option><option>Autre</option></select></div>
               <div class="field"><label for="memberEmailValue">Adresse email</label><input id="memberEmailValue" type="email" maxlength="200"></div>
               <div class="field"><label for="memberEditTelephone">Téléphone</label><input id="memberEditTelephone" type="tel" autocomplete="tel" maxlength="200"></div>
-            </div><label class="remember-choice"><input id="memberEditActive" type="checkbox"><span>Membre actif<small>Décochez pour suspendre son accès sans supprimer son historique.</small></span></label>
-            <div class="access-actions"><button id="saveMemberEmail" class="btn" type="submit">Enregistrer les modifications</button><button id="cancelMemberEmail" class="text-button" type="button">Annuler</button><button id="deleteMemberBtn" class="text-button danger" type="button">Supprimer définitivement le membre</button></div></form>
+            </div><label class="remember-choice"><input id="memberEditActive" type="checkbox"><span>Membre actif<small>Décochez pour désactiver son accès personnel. Le membre est retiré des listes et synthèses actives ; ses réponses et pointages sont conservés dans le classeur.</small></span></label>
+            <p id="memberEditAccessHint" class="small muted"></p>
+            <div class="access-actions"><button id="saveMemberEmail" class="btn" type="submit">Enregistrer les modifications</button><button id="cancelMemberEmail" class="text-button" type="button">Annuler</button><button id="openMemberDelete" class="text-button danger" type="button">Supprimer définitivement le membre</button></div>
+            <div id="memberDeletePanel" class="member-delete-panel" hidden>
+              <h3>Supprimer définitivement <span id="memberDeleteName"></span></h3>
+              <p>Cette action efface sa fiche, ses réponses, ses pointages et son journal d’envoi de mails. Son accès personnel est révoqué et les synthèses sont recalculées. Cette suppression est irréversible.</p>
+              <p>Pour conserver ses réponses et pointages dans le classeur, choisissez plutôt la désactivation.</p>
+              <button id="memberDeactivateFromDelete" class="btn secondary" type="button">Désactiver et conserver l’historique</button>
+              <div class="field"><label for="memberDeleteConfirm">Pour confirmer la suppression, saisissez exactement SUPPRIMER</label><input id="memberDeleteConfirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" aria-describedby="memberDeleteName"></div>
+              <div class="access-actions"><button id="deleteMemberBtn" class="btn danger" type="button" disabled>Confirmer la suppression définitive</button><button id="cancelMemberDelete" class="text-button" type="button">Annuler la suppression</button></div>
+            </div>
+          </form>
           <div id="issuedCodePanel" class="issued-code" hidden>
             <label for="issuedCode" id="issuedCodeLabel">Code personnel à transmettre</label><input id="issuedCode" readonly autocomplete="off">
             <p>Le code est affiché une seule fois. Un code perdu peut être remplacé ici.</p>
             <button id="copyMemberCode" class="btn secondary" type="button">Copier le code</button><button id="dismissMemberCode" class="text-button" type="button">Masquer</button>
           </div>
+          <div class="member-management-list-head"><h3>Choisir un membre</h3><p class="small">Modifiez sa fiche, désactivez ou réactivez son accès, ou préparez sa suppression.</p></div>
+          <div class="toolbar"><div class="search-box"><span data-icon="search"></span><label class="sr-only" for="accessMemberSearch">Rechercher par nom, prénom ou email</label><input id="accessMemberSearch" type="search" placeholder="Nom, prénom ou email…"></div><label class="sr-only" for="accessMemberActivity">Filtrer les membres par activité</label><select id="accessMemberActivity"><option value="all">Tous les membres</option><option value="active">Actifs</option><option value="inactive">Inactifs</option></select></div>
+          <p id="accessMemberCount" class="result-count" role="status"></p>
           <div id="memberAccessList" aria-live="polite"></div>
         </div>
-        <div class="panel panel-pad"><div class="section-head"><div><h2>Les membres de la Cayenne</h2><p>Présences et engagements déclarés sur l’année.</p></div><span id="memberCount" class="tag wine">—</span></div><div class="toolbar"><div class="search-box"><span data-icon="search"></span><label class="sr-only" for="memberSearch">Rechercher un membre</label><input id="memberSearch" type="search" placeholder="Rechercher un nom, un prénom…"></div><label class="sr-only" for="memberStatusFilter">Filtrer par statut</label><select id="memberStatusFilter"><option value="">Tous les statuts</option><option>Sociétaire</option><option>Aspirant</option><option>Compagnon</option></select></div><div id="membersRoot"></div><p class="small muted" style="margin-top:18px">Le taux mesure les présences annoncées parmi les événements qui concernent le membre, futurs inclus. La présence réelle figure dans Pointage réel.</p></div>
       </section>
       <section id="screen-reports" class="screen" aria-label="Comptes rendus">
         <div class="section-head"><h2>Pointage réel</h2></div>
@@ -131,8 +148,8 @@
   </div>
   <?!= include('AdminTools'); ?>
   <script>
-  const initialAdminScreen=location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':'dashboard';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false};
-  const titles={dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],members:['Les membres','Un suivi lisible, personne par personne.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
+  const initialAdminScreen=location.hash==='#member-management'?'member-management':location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':'dashboard';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false};
+  const titles={dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],members:['Les membres','Un suivi lisible, personne par personne.'],'member-management':['Ajouter / supprimer un membre','Gérez les fiches et les accès des membres de la Cayenne.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
   Ui.mountIcons();
   let attendanceRoster=null, attendanceRequest=0;
   document.getElementById('loadAttendance').addEventListener('click',loadAttendance);
@@ -208,7 +225,7 @@
   function wireUrls(urls){if(urls.publicUrl)['publicLink','settingsPublicUrl'].forEach(id=>document.getElementById(id).href=urls.publicUrl);if(urls.adminUrl)document.getElementById('settingsAdminUrl').href=urls.adminUrl;if(urls.youthUrl)document.getElementById('settingsYouthUrl').href=urls.youthUrl;}
   function fillSelect(id,values,label=x=>x,value=x=>x){document.getElementById(id).innerHTML=values.map(x=>'<option value="'+Ui.escape(value(x))+'">'+Ui.escape(label(x))+'</option>').join('');}
   function fillMemberSelect(id,values){const input=document.getElementById(id),selected=input.value;fillSelect(id,values);if(values.includes(selected))input.value=selected;}
-  function showScreen(screen){if(!titles[screen])return;state.currentScreen=screen;if(history.replaceState)history.replaceState(null,'','#'+screen);document.querySelectorAll('.screen').forEach(n=>n.classList.toggle('active',n.id==='screen-'+screen));document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.screen===screen;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});document.getElementById('screenTitle').textContent=titles[screen][0];document.getElementById('screenSubtitle').textContent=titles[screen][1];document.getElementById('breadcrumbTitle').textContent=titles[screen][0];document.getElementById('openNewMember').hidden=screen!=='members';document.getElementById('headerNewEvent').hidden=screen==='members';if(screen==='settings'&&state.token){loadYouthProfiles();loadBureauTestStatus();}}
+  function showScreen(screen){if(!titles[screen])return;state.currentScreen=screen;if(history.replaceState)history.replaceState(null,'','#'+screen);document.querySelectorAll('.screen').forEach(n=>n.classList.toggle('active',n.id==='screen-'+screen));document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.screen===screen;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});document.getElementById('screenTitle').textContent=titles[screen][0];document.getElementById('screenSubtitle').textContent=titles[screen][1];document.getElementById('breadcrumbTitle').textContent=titles[screen][0];document.getElementById('openNewMember').hidden=!['members','member-management'].includes(screen);document.getElementById('headerNewEvent').hidden=['members','member-management'].includes(screen);if(screen==='settings'&&state.token){loadYouthProfiles();loadBureauTestStatus();}}
   function applySelectedTemplate(){const tpl=(state.config?.eventTemplates || []).find(t=>t.id===document.getElementById('templateSelect').value) || {};const values={eventTitle:tpl.defaultTitle || tpl.name || '',eventType:tpl.type || 'Autre',eventCayenne:tpl.cayenne || 'Paris',eventStart:tpl.start || '',eventEnd:tpl.end || '',eventPlace:tpl.place || 'Cayenne de Paris',eventModalites:tpl.modalites || 'Standard',eventComment:tpl.comment || ''};Object.entries(values).forEach(([id,value])=>document.getElementById(id).value=value);}
   function pin(){return state.token;}
   function loginBureau(){
@@ -217,6 +234,7 @@
   }
   function year(){return Number(document.getElementById('adminYear').value);}
   function openMemberCreation(){
+    if(state.accessBusy)return;showScreen('member-management');
     if(!state.token){
       Ui.notice('adminNotice','Ouvrez l’espace bureau avec votre code pour ajouter un membre.');
       const access=document.getElementById('accessPanel');access.hidden=false;access.scrollIntoView({block:'start'});
@@ -228,6 +246,8 @@
   }
   document.getElementById('openNewMember').addEventListener('click',openMemberCreation);
   document.getElementById('retryMemberAccess').addEventListener('click',loadMemberAccess);
+  document.getElementById('accessMemberSearch').addEventListener('input',renderMemberAccess);
+  document.getElementById('accessMemberActivity').addEventListener('change',renderMemberAccess);
   document.getElementById('newMemberForm').addEventListener('submit',event=>{
     event.preventDefault();if(state.accessBusy||!state.token)return;
     const payload=Object.fromEntries(new FormData(event.target));
@@ -319,10 +339,12 @@
   });
 
   function hideIssuedCode(){document.getElementById('issuedCodePanel').hidden=true;document.getElementById('issuedCode').value='';document.getElementById('issuedCodeLabel').textContent='Code personnel à transmettre';}
-  function clearMemberAccess(){clearAuditPanels();state.accessRequest++;document.getElementById('memberAccessLoadNotice').hidden=true;document.getElementById('memberAccessLoadMessage').textContent='';document.getElementById('newMemberDetails').open=false;state.accessMembers=[];state.youthProfiles=[];state.bureauTestEnabled=false;state.testSession=false;state.accessBusy=false;state.bulkAccessSummary=null;document.getElementById('memberAccessPanel').hidden=true;document.getElementById('memberAccessList').textContent='';document.getElementById('youthProfilesList').textContent='';document.getElementById('bureauTestStatus').textContent='Connectez-vous pour consulter l’état.';document.getElementById('bureauTestCode').value='';document.getElementById('bureauTestCodePanel').hidden=true;document.getElementById('accessNotice').hidden=true;document.getElementById('bulkAccessSummary').hidden=true;hideIssuedCode();document.getElementById('newMemberForm').reset();document.getElementById('bureauCodeForm').reset();document.getElementById('youthCodeForm').reset();['newMemberBtn','changeBureauCodeBtn','changeYouthCodeBtn','sendAllAccessCodes','refreshYouthProfiles','createBureauTestAccess'].forEach(id=>Ui.loading(id,false));}
+  function clearMemberAccess(){clearAuditPanels();state.accessRequest++;document.getElementById('memberAccessLoadNotice').hidden=true;document.getElementById('memberAccessLoadMessage').textContent='';document.getElementById('newMemberDetails').open=false;state.accessMembers=[];state.youthProfiles=[];state.bureauTestEnabled=false;state.testSession=false;state.accessBusy=false;state.bulkAccessSummary=null;document.getElementById('memberAccessPanel').hidden=true;document.getElementById('memberManagementLocked').hidden=false;document.getElementById('accessMemberSearch').value='';document.getElementById('accessMemberActivity').value='all';document.getElementById('accessMemberCount').textContent='';document.getElementById('memberAccessList').textContent='';document.getElementById('youthProfilesList').textContent='';document.getElementById('bureauTestStatus').textContent='Connectez-vous pour consulter l’état.';document.getElementById('bureauTestCode').value='';document.getElementById('bureauTestCodePanel').hidden=true;document.getElementById('accessNotice').hidden=true;document.getElementById('bulkAccessSummary').hidden=true;hideIssuedCode();document.getElementById('newMemberForm').reset();document.getElementById('bureauCodeForm').reset();document.getElementById('youthCodeForm').reset();['newMemberBtn','changeBureauCodeBtn','changeYouthCodeBtn','sendAllAccessCodes','refreshYouthProfiles','createBureauTestAccess'].forEach(id=>Ui.loading(id,false));}
   function loadMemberAccess(){
     if(!state.token)return;const session=state.session,request=++state.accessRequest;
     document.getElementById('memberAccessPanel').hidden=false;
+    document.getElementById('memberManagementLocked').hidden=true;
+    syncMemberManagementControls();
     document.getElementById('memberAccessLoadNotice').hidden=true;
     document.getElementById('retryMemberAccess').disabled=true;
     google.script.run.withSuccessHandler(members=>{
@@ -356,9 +378,15 @@
     box.innerHTML='<div><strong>Envoi global terminé.</strong><div class="button-row" style="margin-top:8px"><span class="pill green">'+Ui.count(s.sent)+' envoyé'+(s.sent>1?'s':'')+' · code'+(s.sent>1?'s':'')+' temporaire'+(s.sent>1?'s':'')+'</span><span class="pill blue">'+Ui.count(links)+' nouveau'+(links>1?'x':'')+' lien'+(links>1?'s':'')+' envoyé'+(links>1?'s':'')+' · mot de passe conservé</span>'+(legacyPasswords?'<span class="pill blue">'+Ui.count(legacyPasswords)+' ancien'+(legacyPasswords>1?'s':'')+' mot'+(legacyPasswords>1?'s':'')+' de passe non renvoyé'+(legacyPasswords>1?'s':'')+'</span>':'')+'<span class="pill amber">'+Ui.count(s.quota)+' en attente de quota</span><span class="pill amber">'+Ui.count(s.no_email)+' sans email</span><span class="pill amber">'+Ui.count(s.error)+' erreur'+(s.error>1?'s':'')+'</span><span class="pill neutral">'+Ui.count(s.inactive)+' inactif'+(s.inactive>1?'s':'')+'</span></div></div>';
   }
   function renderMemberAccess(){
-    document.getElementById('memberAccessList').innerHTML=state.accessMembers.length?state.accessMembers.map(m=>{const access=!m.hasCode?'Sans accès':m.hasPassword?'Mot de passe choisi':'Code temporaire actif';return '<div class="history-row"><div><strong>'+Ui.escape(m.prenom+' '+m.nom)+'</strong><p>'+Ui.escape(m.statut+' · '+m.cayenne+' · '+(!m.active?'Membre inactif':access))+'</p><div style="margin-top:7px">'+renderAccessDelivery_(m)+'</div></div><div class="access-actions"><button class="text-button" type="button" data-email-member="'+Ui.escape(m.key)+'">Modifier le membre</button>'+ (m.active?'<button class="btn secondary" type="button" data-member-key="'+Ui.escape(m.key)+'" data-access-action="'+(m.hasCode?'reset':'issue')+'">'+(m.hasCode?'Réinitialiser l’accès':(m.email?'Créer et envoyer l’accès':'Créer l’accès'))+'</button>':'')+(m.hasCode?'<button class="text-button" type="button" data-member-key="'+Ui.escape(m.key)+'" data-access-action="revoke">Révoquer l’accès</button>':'')+'</div></div>';}).join(''):Ui.empty('Aucun membre','Ajoutez le premier membre pour créer son accès.','users');
-    document.querySelectorAll('[data-access-action]').forEach(button=>button.disabled=state.accessBusy);
-    document.getElementById('sendAllAccessCodes').disabled=state.accessBusy||!state.token;
+    const query=Ui.normalize(document.getElementById('accessMemberSearch').value),activity=document.getElementById('accessMemberActivity').value;
+    const members=state.accessMembers.filter(m=>(activity==='all'||(activity==='active'?m.active!==false:m.active===false))&&(!query||Ui.normalize([m.prenom,m.nom,m.email].join(' ')).includes(query)));
+    document.getElementById('accessMemberCount').textContent=members.length+' membre(s) affiché(s) sur '+state.accessMembers.length;
+    document.getElementById('memberAccessList').innerHTML=members.length?members.map(m=>{
+      const access=!m.hasCode?'Sans accès':m.hasPassword?'Mot de passe choisi':'Code temporaire actif',key=Ui.escape(m.key);
+      const delivery=m.active===false?'<span class="pill neutral">Accès personnel désactivé</span>':!m.hasCode?'<span class="pill amber">Créez un accès pour permettre la connexion</span>':renderAccessDelivery_(m);
+      return '<div class="history-row"><div><strong>'+Ui.escape(m.prenom+' '+m.nom)+'</strong><p>'+Ui.escape(m.statut+' · '+m.cayenne+' · '+(m.active===false?'Membre inactif':access))+'</p>'+(m.email?'<p>'+Ui.escape(m.email)+'</p>':'')+'<div style="margin-top:7px">'+delivery+'</div></div><div class="access-actions"><button class="text-button" type="button" data-email-member="'+key+'">Modifier</button><button class="btn secondary" type="button" data-toggle-member="'+key+'">'+(m.active===false?'Réactiver':'Désactiver')+'</button><button class="text-button danger" type="button" data-delete-member="'+key+'">Supprimer</button>'+(m.active!==false?'<button class="btn secondary" type="button" data-member-key="'+key+'" data-access-action="'+(m.hasCode?'reset':'issue')+'">'+(m.hasCode?'Réinitialiser l’accès':(m.email?'Créer et envoyer l’accès':'Créer l’accès'))+'</button>':'')+(m.hasCode?'<button class="text-button" type="button" data-member-key="'+key+'" data-access-action="revoke">Révoquer l’accès</button>':'')+'</div></div>';
+    }).join(''):Ui.empty(state.accessMembers.length?'Aucun membre ne correspond':'Aucun membre',state.accessMembers.length?'Modifiez votre recherche ou le filtre.':'Ajoutez le premier membre pour créer son accès.','users');
+    syncMemberManagementControls();
     renderBulkAccessSummary_();
   }
     function accessAction(invoke,created){
@@ -367,7 +395,7 @@
     const runner=google.script.run.withSuccessHandler(result=>{
       if(session!==state.session)return;finish();
       if(result.code){document.getElementById('issuedCode').value=result.code;document.getElementById('issuedCodeLabel').textContent='Code personnel de '+result.profile.prenom+' '+result.profile.nom;document.getElementById('issuedCodePanel').hidden=false;document.getElementById('issuedCode').focus();}
-      const delivery=result.delivery||{};const message=!result.code?'Accès désactivé.':delivery.state==='sent'?'Accès prêt. Le code a été envoyé à '+delivery.address+'.':delivery.state==='no_email'?'Accès prêt. Aucune adresse email valide : transmettez le code affiché au membre.':'Accès prêt, mais le mail n’a pas pu être envoyé. Copiez le code affiché et transmettez-le au membre.';Ui.notice('accessNotice',message,result.code&&delivery.state==='error'?'error':'ok');
+      const delivery=result.delivery||{};const message=!result.code?'Accès personnel désactivé.':delivery.state==='sent'?'Accès prêt. Le code a été envoyé à '+delivery.address+'.':delivery.state==='no_email'?'Accès prêt. Aucune adresse email valide : transmettez le code affiché au membre.':'Accès prêt, mais le mail n’a pas pu être envoyé. Copiez le code affiché et transmettez-le au membre.';Ui.notice('accessNotice',message,result.code&&delivery.state==='error'?'error':'ok');
       if(created){document.getElementById('newMemberForm').reset();loadDashboard();}loadMemberAccess();
     }).withFailureHandler(error=>{if(session!==state.session)return;finish();Ui.notice('accessNotice',error.message || error);});
     invoke(runner);
@@ -376,7 +404,7 @@
     if(!pin()){document.getElementById('accessPanel').hidden=false;document.getElementById('adminPin').focus();return;}
     if(!Number.isInteger(year()) || year()<2020 || year()>2100){Ui.notice('adminNotice','Choisissez une année entre 2020 et 2100.');return;}
     const request=++state.request;Ui.loading('loadDashboard',true,'Ouverture…');Ui.loading('refreshDashboard',true,'Actualisation…');
-    google.script.run.withSuccessHandler(data=>{if(request!==state.request)return;state.dashboard=data;renderDashboard(data);showScreen(state.currentScreen);document.getElementById('accessPanel').hidden=true;document.getElementById('sessionBar').hidden=false;document.getElementById('sessionStatus').textContent='Année '+data.year+' · Mise à jour à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});document.querySelectorAll('[data-protected]').forEach(b=>b.disabled=b.getAttribute('aria-busy')==='true');if(document.getElementById('adminNotice').classList.contains('error'))document.getElementById('adminNotice').hidden=true;Ui.loading('loadDashboard',false);Ui.loading('refreshDashboard',false);}).withFailureHandler(error=>{if(request!==state.request)return;state.token='';clearMemberAccess();state.session++;state.dashboard=null;state.reportUrls.clear();state.pending.clear();['generateAll','createEvent'].forEach(id=>Ui.loading(id,false));renderEmptyState();document.getElementById('accessPanel').hidden=false;document.getElementById('sessionBar').hidden=true;Ui.loading('loadDashboard',false);Ui.loading('refreshDashboard',false);document.getElementById('refreshDashboard').disabled=true;Ui.notice('adminNotice',error.message || error);}).getDashboardData(year(),pin());
+    google.script.run.withSuccessHandler(data=>{if(request!==state.request)return;state.dashboard=data;renderDashboard(data);showScreen(state.currentScreen);document.getElementById('accessPanel').hidden=true;document.getElementById('sessionBar').hidden=false;document.getElementById('sessionStatus').textContent='Année '+data.year+' · Mise à jour à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});document.querySelectorAll('[data-protected]').forEach(b=>b.disabled=b.getAttribute('aria-busy')==='true');if(document.getElementById('adminNotice').classList.contains('error'))document.getElementById('adminNotice').hidden=true;Ui.loading('loadDashboard',false);Ui.loading('refreshDashboard',false);syncMemberManagementControls();}).withFailureHandler(error=>{if(request!==state.request)return;state.token='';clearMemberAccess();state.session++;state.dashboard=null;state.reportUrls.clear();state.pending.clear();['generateAll','createEvent'].forEach(id=>Ui.loading(id,false));renderEmptyState();document.getElementById('accessPanel').hidden=false;document.getElementById('sessionBar').hidden=true;Ui.loading('loadDashboard',false);Ui.loading('refreshDashboard',false);document.getElementById('refreshDashboard').disabled=true;Ui.notice('adminNotice',error.message || error);}).getDashboardData(year(),pin());
   }
   function lockSession(){const token=state.token;state.token='';clearMemberAccess();state.request++;state.session++;state.dashboard=null;state.reportUrls.clear();state.pending.clear();document.getElementById('adminPin').value='';document.getElementById('adminNotice').hidden=true;document.getElementById('accessPanel').hidden=false;document.getElementById('sessionBar').hidden=true;['loadDashboard','refreshDashboard','generateAll','createEvent'].forEach(id=>Ui.loading(id,false));renderEmptyState();showScreen('dashboard');document.getElementById('adminPin').focus();if(token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
   function createEvent(){

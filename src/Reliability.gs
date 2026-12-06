@@ -460,27 +460,36 @@ function updateMemberProfile(payload, token) {
     const table = getTableData_(UC_APP.sheets.membres), index = table.rows.findIndex(function(m) { return memberKey_(m) === clean_(payload.key); });
     if (index < 0) throw new Error('Membre introuvable.');
     const m = table.rows[index];
+    const wasActive = isActive_(m.Actif);
     if (payload.previousEmail != null && clean_(payload.previousEmail) !== clean_(m.Email)) throw new Error('Le profil a changé. Actualisez la liste.');
+    if (payload.active != null && typeof payload.active !== 'boolean') throw new Error('État du membre invalide.');
     const changes = {
       Nom:clean_(payload.nom == null ? m.Nom : payload.nom), Prenom:clean_(payload.prenom == null ? m.Prenom : payload.prenom),
       Statut:clean_(payload.statut == null ? m.Statut : payload.statut), Cayenne:clean_(payload.cayenne == null ? m.Cayenne : payload.cayenne),
       Email:clean_(payload.email == null ? m.Email : payload.email), Telephone:clean_(payload.telephone == null ? m.Telephone : payload.telephone),
-      Actif:payload.active === false ? 'Non' : 'Oui'
+      Actif:payload.active == null ? (wasActive ? 'Oui' : 'Non') : (payload.active ? 'Oui' : 'Non')
     };
     if (!changes.Nom || !changes.Prenom) throw new Error('Nom et prénom obligatoires.');
     if (!getOptionList_('D', UC_APP.defaults.statuses).includes(changes.Statut) || !getOptionList_('E', UC_APP.defaults.cayennes).includes(changes.Cayenne)) throw new Error('Statut ou Cayenne invalide.');
     if (changes.Email && !mailAddressValid_(changes.Email)) throw new Error('Adresse email invalide.');
     if ([changes.Nom,changes.Prenom,changes.Email].some(function(v) { return v.length > 200 || /^[=+@]/.test(v); })) throw new Error('Un champ est invalide ou trop long.');
     assertMemberTelephone_(changes.Telephone);
+    const identity = legacyMemberKey_(changes);
+    // Prevent new collisions without stopping the bureau from deactivating an
+    // existing duplicate. Inactive records count too: restore them, do not clone them.
+    if ((identity !== legacyMemberKey_(m) || (!wasActive && changes.Actif === 'Oui')) && table.rows.some(function(other, otherIndex) {
+      return otherIndex !== index && legacyMemberKey_(other) === identity;
+    })) throw new Error('Une autre fiche utilise déjà cette adresse email ou cette identité, y compris parmi les membres désactivés.');
     queueFollowup_(calendarRows_().map(function(e) { return e.ID_Evenement; }));
     writeRecord_(UC_APP.sheets.membres, table.rowNumbers[index], changes);
     sortMembersByRank_();
     if (changes.Actif === 'Non') {
       const props = PropertiesService.getScriptProperties(), old = memberCodeHash_(m);
-      memberAliases_(m).forEach(function(alias) { props.deleteProperty(memberAccessKey_(alias)); props.deleteProperty(memberCredentialKindKey_(alias)); pruneRememberedSessions_(alias, true); });
+      memberAliases_(m).forEach(function(alias) { props.deleteProperty(memberAccessKey_(alias)); props.deleteProperty(memberCredentialKindKey_(alias)); pruneRememberedSessions_(alias, true); prunePasswordResetTokens_(alias); });
       if (old) props.deleteProperty('uc.code.' + old);
     }
-    return {ok:true,message:changes.Actif === 'Non' ? 'Membre mis à jour et désactivé. Son historique est conservé et son accès a été révoqué.' : 'Membre mis à jour. Son historique et son accès sont conservés.'};
+    const requiresNewCode = !wasActive && changes.Actif === 'Oui' && !memberCodeHash_(m);
+    return {ok:true,requiresNewCode:requiresNewCode,message:changes.Actif === 'Non' ? 'Membre mis à jour et désactivé. Son historique est conservé dans le classeur et son accès personnel a été révoqué.' : !wasActive ? 'Membre réactivé. Son historique est conservé.' + (requiresNewCode ? ' Créez un nouveau code d’accès depuis sa fiche pour lui permettre de se connecter.' : ' Son accès personnel est disponible.') : 'Membre mis à jour. Son historique et son accès sont conservés.'};
   });
 }
 function updateYouthMemberProfile(payload, token) {
@@ -522,7 +531,7 @@ function deleteMember(key, token) {
     const attendance = deleteMemberRows_(UC_APP.sheets.pointages, aliases);
     const mails = deleteMemberRows_(UC_APP.sheets.mails, aliases);
     const props = PropertiesService.getScriptProperties(), old = memberCodeHash_(member);
-    aliases.forEach(function(alias) { props.deleteProperty(memberAccessKey_(alias)); props.deleteProperty(memberCredentialKindKey_(alias)); props.deleteProperty(accessDeliveryPropertyKey_(alias)); pruneRememberedSessions_(alias, true); });
+    aliases.forEach(function(alias) { props.deleteProperty(memberAccessKey_(alias)); props.deleteProperty(memberCredentialKindKey_(alias)); props.deleteProperty(accessDeliveryPropertyKey_(alias)); props.deleteProperty(youthGrantKey_(alias)); props.deleteProperty(passwordResetRateKey_(alias)); pruneRememberedSessions_(alias, true); prunePasswordResetTokens_(alias); });
     if (old) props.deleteProperty('uc.code.' + old);
     getSpreadsheet_().getSheetByName(UC_APP.sheets.membres).deleteRow(table.rowNumbers[index]);
     sortMembersByRank_();
