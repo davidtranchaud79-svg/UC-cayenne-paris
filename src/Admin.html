@@ -77,21 +77,21 @@
           <div id="memberAccessLoadNotice" class="notice error" role="status" hidden><p id="memberAccessLoadMessage"></p><button id="retryMemberAccess" class="text-button" type="button">Réessayer le chargement de la liste</button></div>
           <details id="newMemberDetails" class="member-create-panel"><summary>Ajouter un membre</summary><p class="small">La fiche est ajoutée aux listes de présence qui la concernent. Son code est envoyé automatiquement si une adresse email valide est renseignée ; sinon, vous pourrez le copier pour le transmettre.</p>
             <form id="newMemberForm" class="fields">
-              <div class="field"><label for="newPrenom">Prénom</label><input id="newPrenom" name="prenom" maxlength="200" required></div>
-              <div class="field"><label for="newNom">Nom</label><input id="newNom" name="nom" maxlength="200" required></div>
+              <div class="field"><label for="newPrenom">Prénom</label><input id="newPrenom" autocapitalize="words" enterkeyhint="next" name="prenom" maxlength="200" required></div>
+              <div class="field"><label for="newNom">Nom</label><input id="newNom" autocapitalize="words" enterkeyhint="next" name="nom" maxlength="200" required></div>
               <div class="field"><label for="newStatut">Statut</label><select id="newStatut" name="statut" required><option>Sociétaire</option><option>Aspirant</option><option>Compagnon</option></select></div>
               <div class="field"><label for="newCayenne">Cayenne</label><select id="newCayenne" name="cayenne" required><option>Paris</option><option>Autre</option></select></div>
-              <div class="field"><label for="newEmail">Email (facultatif)</label><input id="newEmail" type="email" name="email" maxlength="200"></div>
+              <div class="field"><label for="newEmail">Email (facultatif)</label><input id="newEmail" autocapitalize="none" spellcheck="false" inputmode="email" enterkeyhint="next" type="email" name="email" maxlength="200"></div>
               <div class="field"><label for="newTelephone">Téléphone (facultatif)</label><input id="newTelephone" type="tel" name="telephone" autocomplete="tel" maxlength="40" placeholder="06… ou +33…"></div>
               <button class="btn" id="newMemberBtn" type="submit" data-protected>Créer le membre et envoyer son code</button>
             </form>
           </details>
           <form id="memberEmailForm" class="panel panel-pad" hidden><h3 id="memberEmailTitle">Modifier le membre</h3><div class="fields">
-              <div class="field"><label for="memberEditPrenom">Prénom</label><input id="memberEditPrenom" maxlength="200" required></div>
-              <div class="field"><label for="memberEditNom">Nom</label><input id="memberEditNom" maxlength="200" required></div>
+              <div class="field"><label for="memberEditPrenom">Prénom</label><input id="memberEditPrenom" autocapitalize="words" enterkeyhint="next" maxlength="200" required></div>
+              <div class="field"><label for="memberEditNom">Nom</label><input id="memberEditNom" autocapitalize="words" enterkeyhint="next" maxlength="200" required></div>
               <div class="field"><label for="memberEditStatut">Statut</label><select id="memberEditStatut"><option>Sociétaire</option><option>Aspirant</option><option>Compagnon</option></select></div>
               <div class="field"><label for="memberEditCayenne">Cayenne</label><select id="memberEditCayenne"><option>Paris</option><option>Autre</option></select></div>
-              <div class="field"><label for="memberEmailValue">Adresse email</label><input id="memberEmailValue" type="email" maxlength="200"></div>
+              <div class="field"><label for="memberEmailValue">Adresse email</label><input id="memberEmailValue" autocapitalize="none" spellcheck="false" inputmode="email" enterkeyhint="next" type="email" maxlength="200"></div>
               <div class="field"><label for="memberEditTelephone">Téléphone</label><input id="memberEditTelephone" type="tel" autocomplete="tel" maxlength="200"></div>
             </div><label class="remember-choice"><input id="memberEditActive" type="checkbox"><span>Membre actif<small>Décochez pour désactiver son accès personnel. Le membre est retiré des listes et synthèses actives ; ses réponses et pointages sont conservés dans le classeur.</small></span></label>
             <p id="memberEditAccessHint" class="small muted"></p>
@@ -143,6 +143,7 @@
         <section class="panel panel-pad"><h2>Suivi des envois</h2><div class="toolbar"><label for="mailSearch" class="sr-only">Rechercher un membre ou un événement dans les mails</label><input id="mailSearch" type="search" placeholder="Nom, événement, adresse…"><button id="loadMailLog" class="btn secondary" type="button" data-protected disabled>Actualiser les envois</button></div><div id="mailDeliveries" aria-live="polite"></div><h3>Mise à jour des feuilles</h3><p id="backgroundStatus" aria-live="polite">Connectez-vous pour consulter les traitements.</p></section>
         <div class="settings-note">L’espace membres et l’espace bureau disposent de liens séparés.</div>
       </section>
+      <?!= include('DeviceHelp'); ?>
       <footer class="page-footer"><span>Cayenne de Paris · Union Compagnonnique</span><span>Version <?= appVersion ?></span></footer>
     </main>
   </div>

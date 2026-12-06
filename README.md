@@ -136,6 +136,10 @@ Le bureau garde donc une source unique et évite les copies manuelles.
 
 ## Interface et vérification
 
+### Ordinateur et Android — 6 décembre 2026
+
+La version `2026.12.06.3` utilise les mêmes applications et les mêmes données sur ordinateur, tablette et téléphone. Le menu du bureau dispose de six commandes lisibles sur téléphone ; les écrans Membres, Pointage et les tableaux de suivi restent consultables sur petit écran. Le portail et les pages des présences renvoient au même guide `installer.html` pour créer un raccourci sur l’appareil utilisé. Les styles adaptatifs et le guide déjà publiés dans le portail sont conservés. Ces raccourcis nécessitent une connexion Internet et ouvrent l’application existante ; aucun APK ni stockage hors ligne de données personnelles n’est ajouté.
+
 L’identité graphique et la source de l’écusson sont décrites dans [`docs/IDENTITE_VISUELLE.md`](docs/IDENTITE_VISUELLE.md). Les styles sont partagés par les espaces membres et bureau ; le tableau des membres devient une liste de fiches sur téléphone.
 
 `npm ci` puis `npm test` vérifient les interactions des interfaces avec un serveur simulé et la validation des déploiements. Ces tests n’envoient aucune réponse dans le classeur réel.

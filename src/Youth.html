@@ -11,7 +11,7 @@
     <aside class="sidebar">
       <div class="brand bureau-brand"><?!= include('BrandBureau'); ?><div><div class="brand-name">Cayenne<br>de Paris</div><span class="brand-subtitle">Union Compagnonnique</span></div></div>
       <div class="nav-label">Bureau des jeunes</div>
-      <nav class="admin-nav" aria-label="Navigation du Bureau des jeunes">
+      <nav class="admin-nav youth-nav" aria-label="Navigation du Bureau des jeunes">
         <button class="nav-btn active" type="button" data-youth-screen="overview" aria-current="page"><span data-icon="grid"></span><span>Vue d’ensemble</span></button>
         <button class="nav-btn" type="button" data-youth-screen="events"><span data-icon="calendar"></span><span>Événements</span></button>
         <button class="nav-btn" type="button" data-youth-screen="attendance"><span data-icon="check-circle"></span><span>Pointage</span></button>
@@ -160,6 +160,7 @@
         </section>
       </section>
 
+      <?!= include('DeviceHelp'); ?>
       <footer class="page-footer"><span>Cayenne de Paris · Bureau des jeunes</span><span>Version <?= appVersion ?></span></footer>
     </main>
   </div>
