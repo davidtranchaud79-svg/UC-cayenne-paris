@@ -1,0 +1,55 @@
+name: Générer le tutoriel vidéo d'installation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/create-install-video.py.gz.b64"
+      - ".github/workflows/build-install-video.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: installation-video-main
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Récupérer le portail
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Vérifier et décompresser le générateur
+        run: |
+          base64 --decode scripts/create-install-video.py.gz.b64 | gzip -dc > /tmp/create-install-video.py
+          echo "a062f2d256018d3b38665cdadedd677519764e3cf605dccee827b621b7b0c325  /tmp/create-install-video.py" | sha256sum -c -
+
+      - name: Installer les outils vidéo
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          python3 -m pip install --break-system-packages Pillow
+
+      - name: Produire le guide vidéo
+        run: |
+          python3 /tmp/create-install-video.py
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 assets/videos/tuto-cayenne-android-mac-windows.mp4
+          test "$(stat -c %s assets/videos/tuto-cayenne-android-mac-windows.mp4)" -gt 30000
+
+      - name: Publier la vidéo sur GitHub Pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/videos/tuto-cayenne-android-mac-windows.mp4
+          if git diff --cached --quiet; then
+            echo "La vidéo est déjà à jour."
+            exit 0
+          fi
+          git commit -m "Publier la vidéo tutoriel Android, Mac et Windows"
+          git push origin HEAD:main
