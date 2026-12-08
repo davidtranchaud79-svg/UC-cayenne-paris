@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const hub={configs:new Map(),drafts:new Map(),seq:0,busy:new Set()};
-  function wipe(){hub.seq++;hub.configs.clear();hub.drafts.clear();hub.busy.clear();document.querySelectorAll('.event-agapes').forEach(node=>node.remove());}
+  function wipe(){hub.seq++;hub.configs.clear();hub.drafts.clear();hub.busy.clear();document.querySelectorAll('.event-agapes').forEach(node=>node.remove());document.getElementById('memberAgapesList').replaceChildren();}
   function make(tag,cls,value){
     const el=document.createElement(tag);if(cls)el.className=cls;
     if(value!==undefined)el.textContent=String(value);return el;
@@ -26,7 +26,18 @@
   function render(){
     document.querySelectorAll('.event-agapes').forEach(node=>node.remove());
     if(!state.token||!state.config||state.config.mustChoosePassword)return;
-    document.querySelectorAll('#events [data-event]').forEach(card=>{
+    const directory=document.getElementById('memberAgapesList');directory.replaceChildren();
+    if(!hub.configs.size){
+      directory.appendChild(make('p','agapes-standalone-empty','Aucune préparation d’agapes ouverte pour cette année.'));
+    }
+    hub.configs.forEach(cfg=>{
+      const card=make('article','panel agapes-standalone-card');
+      card.dataset.event=cfg.eventId;
+      card.appendChild(make('h3','',cfg.eventTitle||'Agapes de la Cayenne'));
+      if(cfg.eventDate)card.appendChild(make('p','agapes-member-info','Agapes du '+cfg.eventDate));
+      directory.appendChild(card);
+    });
+    document.querySelectorAll('#events [data-event], #memberAgapesList [data-event]').forEach(card=>{
       const id=card.dataset.event,cfg=hub.configs.get(id);
       if(!cfg)return;
       const draft=hub.drafts.get(id)||{choice:cfg.myChoice||'',start:cfg.myStart||cfg.start||'18:00',end:cfg.myEnd||'',role:cfg.myRole||'Sans préférence'};
@@ -80,7 +91,7 @@
       else Ui.notice('publicNotice','Le planning des agapes est momentanément indisponible. Actualisez pour réessayer.');
     }).getAgapesForMember(year,token);
   }
-  const container=document.getElementById('events');
+  const container=document;
   container.addEventListener('change',e=>{
     const input=e.target.closest('[data-agapes-field]'),section=e.target.closest('[data-agapes-registration]');
     if(!input||!section)return;
