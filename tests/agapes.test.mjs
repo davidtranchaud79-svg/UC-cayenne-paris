@@ -31,7 +31,7 @@ function fixture(){
             }
             return range;
           },
-          setBackground(){return range;},setFontColor(){return range;},setFontWeight(){return range;}
+          setBackground(){return range;},setFontColor(){return range;},setFontWeight(){return range;},setNumberFormat(){return range;}
         };
         return range;
       },
