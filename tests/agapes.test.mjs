@@ -136,12 +136,14 @@ test('le responsable ne peut affecter qu’un inscrit confirmé, et les tâches 
   assert.equal(task.status,'Terminé');
 });
 
-test('les données des agapes restent protégées des événements non autorisés',()=>{
+test('l’aide en cuisine est possible sans accès à la réunion, sans divulguer son titre privé',()=>{
   const {c,members}=fixture();
   c.saveAgapesConfig({eventId:'REUNION-2026-12-16'},'admin');
   members[0].Cayenne='Autre';
-  assert.equal(c.getAgapesForMember(2026,'soc').length,0);
-  assert.throws(()=>c.saveAgapesRegistration({eventId:'REUNION-2026-12-16',choice:'Oui'},'soc'),/non accessible/);
+  const display=c.getAgapesForMember(2026,'soc');
+  assert.equal(display.length,1);
+  assert.equal(display[0].eventTitle,'Agapes de la Cayenne');
+  assert.equal(c.saveAgapesRegistration({eventId:'REUNION-2026-12-16',choice:'Oui'},'soc').ok,true);
   assert.throws(()=>c.getAgapesForMember(2026,'inconnu'),/SESSION_EXPIRED/);
 });
 
@@ -150,6 +152,8 @@ test('le bureau, l’espace membre et les trois feuilles sont bien raccordés',(
   assert.match(read('src/Admin.html'),/include\('AgapesAdmin'\)/);
   assert.match(read('src/Admin.html'),/include\('AgapesAdminJs'\)/);
   assert.match(read('src/Public.html'),/include\('AgapesPublicJs'\)/);
+  assert.match(read('src/Public.html'),/id="memberTabAgapes"/);
+  assert.match(read('src/AgapesPublicJs.html'),/memberAgapesList/);
   assert.match(read('src/AgapesPublicJs.html'),/saveAgapesRegistration/);
   assert.match(read('src/AgapesAdminJs.html'),/saveAgapesTask/);
 });
