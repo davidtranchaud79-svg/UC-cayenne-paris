@@ -152,4 +152,15 @@ input,select,textarea{min-width:0}
   .year-control input,.year-control select{min-height:44px}
   .event-form summary,.member-history summary,.access-management summary{min-height:44px;padding-block:10px}
 }
+
+/* Liste des inscrits présents : visible uniquement depuis l'espace membre authentifié. */
+.event-attendees{margin:14px 0 18px;padding:12px 14px;border:1px solid var(--line);border-radius:11px;background:#fcfaf7}
+.event-attendees>.btn{min-height:44px;max-width:100%;white-space:normal;text-align:left}
+.event-attendees-result{margin:12px 0 1px;padding:12px;background:#fff;border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere}
+.event-attendees-count{color:var(--ink);font-weight:700;font-size:13px}
+.event-attendees-names{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px 17px;padding-left:19px;margin:12px 0 14px}
+.event-attendees-names>li{font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.event-attendees-note{font-size:12px;color:var(--muted);margin:12px 0 0}
+@media(max-width:700px){.event-attendees{padding:10px}.event-attendees>.btn{width:100%;justify-content:center}.event-attendees-names{grid-template-columns:minmax(0,1fr)}}
+
 </style>
