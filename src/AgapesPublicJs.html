@@ -1,0 +1,126 @@
+<script>
+/* Inscription membre aux préparations des agapes — indépendante des présences. */
+(() => {
+  'use strict';
+  const hub={configs:new Map(),drafts:new Map(),seq:0,busy:new Set()};
+  function wipe(){hub.seq++;hub.configs.clear();hub.drafts.clear();hub.busy.clear();document.querySelectorAll('.event-agapes').forEach(node=>node.remove());}
+  function make(tag,cls,value){
+    const el=document.createElement(tag);if(cls)el.className=cls;
+    if(value!==undefined)el.textContent=String(value);return el;
+  }
+  function field(type,name,label,value,options){
+    const wrapper=make('label','agapes-member-field');
+    wrapper.appendChild(make('span','agapes-member-label',label));
+    const input=make(type==='select'?'select':'input');
+    input.dataset.agapesField=name;
+    if(type==='select'){
+      (options||[]).forEach(item=>{const option=make('option','',item);option.value=item;input.appendChild(option);});
+    }else{
+      input.type=type;
+      if(name==='role')input.maxLength=100;
+    }
+    input.value=value||'';
+    wrapper.appendChild(input);
+    return wrapper;
+  }
+  function render(){
+    document.querySelectorAll('.event-agapes').forEach(node=>node.remove());
+    if(!state.token||!state.config||state.config.mustChoosePassword)return;
+    document.querySelectorAll('#events [data-event]').forEach(card=>{
+      const id=card.dataset.event,cfg=hub.configs.get(id);
+      if(!cfg)return;
+      const draft=hub.drafts.get(id)||{choice:cfg.myChoice||'',start:cfg.myStart||cfg.start||'18:00',end:cfg.myEnd||'',role:cfg.myRole||'Sans préférence'};
+      const section=make('section','event-agapes');section.dataset.agapesRegistration=id;
+      section.appendChild(make('h4','', 'Préparation des agapes'));
+      section.appendChild(make('p','agapes-member-info','Rendez-vous le '+cfg.preparationDate+' à '+(cfg.start||'18:00')+(cfg.end?' – '+cfg.end:'')+' · inscription indépendante de la réunion.'));
+      const menu=make('div','agapes-member-menu');
+      const menuParts=[['Entrée',cfg.entree],['Plat',cfg.plat],['Dessert',cfg.dessert]].filter(x=>x[1]);
+      if(menuParts.length){
+        menu.appendChild(make('strong','', 'Menu des agapes'));
+        menuParts.forEach(([label,value])=>menu.appendChild(make('p','',label+' : '+value)));
+      }else menu.appendChild(make('p','', 'Menu à venir.'));
+      if(cfg.allergenes)menu.appendChild(make('p','', 'Allergènes à vérifier : '+cfg.allergenes));
+      if(cfg.notes)menu.appendChild(make('p','', 'Consignes : '+cfg.notes));
+      section.appendChild(menu);
+      const details=make('details','agapes-member-team');
+      const summary=make('summary','', 'Équipe de préparation : '+cfg.teamCount+' inscrit(s) sur '+cfg.target+' souhaités');
+      details.appendChild(summary);
+      const list=make('ul');
+      (cfg.team||[]).forEach(person=>list.appendChild(make('li','',person.name+(person.poste?' · '+person.poste:''))));
+      if(!(cfg.team||[]).length)list.appendChild(make('li','','Aucun volontaire confirmé pour le moment.'));
+      details.appendChild(list);section.appendChild(details);
+      section.appendChild(field('select','choice','Viendras-tu aider lundi ?',draft.choice,['','Oui','Non','Peut-être']));
+      const extra=make('div','agapes-member-extra');extra.hidden=draft.choice!=='Oui';
+      extra.appendChild(field('time','start','J’arrive à',draft.start));
+      extra.appendChild(field('time','end','Je repars à (facultatif)',draft.end));
+      extra.appendChild(field('select','role','Poste préféré',draft.role,['Sans préférence','Entrées et légumes','Cuisine chaude','Pâtisserie','Dressage','Plonge et rangement']));
+      section.appendChild(extra);
+      const notice=make('p','agapes-member-notice');notice.setAttribute('role','status');
+      section.appendChild(notice);
+      const save=make('button','btn secondary','Enregistrer mon aide du lundi');
+      save.type='button';save.dataset.saveAgapes=id;save.disabled=hub.busy.has(id);
+      section.appendChild(save);card.appendChild(section);
+    });
+  }
+  function load(year){
+    if(!state.token||!state.config||state.config.mustChoosePassword)return;
+    const seq=++hub.seq,token=state.token,epoch=state.epoch;
+    google.script.run.withSuccessHandler(rows=>{
+      if(seq!==hub.seq||state.token!==token||state.epoch!==epoch)return;
+      if(!Array.isArray(rows))return;
+      hub.configs=new Map(rows.filter(r=>r&&typeof r.eventId==='string').map(r=>[r.eventId,r]));
+      hub.drafts=new Map(rows.map(r=>[r.eventId,{
+        choice:r.myChoice||'',start:r.myStart||r.start||'18:00',
+        end:r.myEnd||'',role:r.myRole||'Sans préférence'
+      }]));
+      render();
+    }).withFailureHandler(error=>{
+      if(seq!==hub.seq||state.token!==token||state.epoch!==epoch)return;
+      if(String(error&&error.message||error).includes('SESSION_EXPIRED'))memberError(error);
+      else Ui.notice('publicNotice','Le planning des agapes est momentanément indisponible. Actualisez pour réessayer.');
+    }).getAgapesForMember(year,token);
+  }
+  const container=document.getElementById('events');
+  container.addEventListener('change',e=>{
+    const input=e.target.closest('[data-agapes-field]'),section=e.target.closest('[data-agapes-registration]');
+    if(!input||!section)return;
+    const id=section.dataset.agapesRegistration,draft=hub.drafts.get(id);
+    if(!draft)return;
+    draft[input.dataset.agapesField]=input.value;
+    if(input.dataset.agapesField==='choice'){
+      section.querySelector('.agapes-member-extra').hidden=input.value!=='Oui';
+    }
+    section.querySelector('.agapes-member-notice').textContent='Modifications à enregistrer.';
+  });
+  container.addEventListener('click',e=>{
+    const button=e.target.closest('[data-save-agapes]');if(!button)return;
+    const id=button.dataset.saveAgapes,draft=hub.drafts.get(id),section=button.closest('.event-agapes');
+    if(!state.token||!draft||hub.busy.has(id))return;
+    if(!['Oui','Non','Peut-être'].includes(draft.choice)){
+      section.querySelector('.agapes-member-notice').textContent='Choisissez Oui, Non ou Peut-être.';return;
+    }
+    if(draft.choice==='Oui'&&(!draft.start||draft.end&&draft.end<=draft.start)){
+      section.querySelector('.agapes-member-notice').textContent='Vérifiez les horaires d’arrivée et de départ.';return;
+    }
+    const token=state.token,epoch=state.epoch;
+    hub.busy.add(id);button.disabled=true;
+    section.querySelector('.agapes-member-notice').textContent='Enregistrement en cours…';
+    google.script.run.withSuccessHandler(result=>{
+      if(token!==state.token||epoch!==state.epoch)return;
+      hub.busy.delete(id);button.disabled=false;
+      section.querySelector('.agapes-member-notice').textContent=result?.message||'Votre inscription est enregistrée.';
+      // Actualise les noms sans recharger le formulaire des présences.
+      load(Number(state.config.activeYear));
+    }).withFailureHandler(error=>{
+      if(token!==state.token||epoch!==state.epoch)return;
+      hub.busy.delete(id);button.disabled=false;
+      section.querySelector('.agapes-member-notice').textContent=error?.message||'Inscription impossible.';
+    }).saveAgapesRegistration({
+      eventId:id,choice:draft.choice,start:draft.start,end:draft.end,role:draft.role
+    },token);
+  });
+  window.agapesMemberRender=render;
+  window.agapesMemberLoad=load;
+  window.agapesMemberClear=wipe;
+})();
+</script>
