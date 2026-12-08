@@ -88,6 +88,16 @@
               </div>
               <div class="field" style="margin:16px 0"><label for="youthEventModalites">Choix proposés aux membres</label><select id="youthEventModalites"><option>Standard</option><option>Repas et aide</option><option>Réception</option></select></div>
               <details open><summary>Précisions visibles par les membres</summary><div class="fields"><div class="field"><label for="youthEventType">Type</label><select id="youthEventType" required></select></div><div class="field"><label for="youthEventCayenne">Cayenne</label><select id="youthEventCayenne"></select></div><div class="field full"><label for="youthEventComment">Commentaire</label><textarea id="youthEventComment" maxlength="2000" rows="4" placeholder="Une information pour cet événement…"></textarea></div></div></details>
+              <div id="youthEventAgapesCreation" class="agapes-event-creation">
+                <label class="agapes-toggle"><input id="youthEventAgapesEnabled" type="checkbox" checked> Prévoir des agapes avec préparation le lundi dès 18 h</label>
+                <p class="small">Les Sociétaires, Aspirants et Compagnons pourront venir aider en cuisine. Le bureau principal répartira les postes.</p>
+                <div id="youthAgapesMenu" class="fields">
+                  <div class="field"><label for="youthAgapesEntree">Entrée (facultatif)</label><input id="youthAgapesEntree" maxlength="350"></div>
+                  <div class="field"><label for="youthAgapesPlat">Plat (facultatif)</label><input id="youthAgapesPlat" maxlength="350"></div>
+                  <div class="field"><label for="youthAgapesDessert">Dessert (facultatif)</label><input id="youthAgapesDessert" maxlength="350"></div>
+                  <div class="field"><label for="youthAgapesTarget">Bénévoles souhaités</label><input id="youthAgapesTarget" type="number" min="1" max="80" value="6"></div>
+                </div>
+              </div>
               <button id="cancelYouthEvent" class="text-button" type="button" hidden>Quitter la modification</button>
               <button id="saveYouthEvent" class="btn block" type="submit"><span data-icon="plus"></span>Ajouter au calendrier</button>
             </form>
@@ -285,6 +295,9 @@ function isoDate(value){const p=String(value||'').split('/');return p.length===3
 function clearYouthEventForm(){
   youth.eventEditing=null;
   document.getElementById('youthEventForm').reset();
+  document.getElementById('youthEventAgapesEnabled').checked=true;
+  document.getElementById('youthEventAgapesCreation').hidden=false;
+  document.getElementById('youthAgapesMenu').hidden=false;
   document.getElementById('youthEventId').value='';
   document.getElementById('youthEventVersion').value='';
   document.getElementById('youthEventMode').textContent='Création d’un événement';
@@ -302,6 +315,7 @@ function openYouthEventForm(event){
   setScreen('events');
   if(event){
     youth.eventEditing=event;
+    document.getElementById('youthEventAgapesCreation').hidden=true;
     document.getElementById('youthEventMode').textContent='Modification d’un événement existant';
     document.getElementById('youthEventFormTitle').textContent='Modifier '+event.title;
     document.getElementById('youthEventFormHelp').textContent='Attention : enregistrer ici met à jour cet événement existant. Pour en créer un nouveau, utilisez le bouton « Créer un nouvel événement ».';
@@ -323,7 +337,11 @@ function openYouthEventForm(event){
   document.getElementById('youthEventForm').hidden=false;
   document.getElementById('youthEventForm').scrollIntoView({block:'start'});
 }
-function eventPayload(){return {id:document.getElementById('youthEventId').value,version:document.getElementById('youthEventVersion').value,date:document.getElementById('youthEventDate').value,title:document.getElementById('youthEventTitle').value,type:document.getElementById('youthEventType').value,cayenne:document.getElementById('youthEventCayenne').value,start:document.getElementById('youthEventStart').value,end:document.getElementById('youthEventEnd').value,place:document.getElementById('youthEventPlace').value,modalites:document.getElementById('youthEventModalites').value,comment:document.getElementById('youthEventComment').value};}
+function eventPayload(){const payload={id:document.getElementById('youthEventId').value,version:document.getElementById('youthEventVersion').value,date:document.getElementById('youthEventDate').value,title:document.getElementById('youthEventTitle').value,type:document.getElementById('youthEventType').value,cayenne:document.getElementById('youthEventCayenne').value,start:document.getElementById('youthEventStart').value,end:document.getElementById('youthEventEnd').value,place:document.getElementById('youthEventPlace').value,modalites:document.getElementById('youthEventModalites').value,comment:document.getElementById('youthEventComment').value};
+if(!payload.id&&document.getElementById('youthEventAgapesEnabled').checked){
+  payload.agapes={enabled:true,active:true,start:'18:00',entree:document.getElementById('youthAgapesEntree').value,plat:document.getElementById('youthAgapesPlat').value,dessert:document.getElementById('youthAgapesDessert').value,target:document.getElementById('youthAgapesTarget').value||6};
+}
+return payload;}
 function importYouthEvents(){
   if(!youth.token||document.getElementById('youthImportEvents').disabled)return;
   const epoch=youth.epoch;Ui.loading('youthImportEvents',true,'Import…');
@@ -368,6 +386,7 @@ document.getElementById('showYouthNewMember').addEventListener('click',()=>{cons
 document.querySelectorAll('[data-youth-go="events"]').forEach(button=>button.addEventListener('click',()=>{setScreen('events');if(canYouth('events')){clearYouthEventForm();document.getElementById('youthEventForm').hidden=false;document.getElementById('youthEventForm').scrollIntoView({block:'start'});}}));
 document.getElementById('youthCreateNewEvent').addEventListener('click',()=>openYouthEventForm());
 document.getElementById('cancelYouthEvent').addEventListener('click',clearYouthEventForm);
+document.getElementById('youthEventAgapesEnabled').addEventListener('change',e=>{document.getElementById('youthAgapesMenu').hidden=!e.target.checked;});
 document.getElementById('youthEventForm').addEventListener('submit',e=>{e.preventDefault();if(youth.busy)return;const payload=eventPayload(),epoch=youth.epoch;youth.busy=true;Ui.loading('saveYouthEvent',true,'Enregistrement…');const success=result=>{if(epoch!==youth.epoch)return;finishAction();clearYouthEventForm();notice(result.message,'ok');loadYouthDashboard();};const failure=error=>{if(epoch!==youth.epoch)return;finishAction();notice(error.message||error);};const run=google.script.run.withSuccessHandler(success).withFailureHandler(failure);if(payload.id)run.updateYouthEvent(payload,youth.token);else run.createYouthEvent(payload,youth.token);});
 document.getElementById('youthEvents').addEventListener('click',e=>{const details=e.target.closest('[data-youth-show-details]'),edit=e.target.closest('[data-youth-event-edit]'),remove=e.target.closest('[data-youth-event-delete]'),upload=e.target.closest('[data-youth-doc-upload]'),open=e.target.closest('[data-youth-doc-open]'),del=e.target.closest('[data-youth-doc-delete]');if(details){showYouthEventDetails(details.dataset.youthShowDetails);return;}if(edit){const event=(youth.dashboard&&youth.dashboard.calendar||[]).find(x=>x.id===edit.dataset.youthEventEdit);if(event)openYouthEventForm(event);return;}if(remove){deleteYouthCalendarEvent(remove.dataset.youthEventDelete);return;}if(upload){const input=document.getElementById(upload.dataset.youthDocUpload==='agenda'?'youthAgendaInput':'youthReportInput');input.dataset.eventId=upload.dataset.eventId;input.value='';input.click();return;}if(open){openYouthDocument(open.dataset.youthDocOpen,open.dataset.eventId);return;}if(del)deleteYouthDocument(del.dataset.youthDocDelete,del.dataset.eventId);});
 document.getElementById('youthAgendaInput').addEventListener('change',e=>uploadYouthDocument('agenda',e.target.dataset.eventId,e.target.files&&e.target.files[0]));
