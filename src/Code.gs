@@ -236,6 +236,30 @@ function getPublicConfig(token, requestedYear) {
   };
 }
 
+/**
+ * Liste nominative des seules présences annoncées à un événement.
+ * Lecture réservée à un membre connecté, dont le statut/Cayenne
+ * autorise l'accès à cet événement. Les coordonnées, excuses, motifs,
+ * commentaires et pointages réels ne sont jamais renvoyés.
+ */
+function getEventPresentMembers(eventId, token) {
+  const member = assertMember_(token);
+  if (memberCredentialKind_(member) !== 'password') {
+    throw new Error('Choisissez votre mot de passe personnel pour consulter les inscrits.');
+  }
+  setupSystemIfMissing_();
+  const id = clean_(eventId);
+  if (!id || id.length > 180) throw new Error('Événement invalide.');
+  const event = calendarRows_().find(function(row) { return row.ID_Evenement === id; });
+  if (!event || !isActive_(event.Actif) || !eventForMember_(event, member)) {
+    throw new Error('Cet événement ne fait pas partie des rendez-vous accessibles à votre profil.');
+  }
+  const names = buildEventRows_(id)
+    .filter(function(row) { return clean_(row.reponse) === 'Présent'; })
+    .map(function(row) { return {name: clean_(row.prenom + ' ' + row.nom)}; });
+  return { eventId: id, count: names.length, members: names };
+}
+
 function getBootstrapConfig() {
   setupSystemIfMissing_();
   const settings = getSettings_();
