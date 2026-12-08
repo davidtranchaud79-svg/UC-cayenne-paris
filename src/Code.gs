@@ -842,9 +842,18 @@ function createYouthEvent(payload, token) {
     if (!['Standard','Repas et aide','Réception'].includes(event.Modalites)) throw new Error('Modalités invalides.');
     ['Heure_Debut','Heure_Fin'].forEach(function(k) { if (event[k] && !/^([01]\d|2[0-3]):[0-5]\d$/.test(event[k])) throw new Error('Horaire invalide.'); });
     if (event.Commentaire.length > 2000 || event.Lieu.length > 300) throw new Error('Texte trop long.');
+    if (payload.agapes && payload.agapes.enabled === true) {
+      agapesConfigValid_(event,payload.agapes);
+      agapesTable_('config');
+    }
     const sheet=getSpreadsheet_().getSheetByName(UC_APP.sheets.calendrier);
     queueFollowup_([event.ID_Evenement]);writeRecord_(UC_APP.sheets.calendrier,sheet.getLastRow()+1,event);
-    return {ok:true,event:formatEventForClient_(event),message:'Événement créé : '+event.Titre};
+    let note='';
+    if(payload.agapes && payload.agapes.enabled===true){
+      try{agapesUpsertConfig_(event,payload.agapes);note=' Inscriptions aux agapes ouvertes.';}
+      catch(error){note=' L’événement est créé, mais les agapes doivent être vérifiées dans le bureau principal.';}
+    }
+    return {ok:true,event:formatEventForClient_(event),message:'Événement créé : '+event.Titre+note};
   });
 }
 
