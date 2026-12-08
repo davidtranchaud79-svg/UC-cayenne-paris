@@ -163,4 +163,50 @@ input,select,textarea{min-width:0}
 .event-attendees-note{font-size:12px;color:var(--muted);margin:12px 0 0}
 @media(max-width:700px){.event-attendees{padding:10px}.event-attendees>.btn{width:100%;justify-content:center}.event-attendees-names{grid-template-columns:minmax(0,1fr)}}
 
+
+/* Agapes — membres, bureau principal : affichage responsive. */
+.agapes-toggle{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:650;margin-bottom:12px;cursor:pointer}
+.agapes-toggle input{width:20px;min-height:20px;height:20px;flex:none;margin:0}
+.agapes-event-creation{border:1px solid #e8dac0;background:#fffaf0;border-radius:12px;margin:17px 0;padding:16px}
+.agapes-event-creation p{margin:0 0 12px}
+#eventAgapesMenu{margin-top:13px}
+.agapes-bureau{margin-bottom:20px}
+.agapes-bureau form{margin-top:16px}
+.agapes-bureau-panel{margin-bottom:20px}
+.agapes-stats{padding:14px;border:1px solid #e7d4be;border-radius:10px;background:#fff7e8;color:var(--wine);font-weight:700;font-size:13px;margin:14px 0}
+.agapes-team-list,.agapes-task-list{list-style:none;padding:0;display:grid;gap:8px;margin:12px 0 0}
+.agapes-team-list li,.agapes-task-list li{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:13px 15px;border:1px solid var(--line);border-radius:11px;background:#fff}
+.agapes-team-list li{align-items:flex-start}
+.agapes-team-list strong,.agapes-task-list strong{font-size:13px;color:var(--ink)}
+.agapes-team-list span,.agapes-task-list span{font-size:12px;color:var(--muted);display:block;overflow-wrap:anywhere}
+.agapes-task-form{padding:15px 0;margin-top:8px}
+.agapes-task-form .btn{min-height:44px}
+.event-agapes{margin:17px 0 10px;padding:17px;border-radius:12px;border:1px solid #d5c29e;background:#fff9ed}
+.event-agapes h4{margin:0 0 9px;color:var(--wine);font-size:17px}
+.event-agapes p{line-height:1.55}
+.agapes-member-info{font-size:13px;font-weight:650;color:#51433b;margin:0 0 12px}
+.agapes-member-menu{padding:12px 14px;border:1px solid #e8dfd3;border-radius:10px;background:#fff;margin-bottom:12px}
+.agapes-member-menu strong{display:block;color:var(--wine);font-size:13px;margin-bottom:7px}
+.agapes-member-menu p{font-size:12px;margin:5px 0}
+.agapes-member-team{padding:11px 13px;border:1px solid #ead8c3;border-radius:10px;margin-bottom:15px;background:#fff}
+.agapes-member-team summary{cursor:pointer;color:var(--wine);font-size:13px;font-weight:700;min-height:34px}
+.agapes-member-team ul{margin:9px 0 0;padding-left:22px}
+.agapes-member-team li{margin:5px 0;font-size:13px}
+.agapes-member-field{display:block;font-size:13px;font-weight:650;margin:10px 0}
+.agapes-member-label{display:block;margin-bottom:6px}
+.agapes-member-field select,.agapes-member-field input{width:100%;margin:0}
+.agapes-member-extra{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:13px;margin:7px 0}
+.agapes-member-extra .agapes-member-field:last-child{grid-column:1/-1}
+.agapes-member-notice{margin:13px 0;font-size:13px;font-weight:650;color:var(--wine)}
+.event-agapes>.btn{min-height:44px;white-space:normal}
+@media(max-width:700px){
+ .agapes-member-extra{grid-template-columns:1fr}
+ .agapes-member-extra .agapes-member-field:last-child{grid-column:auto}
+ .agapes-team-list li,.agapes-task-list li{align-items:stretch;flex-direction:column;gap:7px}
+ .agapes-task-list button{width:100%}
+ .agapes-bureau,.agapes-bureau-panel{padding:18px}
+ .event-agapes{padding:12px}
+ .event-agapes>.btn{width:100%}
+}
+
 </style>
