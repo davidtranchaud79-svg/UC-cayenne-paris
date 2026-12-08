@@ -1,0 +1,148 @@
+<script>
+/* Écran des agapes — bureaux : seuls les services Apps Script contrôlent les droits. */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const api = {data:null,selected:'',busy:false,request:0};
+  const getEvent = () => (api.data?.events||[]).find(e=>e.id===api.selected)||null;
+  const message=(text,type='ok')=>{
+    const area=$('agapesBureauNotice');
+    area.textContent=String(text||'');
+    area.className='notice'+(type==='error'?' error':'');
+  };
+  const authorized=()=>!!state.token;
+  const fields={
+    preparationDate:'agapesBureauDate',start:'agapesBureauStart',end:'agapesBureauEnd',
+    target:'agapesBureauTarget',entree:'agapesEntree',plat:'agapesPlat',
+    dessert:'agapesDessert',allergenes:'agapesAllergenes',notes:'agapesNotes'
+  };
+  function renderEvent(){
+    const event=getEvent(),cfg=event?.config;
+    $('agapesBureauForm').hidden=!event;
+    $('agapesBureauTeamPanel').hidden=!cfg;
+    $('agapesBureauTasksPanel').hidden=!cfg;
+    if(!event){message('Sélectionnez un événement.');return;}
+    $('agapesActive').checked=cfg?cfg.active:true;
+    for(const [key,input] of Object.entries(fields)){
+      let value=cfg?.[key];
+      if(value===undefined||value===null){
+        value=key==='preparationDate'?event.defaultMonday:key==='start'?'18:00':key==='end'?'21:00':key==='target'?6:'';
+      }
+      $(input).value=value;
+    }
+    message(cfg?(cfg.active?'Inscription ouverte aux membres.':'Inscriptions fermées : les réponses précédentes sont conservées.'):'Pas encore d’agapes pour cet événement : complétez le menu et enregistrez.');
+    if(!cfg)return;
+    const people=event.volunteers||[],yes=people.filter(p=>p.choix==='Oui');
+    const maybe=people.filter(p=>p.choix==='Peut-être');
+    $('agapesBureauStats').textContent=yes.length+' volontaire(s) confirmé(s) sur '+cfg.target+' souhaités · '+maybe.length+' indécis.';
+    const list=$('agapesBureauTeam');list.replaceChildren();
+    if(!people.length){const p=document.createElement('p');p.className='small';p.textContent='Aucune inscription pour le moment.';list.appendChild(p);}
+    else{
+      const ul=document.createElement('ul');ul.className='agapes-team-list';
+      people.forEach(p=>{
+        const li=document.createElement('li'),heading=document.createElement('strong');
+        heading.textContent=p.name+' · '+p.statut;
+        const sub=document.createElement('span');
+        sub.textContent=p.choix+(p.choix==='Oui'?' · '+(p.arrivee||cfg.start)+(p.depart?'–'+p.depart:'')+(p.poste?' · '+p.poste:''):'');
+        li.append(heading,sub);ul.appendChild(li);
+      });list.appendChild(ul);
+    }
+    const personSelect=$('agapesTaskPerson'),selected=personSelect.value;
+    personSelect.replaceChildren();
+    const empty=document.createElement('option');empty.value='';empty.textContent='Non attribué';personSelect.appendChild(empty);
+    yes.forEach(p=>{const option=document.createElement('option');option.value=p.key;option.textContent=p.name+' · '+p.statut;personSelect.appendChild(option);});
+    personSelect.value=yes.some(p=>p.key===selected)?selected:'';
+    const tasks=$('agapesBureauTasks');tasks.replaceChildren();
+    if(!event.tasks?.length){const p=document.createElement('p');p.className='small';p.textContent='Aucune tâche encore prévue.';tasks.appendChild(p);}
+    else{
+      const ul=document.createElement('ul');ul.className='agapes-task-list';
+      event.tasks.forEach(t=>{
+        const li=document.createElement('li');
+        const left=document.createElement('div'),heading=document.createElement('strong'),meta=document.createElement('span');
+        heading.textContent=t.label;
+        const responsible=yes.find(p=>p.key===t.person);
+        meta.textContent=(t.hour?t.hour+' · ':'')+(responsible?responsible.name:'Non attribué')+' · '+t.status;
+        left.append(heading,meta);
+        const button=document.createElement('button');button.type='button';button.className='btn secondary compact';
+        const next=t.status==='À faire'?'En cours':t.status==='En cours'?'Terminé':'À faire';
+        button.textContent=t.status==='Terminé'?'Rouvrir':'Passer « '+next+' »';
+        button.dataset.agapesTaskStatus=t.id;
+        button.dataset.nextStatus=next;
+        li.append(left,button);ul.appendChild(li);
+      });tasks.appendChild(ul);
+    }
+  }
+  function load(){
+    if(!authorized())return;
+    const session=state.session,token=state.token,req=++api.request;
+    message('Chargement du planning…');
+    $('agapesRefresh').disabled=true;
+    google.script.run.withSuccessHandler(data=>{
+      if(session!==state.session||token!==state.token||req!==api.request)return;
+      $('agapesRefresh').disabled=false;
+      if(!data||!Array.isArray(data.events)){message('Le planning reçu est incomplet.','error');return;}
+      api.data=data;
+      const select=$('agapesBureauEvent'),previous=api.selected||select.value;
+      select.replaceChildren();
+      data.events.forEach(e=>{
+        const option=document.createElement('option');option.value=e.id;
+        option.textContent=e.date+' · '+e.title+(e.config?' · Agapes configurées':'');
+        select.appendChild(option);
+      });
+      api.selected=data.events.some(e=>e.id===previous)?previous:(data.events[0]?.id||'');
+      select.value=api.selected;
+      renderEvent();
+    }).withFailureHandler(err=>{
+      if(session!==state.session||token!==state.token||req!==api.request)return;
+      $('agapesRefresh').disabled=false;
+      message(err?.message||'Impossible de charger l’organisation.','error');
+      if(String(err?.message||'').includes('SESSION_EXPIRED'))lockSession();
+    }).getAgapesBureauData(Number($('adminYear').value),token);
+  }
+  function mutate(method,payload){
+    if(api.busy||!authorized())return;
+    api.busy=true;
+    $('agapesBureauSave').disabled=true;
+    $('agapesTaskAdd').disabled=true;
+    message('Enregistrement en cours…');
+    const session=state.session,token=state.token;
+    const finish=()=>{api.busy=false;$('agapesBureauSave').disabled=false;$('agapesTaskAdd').disabled=false;};
+    const run=google.script.run.withSuccessHandler(r=>{
+      if(session!==state.session||token!==state.token)return;
+      finish();
+      message(r?.message||'Enregistré.');
+      if(method==='task')$('agapesTaskForm').reset();
+      load();
+    }).withFailureHandler(err=>{
+      if(session!==state.session||token!==state.token)return;
+      finish();message(err?.message||'Enregistrement impossible.','error');
+    });
+    if(method==='config')run.saveAgapesConfig(payload,token);
+    else run.saveAgapesTask(payload,token);
+  }
+  $('agapesRefresh').addEventListener('click',load);
+  $('agapesBureauEvent').addEventListener('change',e=>{api.selected=e.target.value;renderEvent();});
+  $('agapesBureauForm').addEventListener('submit',e=>{
+    e.preventDefault();if(!getEvent()||api.busy)return;
+    const payload={eventId:api.selected,active:$('agapesActive').checked};
+    for(const [field,input] of Object.entries(fields))payload[field]=$(input).value;
+    mutate('config',payload);
+  });
+  $('agapesTaskForm').addEventListener('submit',e=>{
+    e.preventDefault();if(!getEvent()||api.busy)return;
+    mutate('task',{
+      eventId:api.selected,label:$('agapesTaskName').value,
+      person:$('agapesTaskPerson').value,hour:$('agapesTaskHour').value,
+      status:$('agapesTaskStatus').value
+    });
+  });
+  $('agapesBureauTasks').addEventListener('click',e=>{
+    const button=e.target.closest('[data-agapes-task-status]');
+    if(!button||api.busy)return;
+    const task=getEvent()?.tasks?.find(t=>t.id===button.dataset.agapesTaskStatus);
+    if(!task)return;
+    mutate('task',{id:task.id,eventId:api.selected,label:task.label,person:task.person,hour:task.hour,status:button.dataset.nextStatus});
+  });
+  window.agapesAdminLoad=load;
+})();
+</script>
