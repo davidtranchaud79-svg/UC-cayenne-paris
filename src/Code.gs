@@ -211,6 +211,65 @@ function memberDashboard_(year) {
   };
 }
 
+/**
+ * Prépare en une seule lecture les listes nominatives des présences annoncées.
+ * Une réponse ancienne n'est pas comptée si une réponse plus récente l'annule.
+ * Aucune donnée privée (absence, excuse, commentaire, coordonnées) n'est exposée.
+ */
+function presentMemberLists_(events) {
+  const available = {};
+  const result = {};
+  events.forEach(function(event) {
+    const id = clean_(event.ID_Evenement);
+    if (!id) return;
+    available[id] = event;
+    result[id] = {eventId:id, count:0, members:[]};
+  });
+  const membersByKey = {};
+  getRowsAsObjects_(UC_APP.sheets.membres).forEach(function(person) {
+    if (!person.Nom || !person.Prenom || !isActive_(person.Actif)) return;
+    membersByKey[memberKey_(person)] = person;
+  });
+  const latest = {};
+  responseRows_().forEach(function(row) {
+    const id = clean_(row.ID_Evenement), key = clean_(row.Cle_Personne);
+    const person = membersByKey[key], event = available[id];
+    if (!event || !person || !eventForMember_(event, person)) return;
+    const compound = id + '\u001f' + key;
+    const current = latest[compound];
+    if (!current || asDate_(row.Horodatage) >= asDate_(current.Horodatage)) latest[compound] = row;
+  });
+  Object.keys(latest).forEach(function(key) {
+    const row = latest[key], id = clean_(row.ID_Evenement);
+    if (clean_(row.Reponse) !== 'Présent') return;
+    const person = membersByKey[clean_(row.Cle_Personne)];
+    if (!person || !result[id]) return;
+    result[id].members.push({
+      name: clean_(person.Prenom + ' ' + person.Nom),
+      _sort: memberSortText_(person.Nom) + '\u001f' + memberSortText_(person.Prenom)
+    });
+  });
+  Object.keys(result).forEach(function(id) {
+    result[id].members.sort(function(a,b) { return a._sort.localeCompare(b._sort, 'fr'); });
+    result[id].members = result[id].members.map(function(row) { return {name:row.name}; });
+    result[id].count = result[id].members.length;
+  });
+  return result;
+}
+
+/** Recharge les présences annoncées sans recharger ni effacer les réponses en cours. */
+function getMemberPresentLists(year, token) {
+  const member = assertMember_(token);
+  if (memberCredentialKind_(member) !== 'password') {
+    throw new Error('Choisissez votre mot de passe personnel pour consulter les inscrits.');
+  }
+  setupSystemIfMissing_();
+  const target = Number(year);
+  if (!Number.isInteger(target) || target < 2020 || target > 2100) throw new Error('Année invalide.');
+  const visible = getEventsForYear_(target).filter(function(e) { return eventForMember_(e, member); });
+  return presentMemberLists_(visible);
+}
+
 function getPublicConfig(token, requestedYear) {
   const member = assertMember_(token);
   setupSystemIfMissing_();
@@ -218,6 +277,8 @@ function getPublicConfig(token, requestedYear) {
   const urls = getAppUrls_(settings);
   const year = requestedYear == null || requestedYear === '' ? Number(settings.annee_active || UC_APP.defaults.activeYear) : Number(requestedYear);
   if (!Number.isInteger(year) || year < 2020 || year > 2100) throw new Error('Année invalide.');
+  const permittedEvents = getEventsForYear_(year).filter(function(e) { return eventForMember_(e, member); });
+  const passwordReady = memberCredentialKind_(member) === 'password';
   return {
     activeYear: year,
     version: UC_APP.version,
@@ -227,13 +288,15 @@ function getPublicConfig(token, requestedYear) {
     notifications: {enabled: PropertiesService.getScriptProperties().getProperty('uc.mail.enabled') === 'true'},
     responses: memberResponses_(member, year),
     dashboard: memberDashboard_(year),
+    // Noms des seuls inscrits « Présent », limités aux événements autorisés.
+    presentMembers: passwordReady ? presentMemberLists_(permittedEvents) : {},
     urls: { publicUrl: urls.publicUrl },
     statuses: getOptionList_('D', UC_APP.defaults.statuses),
     cayennes: getOptionList_('E', UC_APP.defaults.cayennes),
     responseTypes: ['Présent', 'Absent', 'Absent excusé'],
     causes: Array.from(new Set(getOptionList_('G', UC_APP.defaults.causes).concat(['Autres']))),
     eventTypes: getOptionList_('H', UC_APP.defaults.eventTypes),
-    events: getEventsForYear_(year).filter(function(e) { return eventForMember_(e, member); }).map(function(e) { return formatEventForClient_(e, member); })
+    events: permittedEvents.map(function(e) { return formatEventForClient_(e, member); })
   };
 }
 
@@ -255,10 +318,7 @@ function getEventPresentMembers(eventId, token) {
   if (!event || !isActive_(event.Actif) || !eventForMember_(event, member)) {
     throw new Error('Cet événement ne fait pas partie des rendez-vous accessibles à votre profil.');
   }
-  const names = buildEventRows_(id)
-    .filter(function(row) { return clean_(row.reponse) === 'Présent'; })
-    .map(function(row) { return {name: clean_(row.prenom + ' ' + row.nom)}; });
-  return { eventId: id, count: names.length, members: names };
+  return presentMemberLists_([event])[id];
 }
 
 function getBootstrapConfig() {
