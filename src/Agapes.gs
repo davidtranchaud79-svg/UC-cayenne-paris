@@ -38,7 +38,9 @@ function agapesRows_(kind){
 function agapesWrite_(kind,rowIndex,row){
   const cfg=AGAPES_SCHEMA[kind],sheet=agapesTable_(kind);
   const values=cfg.headers.map(function(h){return sheetLiteral_(row[h]==null?'':row[h]);});
-  sheet.getRange(rowIndex||sheet.getLastRow()+1,1,1,values.length).setValues([values]);
+  const range=sheet.getRange(rowIndex||sheet.getLastRow()+1,1,1,values.length);
+  range.setNumberFormat('@');
+  range.setValues([values]);
 }
 function agapesText_(value,max,label){
   const text=clean_(value);
@@ -47,7 +49,8 @@ function agapesText_(value,max,label){
   return text;
 }
 function agapesTime_(value,required){
-  const text=clean_(value);
+  const text=value instanceof Date
+    ?Utilities.formatDate(value,'GMT','HH:mm'):clean_(value);
   if(!text&&!required)return '';
   if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(text))throw new Error('Horaire invalide (HH:MM).');
   return text;
@@ -136,8 +139,8 @@ function agapesPeople_(eventId){
       name:clean_(member.Prenom+' '+member.Nom),
       statut:clean_(member.Statut),
       choix:clean_(r.Choix),
-      arrivee:clean_(r.Arrivee),
-      depart:clean_(r.Depart),
+      arrivee:agapesTime_(r.Arrivee,false),
+      depart:agapesTime_(r.Depart,false),
       poste:clean_(r.Poste_Souhaite)
     };
   }).filter(Boolean).sort(function(a,b){
@@ -164,8 +167,8 @@ function getAgapesForMember(year,token){
     };
     return Object.assign(agapesConfigForClient_(r,publicEvent),{
       myChoice:mine?clean_(mine.Choix):'',
-      myStart:mine?clean_(mine.Arrivee):'',
-      myEnd:mine?clean_(mine.Depart):'',
+      myStart:mine?agapesTime_(mine.Arrivee,false):'',
+      myEnd:mine?agapesTime_(mine.Depart,false):'',
       myRole:mine?clean_(mine.Poste_Souhaite):'',
       team:people.filter(function(p){return p.choix==='Oui';}).map(function(p){
         return {name:p.name,poste:p.poste};
@@ -229,7 +232,7 @@ function getAgapesBureauData(year,adminPin){
         volunteers:people,
         tasks:tasks.map(function(t){return {
           id:clean_(t.ID_Tache),label:clean_(t.Libelle),person:clean_(t.Responsable),
-          hour:clean_(t.Heure),status:clean_(t.Etat)
+          hour:agapesTime_(t.Heure,false),status:clean_(t.Etat)
         };})
       };
     })
