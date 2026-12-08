@@ -218,4 +218,20 @@ input,select,textarea{min-width:0}
 .agapes-standalone-empty{font-size:13px;color:var(--muted);padding:16px;background:#fff;border-radius:12px;border:1px solid var(--line);grid-column:1/-1}
 @media(max-width:850px){.agapes-standalone-list{grid-template-columns:1fr}}
 @media(max-width:600px){.agapes-standalone-card{padding:12px}}
+
+/* Fiche de production imprimable ou à enregistrer en PDF depuis le bureau. */
+@media print{
+  @page{size:A4; margin:12mm}
+  html,body{background:#fff!important;overflow:visible!important}
+  .admin-app{display:block!important;min-height:0!important}
+  .admin-main{padding:0!important;margin:0!important;max-width:none!important}
+  .sidebar,.admin-topbar,.heading-row,.access-panel,.session-bar,.page-footer,.device-help,
+  #adminNotice,.screen:not(#screen-agapes){display:none!important}
+  #screen-agapes{display:block!important}
+  #screen-agapes .panel{border:0!important;box-shadow:none!important;padding:4px 0 15px!important;margin:0!important;break-inside:avoid}
+  #screen-agapes input,#screen-agapes textarea,#screen-agapes select{border:0!important;background:transparent!important;color:#111!important}
+  #screen-agapes button,#screen-agapes .agapes-task-form{display:none!important}
+  #screen-agapes .agapes-bureau-team-panel,#screen-agapes .agapes-bureau-panel{break-inside:avoid}
+  #screen-agapes .agapes-team-list li,#screen-agapes .agapes-task-list li{padding:7px;border-color:#aaa}
+}
 </style>
