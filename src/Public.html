@@ -81,6 +81,7 @@
       <p id="memberConnection" class="small connection-note" role="status"></p>
       <div class="button-row" id="memberTabs" role="tablist" aria-label="Navigation de mon espace">
         <button id="memberTabMain" class="btn secondary" type="button" role="tab" aria-selected="true" data-member-tab="main">Mes rendez-vous</button>
+        <button id="memberTabAgapes" class="btn secondary" type="button" role="tab" aria-selected="false" data-member-tab="agapes">Préparer les agapes</button>
         <button id="memberTabDashboard" class="btn secondary" type="button" role="tab" aria-selected="false" data-member-tab="dashboard">Dashboard</button>
         <button id="memberTabYoungCash" class="btn secondary" type="button" role="tab" aria-selected="false" data-member-tab="cash">Caisse des jeunes</button>
         <button id="memberTabSettings" class="btn secondary" type="button" role="tab" aria-selected="false" data-member-tab="settings">Paramètres</button>
@@ -89,6 +90,10 @@
         <div class="toolbar"><div class="field"><label for="memberYear">Année de mes engagements</label><input id="memberYear" type="number" min="2020" max="2100" value="2026"></div><button id="memberRefresh" type="button" class="btn secondary">Actualiser <span data-icon="refresh"></span></button></div>
         <div id="memberSummary" class="member-summary" aria-live="polite"></div>
         <details class="member-history"><summary>Mes réponses enregistrées</summary><div id="memberHistory"></div></details>
+      </section>
+      <section id="memberAgapesPanel" role="tabpanel" aria-labelledby="memberTabAgapes" hidden>
+        <div class="section-head"><div><h2>Préparation des agapes</h2><p>Les Sociétaires, Aspirants et Compagnons peuvent s'inscrire pour préparer le repas le lundi à partir de 18 h, même sans participer à la réunion.</p></div></div>
+        <div id="memberAgapesList" class="agapes-standalone-list" aria-live="polite"></div>
       </section>
       <section id="memberDashboardPanel" role="tabpanel" aria-labelledby="memberTabDashboard" hidden>
         <div class="dashboard-print-heading"><h1>Dashboard de la Cayenne de Paris</h1><p id="memberDashboardPrintMeta">Union Compagnonnique · Synthèse annuelle</p></div>
@@ -227,23 +232,26 @@
   if(state.token){Ui.loading('memberLoginBtn',true,'Reconnexion…');loadSpace();}
   function newRequestId(){return typeof crypto.randomUUID==='function'?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);}
   function setMemberTab(name){
-    if(!['main','dashboard','cash','settings'].includes(name))name='main';
+    if(!['main','agapes','dashboard','cash','settings'].includes(name))name='main';
     const required=state.config?.mustChoosePassword===true;
     if(required&&name!=='settings'){Ui.notice('publicNotice','Pour votre première connexion, choisissez d’abord votre mot de passe personnel.');name='settings';}
     if(required)resetMemberYoungCash();
     state.memberTab=name;
-    const main=name==='main'&&!required,dashboard=name==='dashboard'&&!required,cash=name==='cash'&&!required,settings=name==='settings';
+    const main=name==='main'&&!required,agapes=name==='agapes'&&!required,dashboard=name==='dashboard'&&!required,cash=name==='cash'&&!required,settings=name==='settings';
     document.getElementById('memberMainPanel').hidden=!main;
     document.getElementById('memberDashboardPanel').hidden=!dashboard;
+    document.getElementById('memberAgapesPanel').hidden=!agapes;
     document.getElementById('memberYoungCashPanel').hidden=!cash;
     document.getElementById('memberSettingsPanel').hidden=!settings;
     document.getElementById('formContent').hidden=!main;
     document.getElementById('memberGuide').hidden=!main;
     document.getElementById('memberTabMain').disabled=required;
     document.getElementById('memberTabDashboard').disabled=required;
+    document.getElementById('memberTabAgapes').disabled=required;
     document.getElementById('memberTabYoungCash').disabled=required;
     document.getElementById('memberTabMain').setAttribute('aria-selected',String(main));
     document.getElementById('memberTabDashboard').setAttribute('aria-selected',String(dashboard));
+    document.getElementById('memberTabAgapes').setAttribute('aria-selected',String(agapes));
     document.getElementById('memberTabYoungCash').setAttribute('aria-selected',String(cash));
     document.getElementById('memberTabSettings').setAttribute('aria-selected',String(settings));
     if(cash&&state.token&&state.config)state.pendingMemberTab='';
