@@ -152,14 +152,17 @@ function getAgapesForMember(year,token){
   const target=Number(year||getSettings_().annee_active||UC_APP.defaults.activeYear);
   if(!Number.isInteger(target)||target<2020||target>2100)throw new Error('Année invalide.');
   const eventMap={};
-  getEventsForYear_(target).filter(function(e){return eventForMember_(e,member);}).forEach(function(e){eventMap[e.ID_Evenement]=e;});
+  getEventsForYear_(target).forEach(function(e){eventMap[e.ID_Evenement]=e;});
   const latest=agapesLatestVolunteers_(),key=memberKey_(member);
   return agapesRows_('config').filter(function(r){
     return clean_(r.Actif)==='Oui'&&eventMap[clean_(r.ID_Evenement)];
   }).map(function(r){
     const event=eventMap[clean_(r.ID_Evenement)];
     const people=agapesPeople_(r.ID_Evenement),mine=latest[clean_(r.ID_Evenement)+'|'+key];
-    return Object.assign(agapesConfigForClient_(r,event),{
+    const publicEvent=eventForMember_(event,member)?event:{
+      Titre:'Agapes de la Cayenne',Date:event.Date
+    };
+    return Object.assign(agapesConfigForClient_(r,publicEvent),{
       myChoice:mine?clean_(mine.Choix):'',
       myStart:mine?clean_(mine.Arrivee):'',
       myEnd:mine?clean_(mine.Depart):'',
@@ -178,7 +181,7 @@ function saveAgapesRegistration(payload,token){
     setupSystemIfMissing_();
     payload=payload||{};
     const id=clean_(payload.eventId),event=agapesEvent_(id);
-    if(!event||!isActive_(event.Actif)||!eventForMember_(event,member))throw new Error('Événement non accessible à votre profil.');
+    if(!event||!isActive_(event.Actif))throw new Error('Préparation des agapes introuvable.');
     const config=agapesConfig_(id);
     if(!config||clean_(config.Actif)!=='Oui')throw new Error('Les inscriptions à cette préparation ne sont pas ouvertes.');
     const choice=clean_(payload.choice);
