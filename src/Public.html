@@ -219,7 +219,7 @@
   window.addEventListener('afterprint',()=>document.body.classList.remove('dashboard-print'));
   document.getElementById('memberHistory').addEventListener('click',event=>{const b=event.target.closest('[data-edit-event]');if(b){document.getElementById('eventSearch').value='';document.getElementById('typeFilter').value='';document.getElementById('eventView').value='all';renderEvents();const card=Array.from(document.querySelectorAll('[data-event]')).find(n=>n.dataset.event===b.dataset.editEvent);if(card){card.scrollIntoView({block:'center'});card.querySelector('input').focus();}}});
   form.addEventListener('submit',submitForm);
-  document.getElementById('events').addEventListener('click',event=>{const save=event.target.closest('[data-save-event]'),agenda=event.target.closest('[data-agenda-open]');if(save)saveAnswers([save.dataset.saveEvent]);if(agenda)openAgendaPdf(agenda.dataset.agendaOpen,agenda);});
+  document.getElementById('events').addEventListener('click',event=>{const save=event.target.closest('[data-save-event]'),agenda=event.target.closest('[data-agenda-open]'),present=event.target.closest('[data-load-present]');if(save)saveAnswers([save.dataset.saveEvent]);if(agenda)openAgendaPdf(agenda.dataset.agendaOpen,agenda);if(present)loadEventPresentMembers(present);});
   window.addEventListener('beforeunload',e=>{if(state.dirty.size){e.preventDefault();e.returnValue='';}});
   try{state.token=localStorage.getItem(rememberedMemberKey)||'';state.remembered=!!state.token;}catch(_){}
   if(!state.token)try{state.token=sessionStorage.getItem(memberSessionKey)||'';}catch(_){}
@@ -328,7 +328,64 @@
     google.script.run.withSuccessHandler(payload=>{if(epoch!==state.epoch){if(popup)popup.close();return;}button.disabled=false;try{const binary=atob(payload.data||''),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));if(popup)popup.location.href=url;else{const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();}setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(_){if(popup)try{popup.close();}catch(_){}Ui.notice('publicNotice','Impossible d’ouvrir le PDF.');}}).withFailureHandler(error=>{if(popup)try{popup.close();}catch(_){}if(epoch!==state.epoch)return;button.disabled=false;memberError(error);}).getAgendaPdf(id,state.token);
   }
 
-  function renderEvents(){if(state.busy)return;const events=visibleEvents();document.getElementById('eventCount').textContent=events.length;document.getElementById('events').innerHTML=events.length?events.map(e=>{const a=state.drafts.get(e.id),i=state.config.events.indexOf(e);return '<article class="panel event-answer" data-event="'+esc(e.id)+'"><div class="event-answer-head">'+Ui.dateTile(e.date)+'<div><span class="event-type">'+esc(e.type)+'</span><h3>'+esc(e.title)+'</h3><p class="event-date">'+esc(Ui.date(e.date).label)+'</p><p>'+esc(e.start?(e.start+(e.end?' – '+e.end:'')):'Horaire à confirmer')+' · '+esc(e.place||'Lieu à préciser')+'</p></div></div>'+(e.comment?'<p class="event-instructions">'+esc(e.comment)+'</p>':'')+(e.agenda&&e.agenda.available?'<div class="access-actions"><button class="btn secondary" type="button" data-agenda-open="'+esc(e.id)+'">Consulter l’ordre du jour PDF</button></div>':'')+'<fieldset class="answer-fields"><legend class="sr-only">Ma réponse pour '+esc(e.title)+'</legend><div class="event-status-options">'+choices.map(v=>'<label><input type="radio" name="response-'+i+'" data-field="reponse" value="'+esc(v)+'" '+(a.reponse===v?'checked':'')+'><span>'+esc(label(v))+'</span></label>').join('')+'</div><div class="event-details">'+details(e,a)+'</div></fieldset><p class="save-indicator" aria-live="polite"></p><p class="event-error" role="alert" hidden></p><button class="btn event-save-btn" type="button" data-save-event="'+esc(e.id)+'" aria-label="Enregistrer ma réponse pour : '+esc(e.title)+'">Enregistrer ma réponse</button></article>';}).join(''):Ui.empty('Aucun événement à afficher','Modifiez vos filtres ou attendez les prochains rendez-vous du bureau.');updateSummary();}
+  function renderEvents(){if(state.busy)return;const events=visibleEvents();document.getElementById('eventCount').textContent=events.length;document.getElementById('events').innerHTML=events.length?events.map(e=>{const a=state.drafts.get(e.id),i=state.config.events.indexOf(e);return '<article class="panel event-answer" data-event="'+esc(e.id)+'"><div class="event-answer-head">'+Ui.dateTile(e.date)+'<div><span class="event-type">'+esc(e.type)+'</span><h3>'+esc(e.title)+'</h3><p class="event-date">'+esc(Ui.date(e.date).label)+'</p><p>'+esc(e.start?(e.start+(e.end?' – '+e.end:'')):'Horaire à confirmer')+' · '+esc(e.place||'Lieu à préciser')+'</p></div></div>'+(e.comment?'<p class="event-instructions">'+esc(e.comment)+'</p>':'')+(e.agenda&&e.agenda.available?'<div class="access-actions"><button class="btn secondary" type="button" data-agenda-open="'+esc(e.id)+'">Consulter l’ordre du jour PDF</button></div>':'')+'<section class="event-attendees" aria-label="Présences annoncées pour '+esc(e.title)+'"><button class="btn secondary compact" type="button" data-load-present="'+esc(e.id)+'" aria-expanded="false" aria-controls="attendees-'+i+'"><span data-icon="users"></span> Voir qui a répondu présent</button><div class="event-attendees-result" id="attendees-'+i+'" role="status" aria-live="polite" hidden></div></section>'+'<fieldset class="answer-fields"><legend class="sr-only">Ma réponse pour '+esc(e.title)+'</legend><div class="event-status-options">'+choices.map(v=>'<label><input type="radio" name="response-'+i+'" data-field="reponse" value="'+esc(v)+'" '+(a.reponse===v?'checked':'')+'><span>'+esc(label(v))+'</span></label>').join('')+'</div><div class="event-details">'+details(e,a)+'</div></fieldset><p class="save-indicator" aria-live="polite"></p><p class="event-error" role="alert" hidden></p><button class="btn event-save-btn" type="button" data-save-event="'+esc(e.id)+'" aria-label="Enregistrer ma réponse pour : '+esc(e.title)+'">Enregistrer ma réponse</button></article>';}).join(''):Ui.empty('Aucun événement à afficher','Modifiez vos filtres ou attendez les prochains rendez-vous du bureau.');updateSummary();}
+  function loadEventPresentMembers(button){
+    const card=button.closest('[data-event]');
+    if(!card||!state.token||!state.config||state.config.mustChoosePassword===true)return;
+    const eventId=button.dataset.loadPresent;
+    const panel=card.querySelector('.event-attendees-result');
+    if(!panel||!eventId)return;
+    if(!panel.hidden){
+      panel.hidden=true;
+      button.setAttribute('aria-expanded','false');
+      return;
+    }
+    panel.hidden=false;
+    panel.replaceChildren();
+    button.setAttribute('aria-expanded','true');
+    const loading=document.createElement('p');
+    loading.textContent='Chargement des présences annoncées…';
+    panel.appendChild(loading);
+    button.disabled=true;
+    const epoch=state.epoch,token=state.token;
+    const stillCurrent=()=>epoch===state.epoch&&token===state.token&&panel.isConnected&&card.dataset.event===eventId;
+    google.script.run.withSuccessHandler(data=>{
+      if(!stillCurrent())return;
+      button.disabled=false;
+      panel.replaceChildren();
+      if(!data||data.eventId!==eventId||!Array.isArray(data.members)||data.members.some(row=>!row||typeof row.name!=='string')||data.count!==data.members.length){
+        panel.textContent='La liste est momentanément indisponible. Fermez puis rouvrez pour réessayer.';
+        return;
+      }
+      const title=document.createElement('p');
+      title.className='event-attendees-count';
+      title.textContent=data.count+(data.count>1?' personnes ont répondu « Présent ».':' personne a répondu « Présent ».');
+      panel.appendChild(title);
+      if(data.count){
+        const list=document.createElement('ul');
+        list.className='event-attendees-names';
+        data.members.forEach(row=>{
+          const item=document.createElement('li');
+          item.textContent=row.name;
+          list.appendChild(item);
+        });
+        panel.appendChild(list);
+      }else{
+        const empty=document.createElement('p');
+        empty.textContent='Aucune inscription « Présent » enregistrée pour le moment.';
+        panel.appendChild(empty);
+      }
+      const note=document.createElement('p');
+      note.className='event-attendees-note';
+      note.textContent='Cette liste correspond aux réponses enregistrées, pas au pointage réel le jour de l’événement. Les motifs d’absence ne sont pas visibles.';
+      panel.appendChild(note);
+    }).withFailureHandler(error=>{
+      if(!stillCurrent())return;
+      button.disabled=false;
+      if(String(error&&error.message||error).includes('SESSION_EXPIRED:')){memberError(error);return;}
+      panel.textContent='Impossible de charger la liste. Fermez puis rouvrez pour réessayer.';
+    }).getEventPresentMembers(eventId,token);
+  }
   function changeAnswer(event){if(state.busy)return;const input=event.target,key=input.dataset.field,card=input.closest('[data-event]');if(!key||!card)return;const id=card.dataset.event,a=state.drafts.get(id),e=state.config.events.find(e=>e.id===id);if(key==='cause')a.causes=input.value?[input.value]:[];else if(key==='creneaux')a.creneaux=Array.from(card.querySelectorAll('[data-field="creneaux"]:checked')).map(n=>n.value);else a[key]=input.type==='checkbox'?input.checked:input.value;
     if(a.reponse!=='Absent excusé'){a.causes=[];a.precision='';}if(a.reponse!=='Présent'){a.aideDisponible=false;a.participation='';a.creneaux=[];}if(e.modalites==='Repas et aide')a.aideDisponible=a.reponse==='Présent'&&['Repas et aide','Aide seulement (sans repas)'].includes(a.participation);if(!a.aideDisponible){a.heureDebutAide='';a.heureFinAide='';}
     if(JSON.stringify(a)===JSON.stringify(fromSaved(e)))state.dirty.delete(id);else state.dirty.add(id);state.requestId=newRequestId();card.querySelector('.event-error').hidden=true;clearSaveNotice();
