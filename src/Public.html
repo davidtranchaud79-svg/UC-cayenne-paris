@@ -336,62 +336,79 @@
     google.script.run.withSuccessHandler(payload=>{if(epoch!==state.epoch){if(popup)popup.close();return;}button.disabled=false;try{const binary=atob(payload.data||''),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));if(popup)popup.location.href=url;else{const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();}setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(_){if(popup)try{popup.close();}catch(_){}Ui.notice('publicNotice','Impossible d’ouvrir le PDF.');}}).withFailureHandler(error=>{if(popup)try{popup.close();}catch(_){}if(epoch!==state.epoch)return;button.disabled=false;memberError(error);}).getAgendaPdf(id,state.token);
   }
 
-  function renderEvents(){if(state.busy)return;const events=visibleEvents();document.getElementById('eventCount').textContent=events.length;document.getElementById('events').innerHTML=events.length?events.map(e=>{const a=state.drafts.get(e.id),i=state.config.events.indexOf(e);return '<article class="panel event-answer" data-event="'+esc(e.id)+'"><div class="event-answer-head">'+Ui.dateTile(e.date)+'<div><span class="event-type">'+esc(e.type)+'</span><h3>'+esc(e.title)+'</h3><p class="event-date">'+esc(Ui.date(e.date).label)+'</p><p>'+esc(e.start?(e.start+(e.end?' – '+e.end:'')):'Horaire à confirmer')+' · '+esc(e.place||'Lieu à préciser')+'</p></div></div>'+(e.comment?'<p class="event-instructions">'+esc(e.comment)+'</p>':'')+(e.agenda&&e.agenda.available?'<div class="access-actions"><button class="btn secondary" type="button" data-agenda-open="'+esc(e.id)+'">Consulter l’ordre du jour PDF</button></div>':'')+'<section class="event-attendees" aria-label="Présences annoncées pour '+esc(e.title)+'"><button class="btn secondary compact" type="button" data-load-present="'+esc(e.id)+'" aria-expanded="false" aria-controls="attendees-'+i+'"><span data-icon="users"></span> Voir qui a répondu présent</button><div class="event-attendees-result" id="attendees-'+i+'" role="status" aria-live="polite" hidden></div></section>'+'<fieldset class="answer-fields"><legend class="sr-only">Ma réponse pour '+esc(e.title)+'</legend><div class="event-status-options">'+choices.map(v=>'<label><input type="radio" name="response-'+i+'" data-field="reponse" value="'+esc(v)+'" '+(a.reponse===v?'checked':'')+'><span>'+esc(label(v))+'</span></label>').join('')+'</div><div class="event-details">'+details(e,a)+'</div></fieldset><p class="save-indicator" aria-live="polite"></p><p class="event-error" role="alert" hidden></p><button class="btn event-save-btn" type="button" data-save-event="'+esc(e.id)+'" aria-label="Enregistrer ma réponse pour : '+esc(e.title)+'">Enregistrer ma réponse</button></article>';}).join(''):Ui.empty('Aucun événement à afficher','Modifiez vos filtres ou attendez les prochains rendez-vous du bureau.');updateSummary();if(window.agapesMemberRender)window.agapesMemberRender();}
+  function renderEvents(){if(state.busy)return;const events=visibleEvents();document.getElementById('eventCount').textContent=events.length;document.getElementById('events').innerHTML=events.length?events.map(e=>{const a=state.drafts.get(e.id),i=state.config.events.indexOf(e);return '<article class="panel event-answer" data-event="'+esc(e.id)+'"><div class="event-answer-head">'+Ui.dateTile(e.date)+'<div><span class="event-type">'+esc(e.type)+'</span><h3>'+esc(e.title)+'</h3><p class="event-date">'+esc(Ui.date(e.date).label)+'</p><p>'+esc(e.start?(e.start+(e.end?' – '+e.end:'')):'Horaire à confirmer')+' · '+esc(e.place||'Lieu à préciser')+'</p></div></div>'+(e.comment?'<p class="event-instructions">'+esc(e.comment)+'</p>':'')+(e.agenda&&e.agenda.available?'<div class="access-actions"><button class="btn secondary" type="button" data-agenda-open="'+esc(e.id)+'">Consulter l’ordre du jour PDF</button></div>':'')+'<section class="event-attendees" aria-label="Présences annoncées pour '+esc(e.title)+'"><strong class="event-attendees-heading">Qui sera présent ?</strong><button class="btn secondary compact" type="button" data-load-present="'+esc(e.id)+'" aria-controls="attendees-'+i+'"><span data-icon="refresh-cw"></span> Actualiser la liste</button><div class="event-attendees-result" id="attendees-'+i+'" role="status" aria-live="polite"></div></section>'+'<fieldset class="answer-fields"><legend class="sr-only">Ma réponse pour '+esc(e.title)+'</legend><div class="event-status-options">'+choices.map(v=>'<label><input type="radio" name="response-'+i+'" data-field="reponse" value="'+esc(v)+'" '+(a.reponse===v?'checked':'')+'><span>'+esc(label(v))+'</span></label>').join('')+'</div><div class="event-details">'+details(e,a)+'</div></fieldset><p class="save-indicator" aria-live="polite"></p><p class="event-error" role="alert" hidden></p><button class="btn event-save-btn" type="button" data-save-event="'+esc(e.id)+'" aria-label="Enregistrer ma réponse pour : '+esc(e.title)+'">Enregistrer ma réponse</button></article>';}).join(''):Ui.empty('Aucun événement à afficher','Modifiez vos filtres ou attendez les prochains rendez-vous du bureau.');updateSummary();syncPresentPanels();if(window.agapesMemberRender)window.agapesMemberRender();}
+  function isPresentList(data,eventId){
+    return !!data&&data.eventId===eventId&&Array.isArray(data.members)&&data.members.every(row=>row&&typeof row.name==='string')&&data.count===data.members.length;
+  }
+  function showPresentList(panel,data,eventId){
+    if(!panel)return;
+    panel.replaceChildren();
+    if(!isPresentList(data,eventId)){
+      panel.textContent='Liste momentanément indisponible. Utilisez « Actualiser la liste ».';
+      return;
+    }
+    const count=document.createElement('p');
+    count.className='event-attendees-count';
+    count.textContent=data.count+(data.count>1?' personnes ont répondu « Présent ».':' personne a répondu « Présent ».');
+    panel.appendChild(count);
+    if(data.members.length){
+      const list=document.createElement('ul');
+      list.className='event-attendees-names';
+      data.members.forEach(row=>{const li=document.createElement('li');li.textContent=row.name;list.appendChild(li);});
+      panel.appendChild(list);
+    }else{
+      const noOne=document.createElement('p');
+      noOne.textContent='Aucun membre n’a encore confirmé sa présence.';
+      panel.appendChild(noOne);
+    }
+    const detail=document.createElement('p');
+    detail.className='event-attendees-note';
+    detail.textContent='Présences annoncées, pas pointage réel. Les excuses et leurs motifs restent confidentiels.';
+    panel.appendChild(detail);
+  }
+  function syncPresentPanels(){
+    if(!state.config)return;
+    document.querySelectorAll('#events [data-event]').forEach(card=>{
+      const eventId=card.dataset.event;
+      showPresentList(card.querySelector('.event-attendees-result'),state.config.presentMembers?.[eventId],eventId);
+    });
+  }
+  function refreshAllPresentMembers(){
+    if(!state.token||!state.config||state.config.mustChoosePassword===true)return;
+    const token=state.token,year=state.config.activeYear,epoch=state.epoch,request=state.request;
+    google.script.run.withSuccessHandler(data=>{
+      if(epoch!==state.epoch||request!==state.request||token!==state.token||year!==state.config?.activeYear)return;
+      if(!data||typeof data!=='object'||Array.isArray(data))return;
+      state.config.presentMembers=data;
+      syncPresentPanels();
+    }).withFailureHandler(error=>{
+      if(epoch!==state.epoch||request!==state.request)return;
+      if(String(error&&error.message||error).includes('SESSION_EXPIRED:'))memberError(error);
+    }).getMemberPresentLists(year,token);
+  }
   function loadEventPresentMembers(button){
     const card=button.closest('[data-event]');
-    if(!card||!state.token||!state.config||state.config.mustChoosePassword===true)return;
+    if(!card||!state.token||!state.config||state.config.mustChoosePassword===true||button.disabled)return;
     const eventId=button.dataset.loadPresent;
     const panel=card.querySelector('.event-attendees-result');
     if(!panel||!eventId)return;
-    if(!panel.hidden){
-      panel.hidden=true;
-      button.setAttribute('aria-expanded','false');
-      return;
-    }
-    panel.hidden=false;
-    panel.replaceChildren();
-    button.setAttribute('aria-expanded','true');
-    const loading=document.createElement('p');
-    loading.textContent='Chargement des présences annoncées…';
-    panel.appendChild(loading);
+    const token=state.token,epoch=state.epoch,request=state.request;
     button.disabled=true;
-    const epoch=state.epoch,token=state.token;
-    const stillCurrent=()=>epoch===state.epoch&&token===state.token&&panel.isConnected&&card.dataset.event===eventId;
+    const oldText=button.textContent;
+    button.textContent='Actualisation…';
+    const current=()=>epoch===state.epoch&&request===state.request&&token===state.token&&panel.isConnected&&card.dataset.event===eventId;
     google.script.run.withSuccessHandler(data=>{
-      if(!stillCurrent())return;
+      if(!current())return;
       button.disabled=false;
-      panel.replaceChildren();
-      if(!data||data.eventId!==eventId||!Array.isArray(data.members)||data.members.some(row=>!row||typeof row.name!=='string')||data.count!==data.members.length){
-        panel.textContent='La liste est momentanément indisponible. Fermez puis rouvrez pour réessayer.';
-        return;
-      }
-      const title=document.createElement('p');
-      title.className='event-attendees-count';
-      title.textContent=data.count+(data.count>1?' personnes ont répondu « Présent ».':' personne a répondu « Présent ».');
-      panel.appendChild(title);
-      if(data.count){
-        const list=document.createElement('ul');
-        list.className='event-attendees-names';
-        data.members.forEach(row=>{
-          const item=document.createElement('li');
-          item.textContent=row.name;
-          list.appendChild(item);
-        });
-        panel.appendChild(list);
-      }else{
-        const empty=document.createElement('p');
-        empty.textContent='Aucune inscription « Présent » enregistrée pour le moment.';
-        panel.appendChild(empty);
-      }
-      const note=document.createElement('p');
-      note.className='event-attendees-note';
-      note.textContent='Cette liste correspond aux réponses enregistrées, pas au pointage réel le jour de l’événement. Les motifs d’absence ne sont pas visibles.';
-      panel.appendChild(note);
+      button.textContent=oldText;
+      if(isPresentList(data,eventId))state.config.presentMembers[eventId]=data;
+      showPresentList(panel,data,eventId);
     }).withFailureHandler(error=>{
-      if(!stillCurrent())return;
+      if(!current())return;
       button.disabled=false;
+      button.textContent=oldText;
       if(String(error&&error.message||error).includes('SESSION_EXPIRED:')){memberError(error);return;}
-      panel.textContent='Impossible de charger la liste. Fermez puis rouvrez pour réessayer.';
+      panel.textContent='Impossible de mettre à jour la liste. Réessayez.';
     }).getEventPresentMembers(eventId,token);
   }
   function changeAnswer(event){if(state.busy)return;const input=event.target,key=input.dataset.field,card=input.closest('[data-event]');if(!key||!card)return;const id=card.dataset.event,a=state.drafts.get(id),e=state.config.events.find(e=>e.id===id);if(key==='cause')a.causes=input.value?[input.value]:[];else if(key==='creneaux')a.creneaux=Array.from(card.querySelectorAll('[data-field="creneaux"]:checked')).map(n=>n.value);else a[key]=input.type==='checkbox'?input.checked:input.value;
@@ -435,7 +452,7 @@
       for(const key of state.saveRequests.keys())if(JSON.parse(key).some(a=>ids.includes(a.eventId)))state.saveRequests.delete(key);
       state.busy=false;
       ['memberYear','memberRefresh'].forEach(id=>document.getElementById(id).disabled=false);state.requestId=newRequestId();
-      ['submitBtn','saveAllTop'].forEach(id=>Ui.loading(id,false));renderEvents();renderHistory();
+      ['submitBtn','saveAllTop'].forEach(id=>Ui.loading(id,false));renderEvents();renderHistory();refreshAllPresentMembers();
       const remaining=state.dirty.size;
       const saved=result.warning||result.message||(answers.length===1?'Votre réponse est enregistrée.':'Vos '+answers.length+' réponses sont enregistrées.');
       saveNotice(saved+(remaining?' Attention : '+remaining+(remaining===1?' autre réponse reste':' autres réponses restent')+' à enregistrer. Cliquez sur « Enregistrer toutes mes réponses » pour terminer.':' Aucune autre validation n’est nécessaire.'),remaining||result.warning?'warning':'ok');
