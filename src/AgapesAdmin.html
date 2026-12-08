@@ -1,0 +1,45 @@
+<section id="screen-agapes" class="screen" aria-label="Organisation des agapes">
+  <div class="panel panel-pad agapes-bureau">
+    <div class="section-head">
+      <div><h2>Organisation des agapes</h2><p>Préparation du lundi à partir de 18 h, menu et équipe de cuisine. Toutes les catégories de membres peuvent aider.</p></div>
+      <button id="agapesRefresh" class="btn secondary" type="button">Actualiser</button>
+    </div>
+    <div class="field"><label for="agapesBureauEvent">Événement concerné</label>
+      <select id="agapesBureauEvent"><option value="">Connectez-vous pour charger les événements</option></select>
+    </div>
+    <p id="agapesBureauNotice" class="notice" role="status" aria-live="polite"></p>
+    <form id="agapesBureauForm" hidden>
+      <label class="agapes-toggle"><input id="agapesActive" type="checkbox" checked> Inscriptions à la préparation ouvertes</label>
+      <div class="fields">
+        <div class="field"><label for="agapesBureauDate">Jour de préparation *</label><input id="agapesBureauDate" type="date" required></div>
+        <div class="field"><label for="agapesBureauStart">Début *</label><input id="agapesBureauStart" type="time" value="18:00" required></div>
+        <div class="field"><label for="agapesBureauEnd">Fin (facultatif)</label><input id="agapesBureauEnd" type="time" value="21:00"></div>
+        <div class="field"><label for="agapesBureauTarget">Nombre souhaité de bénévoles</label><input id="agapesBureauTarget" type="number" min="1" max="80" value="6" required></div>
+        <div class="field"><label for="agapesEntree">Entrée</label><input id="agapesEntree" maxlength="350" placeholder="À définir"></div>
+        <div class="field"><label for="agapesPlat">Plat</label><input id="agapesPlat" maxlength="350" placeholder="À définir"></div>
+        <div class="field"><label for="agapesDessert">Dessert</label><input id="agapesDessert" maxlength="350" placeholder="À définir"></div>
+        <div class="field"><label for="agapesAllergenes">Allergènes à signaler</label><input id="agapesAllergenes" maxlength="650" placeholder="À confirmer selon les recettes"></div>
+        <div class="field full"><label for="agapesNotes">Consignes de préparation</label><textarea id="agapesNotes" maxlength="1600" rows="3" placeholder="Organisation, commandes, matériel, rangement…"></textarea></div>
+      </div>
+      <button id="agapesBureauSave" class="btn" type="submit">Enregistrer les agapes et le menu</button>
+    </form>
+  </div>
+  <div class="panel panel-pad agapes-bureau-panel" id="agapesBureauTeamPanel" hidden>
+    <div class="section-head"><div><h2>Équipe de préparation</h2><p>Les inscriptions sont indépendantes de la présence à la réunion.</p></div></div>
+    <div id="agapesBureauStats" class="agapes-stats" aria-live="polite"></div>
+    <div id="agapesBureauTeam" aria-live="polite"></div>
+  </div>
+  <div class="panel panel-pad agapes-bureau-panel" id="agapesBureauTasksPanel" hidden>
+    <div class="section-head"><div><h2>Planning de travail</h2><p>Attribuez les postes, puis cochez les tâches réalisées.</p></div></div>
+    <form id="agapesTaskForm" class="agapes-task-form">
+      <div class="fields">
+        <div class="field"><label for="agapesTaskName">Tâche à réaliser *</label><input id="agapesTaskName" maxlength="220" required placeholder="Préparer les légumes, dresser, plonge…"></div>
+        <div class="field"><label for="agapesTaskPerson">Responsable (facultatif)</label><select id="agapesTaskPerson"><option value="">Non attribué</option></select></div>
+        <div class="field"><label for="agapesTaskHour">Heure (facultatif)</label><input id="agapesTaskHour" type="time"></div>
+        <div class="field"><label for="agapesTaskStatus">État</label><select id="agapesTaskStatus"><option>À faire</option><option>En cours</option><option>Terminé</option></select></div>
+      </div>
+      <button class="btn" id="agapesTaskAdd" type="submit">Ajouter la tâche</button>
+    </form>
+    <div id="agapesBureauTasks" aria-live="polite"></div>
+  </div>
+</section>
