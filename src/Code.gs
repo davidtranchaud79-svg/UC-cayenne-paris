@@ -320,17 +320,34 @@ function createEventFromTemplate(payload, adminPin) {
   };
 
   if (!['Standard', 'Repas et aide', 'Réception'].includes(event.Modalites)) throw new Error('Modalités invalides.');
+  // Valider les agapes avant l’écriture de l’événement pour limiter les créations partielles.
+  if (payload.agapes && payload.agapes.enabled === true) {
+    agapesConfigValid_(event, payload.agapes);
+    agapesTable_('config');
+  }
+
   if (event.Titre.length > 200 || event.Commentaire.length > 2000 || event.Lieu.length > 300) throw new Error('Texte trop long.');
   ['Heure_Debut','Heure_Fin'].forEach(function(k) { if (event[k] && !/^([01]\d|2[0-3]):[0-5]\d$/.test(event[k])) throw new Error('Horaire invalide.'); });
   Object.assign(event, validateAudience_(payload), {Version: Utilities.getUuid(), Modifie_Le: new Date()});
   const sheet = getSpreadsheet_().getSheetByName(UC_APP.sheets.calendrier);
   queueFollowup_([event.ID_Evenement]);
   writeRecord_(UC_APP.sheets.calendrier, sheet.getLastRow() + 1, event);
+  let agapesMessage = '';
+  if (payload.agapes && payload.agapes.enabled === true) {
+    try {
+      agapesUpsertConfig_(event, payload.agapes);
+      agapesMessage = ' Inscriptions à la préparation des agapes ouvertes.';
+    } catch (error) {
+      // Le calendrier est déjà enregistré : ne pas demander au bureau de créer
+      // un doublon. Le module Organisation agapes permet de reprendre la liaison.
+      agapesMessage = ' L’événement est créé, mais les agapes doivent être vérifiées dans « Organisation agapes ».';
+    }
+  }
 
   return {
     ok: true,
     event: formatEventForClient_(event),
-    message: 'Événement créé : ' + event.Titre
+    message: 'Événement créé : ' + event.Titre + agapesMessage
   };
   });
 }
