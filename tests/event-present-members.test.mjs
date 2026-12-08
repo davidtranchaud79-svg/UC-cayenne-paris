@@ -76,12 +76,15 @@ test('pas de liste sans connexion, ni événement non autorisé, inactif ou intr
   assert.throws(()=>c.getEventPresentMembers('evt-public','camille'),/mot de passe personnel/);
 });
 
-test('les noms sont uniquement affichés après une action volontaire dans chaque fiche',()=>{
+test('les noms sont affichés directement dans chaque fiche et actualisables',()=>{
   const publicHtml=read('src/Public.html');
   assert.match(publicHtml,/data-load-present/);
   assert.match(publicHtml,/getEventPresentMembers\(eventId,token\)/);
-  assert.match(publicHtml,/item\.textContent=row\.name/);
-  assert.match(publicHtml,/Cette liste correspond aux réponses enregistrées/);
-  assert.match(publicHtml,/aria-expanded/);
+  assert.match(publicHtml,/li\.textContent=row\.name/);
+  assert.match(publicHtml,/Présences annoncées, pas pointage réel/);
+  assert.match(publicHtml,/Qui sera présent \?/);
+  assert.match(publicHtml,/syncPresentPanels\(\)/);
+  assert.match(publicHtml,/getMemberPresentLists\(year,token\)/);
+  assert.doesNotMatch(publicHtml,/id="attendees-'\+i\+'"[^>]*hidden/);
   assert.match(read('src/Styles.html'),/event-attendees-names/);
 });
