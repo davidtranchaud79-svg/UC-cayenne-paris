@@ -14,6 +14,7 @@
       <nav class="admin-nav" aria-label="Navigation du bureau">
         <button class="nav-btn active" type="button" data-screen="dashboard" aria-current="page"><span data-icon="grid"></span><span>Vue d’ensemble</span></button>
         <button class="nav-btn" type="button" data-screen="events"><span data-icon="calendar"></span><span>Événements</span></button>
+        <button class="nav-btn" type="button" data-screen="agapes"><span data-icon="users"></span><span>Organisation agapes</span></button>
         <button class="nav-btn" type="button" data-screen="members"><span data-icon="users"></span><span>Membres</span></button>
         <button class="nav-btn" type="button" data-screen="member-management"><span data-icon="plus"></span><span>Ajouter / supprimer</span></button>
         <button class="nav-btn" type="button" data-screen="reports"><span data-icon="file"></span><span>Pointage et CR</span></button>
@@ -52,6 +53,16 @@
               <div class="field full"><label for="eventPlace">Lieu</label><input id="eventPlace" placeholder="Cayenne de Paris"></div>
             </div>
             <div class="field" style="margin:16px 0"><label for="eventModalites">Choix proposés aux membres</label><select id="eventModalites"><option>Standard</option><option>Repas et aide</option><option>Réception</option></select><p class="small">Repas et aide : trois choix. Réception : matin et/ou soir.</p></div><details open><summary>Précisions visibles par les membres</summary><div class="fields"><div class="field"><label for="eventType">Type</label><select id="eventType"></select></div><div class="field"><label for="eventCayenne">Cayenne</label><select id="eventCayenne"></select></div><div class="field full"><label for="eventComment">Commentaire</label><textarea id="eventComment" placeholder="Une information pour cet événement…"></textarea></div></div></details>
+            <div class="agapes-event-creation">
+              <label class="agapes-toggle"><input id="eventAgapesEnabled" type="checkbox"> Prévoir des agapes avec préparation le lundi à partir de 18 h</label>
+              <p class="small">Les Sociétaires, Aspirants et Compagnons concernés pourront s’inscrire pour aider, indépendamment de leur présence à la réunion. Complétez le menu et l’équipe dans « Organisation agapes ».</p>
+              <div id="eventAgapesMenu" class="fields" hidden>
+                <div class="field"><label for="eventAgapesEntree">Entrée (facultatif)</label><input id="eventAgapesEntree" maxlength="350"></div>
+                <div class="field"><label for="eventAgapesPlat">Plat (facultatif)</label><input id="eventAgapesPlat" maxlength="350"></div>
+                <div class="field"><label for="eventAgapesDessert">Dessert (facultatif)</label><input id="eventAgapesDessert" maxlength="350"></div>
+                <div class="field"><label for="eventAgapesTarget">Bénévoles souhaités</label><input id="eventAgapesTarget" type="number" min="1" max="80" value="6"></div>
+              </div>
+            </div>
             <fieldset class="audience-fieldset"><legend>Membres concernés</legend><p class="small">Aucune case cochée : tout le monde. Les compteurs suivent ce public.</p><div id="eventAudience"></div></fieldset><button class="text-button" id="cancelEventEdit" type="button" hidden>Quitter la modification</button>
             <button class="btn block" id="createEvent" type="submit" data-protected disabled><span data-icon="plus"></span>Ajouter au calendrier</button><button class="text-button" id="resetEventForm" type="button">Rétablir les informations du modèle</button>
           </form>
@@ -143,14 +154,15 @@
         <section class="panel panel-pad"><h2>Suivi des envois</h2><div class="toolbar"><label for="mailSearch" class="sr-only">Rechercher un membre ou un événement dans les mails</label><input id="mailSearch" type="search" placeholder="Nom, événement, adresse…"><button id="loadMailLog" class="btn secondary" type="button" data-protected disabled>Actualiser les envois</button></div><div id="mailDeliveries" aria-live="polite"></div><h3>Mise à jour des feuilles</h3><p id="backgroundStatus" aria-live="polite">Connectez-vous pour consulter les traitements.</p></section>
         <div class="settings-note">L’espace membres et l’espace bureau disposent de liens séparés.</div>
       </section>
+      <?!= include('AgapesAdmin'); ?>
       <?!= include('DeviceHelp'); ?>
       <footer class="page-footer"><span>Cayenne de Paris · Union Compagnonnique</span><span>Version <?= appVersion ?></span></footer>
     </main>
   </div>
   <?!= include('AdminTools'); ?>
   <script>
-  const initialAdminScreen=location.hash==='#member-management'?'member-management':location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':'dashboard';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false};
-  const titles={dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],members:['Les membres','Un suivi lisible, personne par personne.'],'member-management':['Ajouter / supprimer un membre','Gérez les fiches et les accès des membres de la Cayenne.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
+  const initialAdminScreen=location.hash==='#member-management'?'member-management':location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#agapes'?'agapes':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':'dashboard';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false};
+  const titles={dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],agapes:['Organisation des agapes','Menus, bénévoles et travail du lundi dès 18 h.'],members:['Les membres','Un suivi lisible, personne par personne.'],'member-management':['Ajouter / supprimer un membre','Gérez les fiches et les accès des membres de la Cayenne.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
   Ui.mountIcons();
   let attendanceRoster=null, attendanceRequest=0;
   document.getElementById('loadAttendance').addEventListener('click',loadAttendance);
@@ -196,6 +208,8 @@
   document.getElementById('adminYear').addEventListener('change',()=>{if(state.dashboard)loadDashboard();});
   document.getElementById('eventForm').addEventListener('submit',e=>{e.preventDefault();createEvent();});
   document.getElementById('templateSelect').addEventListener('change',applySelectedTemplate);
+  document.getElementById('eventType').addEventListener('change',e=>{if(!state.editingEvent){const box=document.getElementById('eventAgapesEnabled');box.checked=['Réunion des jeunes','Réunion compagnon'].includes(e.target.value);document.getElementById('eventAgapesMenu').hidden=!box.checked;}});
+  document.getElementById('eventAgapesEnabled').addEventListener('change',e=>{document.getElementById('eventAgapesMenu').hidden=!e.target.checked;});
   document.getElementById('resetEventForm').addEventListener('click',applySelectedTemplate);
   document.getElementById('lockSession').addEventListener('click',lockSession);
   document.getElementById('generateAll').addEventListener('click',generateAllSheets);
@@ -226,8 +240,8 @@
   function wireUrls(urls){if(urls.publicUrl)['publicLink','settingsPublicUrl'].forEach(id=>document.getElementById(id).href=urls.publicUrl);if(urls.adminUrl)document.getElementById('settingsAdminUrl').href=urls.adminUrl;if(urls.youthUrl)document.getElementById('settingsYouthUrl').href=urls.youthUrl;}
   function fillSelect(id,values,label=x=>x,value=x=>x){document.getElementById(id).innerHTML=values.map(x=>'<option value="'+Ui.escape(value(x))+'">'+Ui.escape(label(x))+'</option>').join('');}
   function fillMemberSelect(id,values){const input=document.getElementById(id),selected=input.value;fillSelect(id,values);if(values.includes(selected))input.value=selected;}
-  function showScreen(screen){if(!titles[screen])return;state.currentScreen=screen;if(history.replaceState)history.replaceState(null,'','#'+screen);document.querySelectorAll('.screen').forEach(n=>n.classList.toggle('active',n.id==='screen-'+screen));document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.screen===screen;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});document.getElementById('screenTitle').textContent=titles[screen][0];document.getElementById('screenSubtitle').textContent=titles[screen][1];document.getElementById('breadcrumbTitle').textContent=titles[screen][0];document.getElementById('openNewMember').hidden=!['members','member-management'].includes(screen);document.getElementById('headerNewEvent').hidden=['members','member-management'].includes(screen);if(screen==='settings'&&state.token){loadYouthProfiles();loadBureauTestStatus();}}
-  function applySelectedTemplate(){const tpl=(state.config?.eventTemplates || []).find(t=>t.id===document.getElementById('templateSelect').value) || {};const values={eventTitle:tpl.defaultTitle || tpl.name || '',eventType:tpl.type || 'Autre',eventCayenne:tpl.cayenne || 'Paris',eventStart:tpl.start || '',eventEnd:tpl.end || '',eventPlace:tpl.place || 'Cayenne de Paris',eventModalites:tpl.modalites || 'Standard',eventComment:tpl.comment || ''};Object.entries(values).forEach(([id,value])=>document.getElementById(id).value=value);}
+  function showScreen(screen){if(!titles[screen])return;state.currentScreen=screen;if(history.replaceState)history.replaceState(null,'','#'+screen);document.querySelectorAll('.screen').forEach(n=>n.classList.toggle('active',n.id==='screen-'+screen));document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.screen===screen;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});document.getElementById('screenTitle').textContent=titles[screen][0];document.getElementById('screenSubtitle').textContent=titles[screen][1];document.getElementById('breadcrumbTitle').textContent=titles[screen][0];document.getElementById('openNewMember').hidden=!['members','member-management'].includes(screen);document.getElementById('headerNewEvent').hidden=['members','member-management'].includes(screen);if(screen==='settings'&&state.token){loadYouthProfiles();loadBureauTestStatus();}if(screen==='agapes'&&state.token&&window.agapesAdminLoad)window.agapesAdminLoad();}
+  function applySelectedTemplate(){const tpl=(state.config?.eventTemplates || []).find(t=>t.id===document.getElementById('templateSelect').value) || {};const values={eventTitle:tpl.defaultTitle || tpl.name || '',eventType:tpl.type || 'Autre',eventCayenne:tpl.cayenne || 'Paris',eventStart:tpl.start || '',eventEnd:tpl.end || '',eventPlace:tpl.place || 'Cayenne de Paris',eventModalites:tpl.modalites || 'Standard',eventComment:tpl.comment || ''};Object.entries(values).forEach(([id,value])=>document.getElementById(id).value=value);if(!state.editingEvent){document.getElementById('eventAgapesEnabled').checked=['Réunion des jeunes','Réunion compagnon'].includes(values.eventType);document.getElementById('eventAgapesMenu').hidden=!document.getElementById('eventAgapesEnabled').checked;}}
   function pin(){return state.token;}
   function loginBureau(){
     const session=++state.session;Ui.loading('loadDashboard',true,'Connexion…');
@@ -412,6 +426,11 @@
     if(!state.dashboard || !pin() || state.eventBusy)return;
     const session=state.session;const payload={templateId:document.getElementById('templateSelect').value,date:document.getElementById('eventDate').value,title:document.getElementById('eventTitle').value,type:document.getElementById('eventType').value,cayenne:document.getElementById('eventCayenne').value,start:document.getElementById('eventStart').value,end:document.getElementById('eventEnd').value,place:document.getElementById('eventPlace').value,comment:document.getElementById('eventComment').value,modalites:document.getElementById('eventModalites').value,active:state.editingEvent?.active!==false,statuses:audienceValues('statuses'),cayennes:audienceValues('cayennes')};
     if(state.editingEvent)Object.assign(payload,{id:state.editingEvent.id,version:state.editingEvent.version});
+    if(!state.editingEvent&&document.getElementById('eventAgapesEnabled').checked){
+      payload.agapes={enabled:true,active:true,start:'18:00',target:document.getElementById('eventAgapesTarget').value||6,
+        entree:document.getElementById('eventAgapesEntree').value,plat:document.getElementById('eventAgapesPlat').value,
+        dessert:document.getElementById('eventAgapesDessert').value};
+    }
     state.eventBusy=true;
     Ui.loading('createEvent',true,'Ajout au calendrier…');
     const runner=google.script.run.withSuccessHandler(result=>{if(session!==state.session)return;state.eventBusy=false;Ui.loading('createEvent',false);resetEventEdit();Ui.notice('adminNotice',result.message || 'Le rendez-vous a été ajouté.','ok');document.getElementById('eventDate').value='';document.getElementById('adminYear').value=Number(payload.date.slice(0,4));loadDashboard();}).withFailureHandler(error=>{if(session!==state.session)return;state.eventBusy=false;Ui.loading('createEvent',false);Ui.notice('adminNotice',error.message || error);});
@@ -482,5 +501,6 @@
   }
   renderEmptyState();init();
   </script>
+  <?!= include('AgapesAdminJs'); ?>
 </body>
 </html>
