@@ -19,6 +19,7 @@
   function renderEvent(){
     const event=getEvent(),cfg=event?.config;
     $('agapesBureauForm').hidden=!event;
+    $('agapesPrint').disabled=!cfg;
     $('agapesBureauTeamPanel').hidden=!cfg;
     $('agapesBureauTasksPanel').hidden=!cfg;
     if(!event){message('Sélectionnez un événement.');return;}
@@ -121,6 +122,7 @@
     else run.saveAgapesTask(payload,token);
   }
   $('agapesRefresh').addEventListener('click',load);
+  $('agapesPrint').addEventListener('click',()=>{if(getEvent()?.config)window.print();});
   $('agapesBureauEvent').addEventListener('change',e=>{api.selected=e.target.value;renderEvent();});
   $('agapesBureauForm').addEventListener('submit',e=>{
     e.preventDefault();if(!getEvent()||api.busy)return;
