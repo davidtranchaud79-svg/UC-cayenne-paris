@@ -1,7 +1,7 @@
 {
   "name": "Cayenne de Paris",
   "short_name": "Cayenne Paris",
-  "description": "Accès aux applications de la Cayenne de Paris sur Android, tablette et ordinateur : membres, bureau, caisse, comptabilité, baux et réservations.",
+  "description": "Accès distincts aux espaces membres, Bureau des compagnons et Bureau des jeunes de la Cayenne de Paris.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -26,5 +26,46 @@
     }
   ],
   "id": "./",
-  "orientation": "any"
+  "orientation": "any",
+  "shortcuts": [
+    {
+      "name": "Espace membres",
+      "short_name": "Membres",
+      "url": "./",
+      "description": "Présences, agapes et consultations des membres.",
+      "icons": [
+        {
+          "src": "assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Bureau des compagnons",
+      "short_name": "Bureau compagnons",
+      "url": "./bureau.html",
+      "description": "Administration, trésorerie et gestion locative.",
+      "icons": [
+        {
+          "src": "assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Bureau des jeunes",
+      "short_name": "Bureau jeunes",
+      "url": "./bureau-jeunes.html",
+      "description": "Réunions, caisse des jeunes et premier en ville.",
+      "icons": [
+        {
+          "src": "assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
 }
