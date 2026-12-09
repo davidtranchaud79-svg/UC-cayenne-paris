@@ -160,10 +160,12 @@
           <div class="section-head"><div><h2>Centre de contrôle — applications Cayenne</h2><p>Contrôle en lecture seule des classeurs. Les autorisations des autres applications restent indépendantes.</p></div></div>
           <div class="button-row">
             <button id="integrationRefresh" class="btn secondary" type="button" data-protected disabled><span data-icon="refresh-cw"></span> Vérifier les modules</button>
+            <button id="integrationReconcile" class="btn secondary" type="button" data-protected disabled><span data-icon="users"></span> Comparer les membres</button>
             <a class="btn secondary" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4/edit#gid=812660009">Configurer le registre dans le Sheet</a>
           </div>
           <p id="integrationNotice" class="notice" role="status" aria-live="polite">Connectez-vous au Bureau pour vérifier les modules.</p>
           <div id="integrationGrid" class="integrations-grid"></div>
+          <div class="panel panel-pad" id="integrationComparison" hidden><h3>Rapprochement Listing → Présences</h3><p id="integrationComparisonSummary"></p><div id="integrationComparisonDetails"></div></div>
         </div>
       </section>
       <?!= include('AgapesAdmin'); ?>
@@ -178,6 +180,7 @@
   Ui.mountIcons();
   let attendanceRoster=null, attendanceRequest=0;
   document.getElementById('integrationRefresh').addEventListener('click',loadIntegrations);
+  document.getElementById('integrationReconcile').addEventListener('click',loadMemberComparison);
   document.getElementById('loadAttendance').addEventListener('click',loadAttendance);
   document.getElementById('saveAttendance').addEventListener('click',saveAttendance);
   document.getElementById('attendanceEvent').addEventListener('change',clearAttendance);
@@ -253,11 +256,47 @@
   function wireUrls(urls){if(urls.publicUrl)['publicLink','settingsPublicUrl'].forEach(id=>document.getElementById(id).href=urls.publicUrl);if(urls.adminUrl)document.getElementById('settingsAdminUrl').href=urls.adminUrl;if(urls.youthUrl)document.getElementById('settingsYouthUrl').href=urls.youthUrl;}
   function fillSelect(id,values,label=x=>x,value=x=>x){document.getElementById(id).innerHTML=values.map(x=>'<option value="'+Ui.escape(value(x))+'">'+Ui.escape(label(x))+'</option>').join('');}
   function fillMemberSelect(id,values){const input=document.getElementById(id),selected=input.value;fillSelect(id,values);if(values.includes(selected))input.value=selected;}
-  let integrationRequest=0;
+  let integrationRequest=0,comparisonRequest=0;
   function clearIntegrations(){
-    integrationRequest++;
+    integrationRequest++;comparisonRequest++;
     document.getElementById('integrationGrid').replaceChildren();
+    document.getElementById('integrationComparison').hidden=true;
+    document.getElementById('integrationComparisonDetails').replaceChildren();
     document.getElementById('integrationNotice').textContent='Connectez-vous au Bureau pour consulter les contrôles.';
+  }
+  function loadMemberComparison(){
+    if(!pin())return;
+    const token=pin(),session=state.session,request=++comparisonRequest;
+    const panel=document.getElementById('integrationComparison');
+    const summary=document.getElementById('integrationComparisonSummary');
+    const container=document.getElementById('integrationComparisonDetails');
+    const button=document.getElementById('integrationReconcile');
+    panel.hidden=false;summary.textContent='Comparaison en lecture seule…';container.replaceChildren();button.disabled=true;
+    google.script.run.withSuccessHandler(result=>{
+      if(session!==state.session||request!==comparisonRequest||token!==pin())return;
+      button.disabled=false;
+      summary.textContent='Listing actif Paris (sociétaires, aspirants, compagnons) : '+result.eligible+
+        ' · correspondances : '+result.matched+' · absents des présences : '+result.missing.length+
+        ' · écarts email : '+result.emailDifferences.length+' · écarts statut : '+result.statusDifferences.length+
+        ' · doublons à vérifier : '+result.duplicates.length+'.';
+      const sections=[
+        ['Absents des présences',result.missing,person=>person.name+' · '+person.status],
+        ['Statuts différents',result.statusDifferences,person=>person.name+' · listing : '+person.source+' · présences : '+person.presences],
+        ['Emails différents',result.emailDifferences,person=>person.name],
+        ['Doublons possibles',result.duplicates,person=>person.name]
+      ];
+      sections.forEach(([heading,rows,render])=>{
+        if(!Array.isArray(rows)||!rows.length)return;
+        const h=document.createElement('h4');h.textContent=heading;container.appendChild(h);
+        const ul=document.createElement('ul');
+        rows.forEach(person=>{const li=document.createElement('li');li.textContent=render(person);ul.appendChild(li);});
+        container.appendChild(ul);
+      });
+      const caution=document.createElement('p');caution.textContent=result.message||'';container.appendChild(caution);
+    }).withFailureHandler(error=>{
+      if(session!==state.session||request!==comparisonRequest||token!==pin())return;
+      button.disabled=false;summary.textContent='Comparaison indisponible : '+String(error?.message||error);
+    }).getMemberReconciliation(token);
   }
   function loadIntegrations(){
     if(!pin())return;
@@ -284,6 +323,7 @@
         const action=document.createElement('p');
         action.textContent='À faire : '+(item.remaining||'Aucune consigne indiquée.');
         card.append(title,summary,detail,action);
+        if(Array.isArray(item.metrics))item.metrics.forEach(line=>{const p=document.createElement('p');p.textContent=line;card.appendChild(p);});
         if(Array.isArray(item.missingTabs)&&item.missingTabs.length){
           const warning=document.createElement('p');
           warning.textContent='Onglets manquants : '+item.missingTabs.join(', ');
