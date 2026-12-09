@@ -17,7 +17,7 @@ function book(tables){
       readCount++;
       return {getDisplayValues(){return values.map(a=>a.slice(col-1,col+width)).slice(0,number);}};
     }};
-  }},getReads(){return readCount;}};
+  },getReads(){return readCount;}};
 }
 
 test('la comptabilité présente les contrôles sans contrepassation fictive',()=>{
@@ -51,6 +51,6 @@ test('la synthèse des quittances ne confond pas envoi et réception',()=>{
   const lines=ctx.integrationQuittanceAudit_(b).join(' | ');
   assert.match(lines,/3 entrée\(s\).*ENVOYÉ/);
   assert.match(lines,/1 clé\(s\).*double/);
-  assert.match(lines,/1 entrée\(s\) ignorée/);
+  assert.match(lines,/1 entrée\(s\) ignorées/);
   assert.match(lines,/non prouvée/);
 });
