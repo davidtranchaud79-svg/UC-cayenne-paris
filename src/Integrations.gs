@@ -68,6 +68,7 @@ function getIntegrationsAudit(adminToken) {
   return {modules:modules,registryUrl:book.getUrl(),
     audit2027Url:linkToTab('AUDIT_MEMBRES_2027'),
     movement2027Url:linkToTab('MOUVEMENTS_2027_AUDIT'),
+    accessAuditUrl:linkToTab('AUDIT_PARTAGES'),
     checkedAt:new Date().toISOString(),
     notice:'Ce diagnostic confirme uniquement la lecture du classeur et ses onglets : il ne teste ni les opérations métier ni les autorisations propres aux autres applications.'};
 }
