@@ -24,7 +24,7 @@ const UC_APP = {
   },
   defaults: {
     activeYear: 2026,
-    adminPin: '1234',
+    adminPin: '',
     webAppUrl: 'https://script.google.com/macros/s/AKfycbwRbj-nFZWsktiKDQoc_l1dey_IKIe_QVi1ptfQtnHKlCZ3DxuF3EMTNdZbntT_3lTH2w/exec',
     adminAppUrl: 'https://script.google.com/macros/s/AKfycbwRbj-nFZWsktiKDQoc_l1dey_IKIe_QVi1ptfQtnHKlCZ3DxuF3EMTNdZbntT_3lTH2w/exec?page=admin',
     landingPageUrl: 'https://davidtranchaud79-svg.github.io/UC-cayenne-paris/',
@@ -1156,6 +1156,9 @@ function setupTable_(sheet, headers) {
 }
 
 function setupParametres_(sheet) {
+  // Sauvegarder et nettoyer les codes historiques AVANT tout reformatage du tableur.
+  bureauSecretRecord_('bureau');
+  bureauSecretRecord_('jeunes');
   const existingSettings = getSettingsFromSheet_(sheet);
   const publicUrl = clean_(existingSettings.web_app_url || UC_APP.defaults.webAppUrl);
   const adminUrl = clean_(existingSettings.admin_app_url || makeAdminUrl_(publicUrl));
@@ -1167,8 +1170,8 @@ function setupParametres_(sheet) {
   sheet.getRange('A2:C9').setValues([
     ['annee_active', existingSettings.annee_active || UC_APP.defaults.activeYear, 'Année suivie par défaut'],
     ['cayenne_principale', existingSettings.cayenne_principale || 'Paris', 'Cayenne proposée en premier'],
-    ['admin_pin', existingSettings.admin_pin || UC_APP.defaults.adminPin, 'Code d’accès au dashboard admin'],
-    ['jeunes_pin', existingSettings.jeunes_pin || '', 'Code séparé du Bureau des jeunes'],
+    ['admin_pin', '', 'Code conservé uniquement dans les propriétés privées du script'],
+    ['jeunes_pin', '', 'Code conservé uniquement dans les propriétés privées du script'],
     ['nom_application', existingSettings.nom_application || 'Présences Cayenne de Paris', 'Titre affiché dans le formulaire'],
     ['derniere_generation', '', 'Renseigné automatiquement si besoin'],
     ['web_app_url', publicUrl, 'Lien public du formulaire Apps Script déployé'],
@@ -1362,8 +1365,8 @@ function setLinkedText_(range, text, url) {
 }
 
 function assertAdmin_(pin) {
-  const session = accessSession_(pin, 'bureau'), expected = clean_(getSettings_().admin_pin), testHash = bureauTestHash_();
-  const mainOk = expected && session.version === accessHash_(expected);
+  const session = accessSession_(pin, 'bureau'), expected = bureauSecretVersion_('bureau'), testHash = bureauTestHash_();
+  const mainOk = session.test !== true && expected && session.version === expected;
   const testOk = session.test === true && testHash && session.version === testHash;
   if (!mainOk && !testOk) throw new Error('SESSION_EXPIRED: Reconnectez-vous avec le code du bureau.');
   return session;
