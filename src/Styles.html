@@ -234,4 +234,12 @@ input,select,textarea{min-width:0}
   #screen-agapes .agapes-bureau-team-panel,#screen-agapes .agapes-bureau-panel{break-inside:avoid}
   #screen-agapes .agapes-team-list li,#screen-agapes .agapes-task-list li{padding:7px;border-color:#aaa}
 }
+
+/* Pilotage des applications: interface de vérification, pas contrôle d'accès métier. */
+.integrations-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:13px;margin-top:18px}
+.integration-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+.integration-card h3{margin:0;color:var(--ink);font-size:17px}
+.integration-card p{font-size:13px;line-height:1.55;margin:0;overflow-wrap:anywhere}
+.integration-card a{margin-top:auto;max-width:100%;white-space:normal}
+@media(max-width:600px){.integrations-grid{grid-template-columns:1fr}.integration-card{padding:16px}}
 </style>
