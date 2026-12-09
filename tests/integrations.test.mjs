@@ -16,7 +16,7 @@ function fixture() {
   const context={
     Date,
     assertAdmin_(token){if(token!=='admin')throw Error('Interdit');valid=true;},
-    getSpreadsheet_(){if(!valid)throw Error('Read before auth');return {getSheetByName(name){if(name!=='INTEGRATIONS_CAYENNE')return null;return {getLastRow(){return 4;},getRange(){return {getDisplayValues(){return rows;}};}};}};},
+    getSpreadsheet_(){if(!valid)throw Error('Read before auth');return {getSheetByName(name){if(name!=='INTEGRATIONS_CAYENNE')return null;return {getParent(){return {getUrl(){return 'https://docs.google.com/spreadsheets/d/private-example/edit';}};},getLastRow(){return 4;},getRange(){return {getDisplayValues(){return rows;}};}};}};},
     SpreadsheetApp:{openById(id){opened++;return {getSheets(){return (id.endsWith('x')?['MEMBRES','CALENDRIER']:['PRESENT']).map(name=>({getName(){return name;}}));}};}}
   };
   vm.runInNewContext(source,context);
