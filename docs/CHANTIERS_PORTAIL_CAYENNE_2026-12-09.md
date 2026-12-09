@@ -68,3 +68,15 @@ Ce document distingue **la fonctionnalité installée**, **la vérification effe
 - Les écarts, l’historique, les numéros de membre, les factures et les pointages sont conservés.
 - Aucune opération financière, révocation, envoi d’e-mail ou réservation fictive ne doit être réalisée sur les données de production.
 - Un déploiement n’est marqué validé qu’après réussite du workflow et contrôle du service existant.
+
+## Avancement complémentaire du 9 décembre 2026
+
+**Rapprochement DG 2027 :** deux nouveaux onglets dans le registre privé, `AUDIT_MEMBRES_2027` et `MOUVEMENTS_2027_AUDIT`. Au moment de la lecture, 103 fiches nominatives figurent dans DG 2027 (98 actives, cinq à confirmer), contre 106 annoncées par la bannière du classeur, à réconcilier avant correction. Pour Paris et les rangs Sociétaire/Aspirant/Compagnon : 94 actifs, 85 correspondances avec Présences, neuf identités sans correspondance exacte, quatre divergences d'email, zéro divergence de rang. Les 14 mouvements sont tracés séparément. Aucune mise à jour automatique de membre, aucun changement de rang ou révocation n'a été exécuté.
+
+**Suivi 1er en ville :** les onglets `Progressions` et `Entretiens` du registre disposent désormais de raccourcis directs depuis le portail Bureau, avec vérification Google des autorisations. Il s'agit d'une solution de secours : le code de l'application HTML déployée n'a pas été modifié, faute de source Apps Script récupérable pour ce projet.
+
+**Comptabilité et quittances :** le diagnostic du Bureau a été enrichi pour contrôler sans écriture le nombre de points comptables à traiter, les rapprochements non comptabilisés, les lignes BRED contradictoires, les imports SumUp et les états des quittances. Les décomptes de journaux ne prouvent ni un solde bancaire corrigé ni la réception d'un courriel.
+
+**Partages Google :** un onglet privé `AUDIT_PARTAGES` documente les accès généraux constatés. Deux classeurs (DG 2027 et Réservations 2026) sont modifiables par les détenteurs du lien. Aucune permission n'a été changée : la conversion vers des éditeurs nommés doit être coordonnée avec les responsables afin d'éviter une interruption de service. Le registre privé n'a aucun accès public lors de la dernière vérification.
+
+**Validation :** les nouvelles fonctionnalités de pilotage doivent conserver un statut « code installé / tests automatiques réussis / essai réel à faire » distinct. Les comptes habilités et refusés des autres applications n'ont pas encore été testés sur appareils physiques. La centralisation complète des droits reste un chantier côté serveurs de chaque application, pas une simple liste de liens.
