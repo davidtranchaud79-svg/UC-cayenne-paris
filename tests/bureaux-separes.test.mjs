@@ -41,11 +41,11 @@ test('les codes des deux Bureaux ne sont pas interchangeables côté serveur',()
   const ctx=vm.createContext({
     clean_:v=>String(v||'').trim(),
     accessHash_:v=>'hashed:'+v,
-    getSettings_:()=>({admin_pin:'secret-compagnons',jeunes_pin:'secret-jeunes'}),
+    bureauSecretVersion_:role=>role==='bureau'?'verify-compagnons':'verify-jeunes',
     bureauTestHash_:()=>'',
     accessSession_:(token,role)=>{
-      if(token==='companion-session'&&role==='bureau')return {role:'bureau',version:'hashed:secret-compagnons'};
-      if(token==='youth-session'&&role==='youth')return {role:'youth',version:'hashed:secret-jeunes',shared:true};
+      if(token==='companion-session'&&role==='bureau')return {role:'bureau',version:'verify-compagnons'};
+      if(token==='youth-session'&&role==='youth')return {role:'youth',version:'verify-jeunes',shared:true};
       throw Error('SESSION_EXPIRED: rôle non autorisé');
     }
   });
