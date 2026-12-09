@@ -161,7 +161,7 @@
           <div class="button-row">
             <button id="integrationRefresh" class="btn secondary" type="button" data-protected disabled><span data-icon="refresh-cw"></span> Vérifier les modules</button>
             <button id="integrationReconcile" class="btn secondary" type="button" data-protected disabled><span data-icon="users"></span> Comparer les membres</button>
-            <a class="btn secondary" id="integrationRegistryLink" target="_blank" rel="noopener noreferrer" hidden>Ouvrir le registre privé</a><a class="btn secondary" id="integrationAudit2027" target="_blank" rel="noopener noreferrer" hidden>Consulter les écarts 2027</a><a class="btn secondary" id="integrationMouvements2027" target="_blank" rel="noopener noreferrer" hidden>Mouvements 2027</a>
+            <a class="btn secondary" id="integrationRegistryLink" target="_blank" rel="noopener noreferrer" hidden>Ouvrir le registre privé</a><a class="btn secondary" id="integrationAudit2027" target="_blank" rel="noopener noreferrer" hidden>Consulter les écarts 2027</a><a class="btn secondary" id="integrationMouvements2027" target="_blank" rel="noopener noreferrer" hidden>Mouvements 2027</a><a class="btn secondary" id="integrationAccessAudit" target="_blank" rel="noopener noreferrer" hidden>Contrôle des partages</a>
             <a class="btn secondary" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4/edit#gid=812660010">Plan de recette iPhone / Android / PC</a>
           </div>
           <p id="integrationNotice" class="notice" role="status" aria-live="polite">Connectez-vous au Bureau pour vérifier les modules.</p>
@@ -262,7 +262,7 @@
     integrationRequest++;comparisonRequest++;
     document.getElementById('integrationGrid').replaceChildren();
     const registryLink=document.getElementById('integrationRegistryLink');registryLink.hidden=true;registryLink.removeAttribute('href');
-    ['integrationAudit2027','integrationMouvements2027'].forEach(id=>{const a=document.getElementById(id);a.hidden=true;a.removeAttribute('href');});
+    ['integrationAudit2027','integrationMouvements2027','integrationAccessAudit'].forEach(id=>{const a=document.getElementById(id);a.hidden=true;a.removeAttribute('href');});
     document.getElementById('integrationComparison').hidden=true;
     document.getElementById('integrationComparisonDetails').replaceChildren();
     document.getElementById('integrationNotice').textContent='Connectez-vous au Bureau pour consulter les contrôles.';
@@ -320,7 +320,7 @@
           registryLink.href=privateUrl.href;registryLink.hidden=false;
         }
         if(privateUrl.protocol==='https:'&&privateUrl.hostname==='docs.google.com'){
-          [['integrationAudit2027',data?.audit2027Url],['integrationMouvements2027',data?.movement2027Url]].forEach(([id,raw])=>{
+          [['integrationAudit2027',data?.audit2027Url],['integrationMouvements2027',data?.movement2027Url],['integrationAccessAudit',data?.accessAuditUrl]].forEach(([id,raw])=>{
             try{
               const u=new URL(String(raw||''));
               if(u.hostname==='docs.google.com'&&u.protocol==='https:'&&u.pathname===privateUrl.pathname&&/^#gid=\d+$/.test(u.hash)){
