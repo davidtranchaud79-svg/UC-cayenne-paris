@@ -2,27 +2,33 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 
-test('le suivi 1er en ville se trouve uniquement dans le Bureau des compagnons',()=>{
+const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+const app = 'https://script.google.com/macros/s/AKfycbwRbj-nFZWsktiKDQoc_l1dey_IKIe_QVi1ptfQtnHKlCZ3DxuF3EMTNdZbntT_3lTH2w/exec';
+
+test('les deux portes dirigent vers les connexions serveur distinctes', () => {
   const home=read('index.html'),companions=read('bureau.html'),youth=read('bureau-jeunes.html');
   assert.match(home,/id="bureaux"/);
-  assert.match(home,/Bureau des compagnons/);
-  assert.match(home,/Bureau des jeunes/);
+  assert.match(home,/href="bureau.html"/);
   assert.match(home,/href="bureau-jeunes.html"/);
-  assert.match(companions,/Bureau des compagnons/);
-  assert.doesNotMatch(companions,/id="bureau-jeunes"/);
-  assert.match(companions,/id="premier-en-ville"/);
-  assert.doesNotMatch(companions,/id="youthCashEntry"/);
-  assert.match(youth,/id="bureau-jeunes"/);
-  assert.doesNotMatch(youth,/id="premier-en-ville"/);
-  assert.match(youth,/\?page=jeunes/);
-  assert.doesNotMatch(youth,/data-vault="finance"/);
-  assert.doesNotMatch(youth,/data-vault="locatif"/);
-  assert.doesNotMatch(youth,/page=admin/);
-  assert.match(companions,/location\.replace\('bureau-jeunes\.html#bureau-jeunes'\)/);
+  assert.ok(companions.includes(app+'?page=admin'));
+  assert.ok(youth.includes(app+'?page=jeunes'));
+  assert.match(companions,/location\.replace\(destination\+suffix\)/);
+  assert.match(youth,/location\.replace\(destination\)/);
+  assert.match(companions,/Le code du Bureau principal|le code du Bureau principal/);
+  assert.match(youth,/code du Bureau des jeunes/);
+  assert.doesNotMatch(companions,/data-vault=/);
+  assert.doesNotMatch(youth,/data-vault=/);
+  assert.doesNotMatch(youth,/\?page=admin/);
+});
+
+test('les anciens favoris sont redirigés vers les bureaux désormais habilités',()=>{
+  const companion=read('bureau.html'),youth=read('bureau-jeunes.html');
+  assert.match(companion,/location\.hash==='#bureau-jeunes'/);
+  assert.match(companion,/location\.replace\('bureau-jeunes\.html'\)/);
+  assert.match(companion,/location\.hash==='#premier-en-ville'/);
+  assert.match(youth,/location\.hash==='#premier-en-ville'/);
   assert.match(youth,/location\.replace\('bureau\.html#premier-en-ville'\)/);
-  assert.match(companions,/href="#premier-en-ville"/);
 });
 
 test('les codes des deux Bureaux ne sont pas interchangeables côté serveur',()=>{
@@ -52,50 +58,35 @@ test('les codes des deux Bureaux ne sont pas interchangeables côté serveur',()
   assert.throws(()=>ctx.assertYouthAdmin_('companion-session'),/rôle non autorisé/);
 });
 
-test('un lien de caisse des jeunes antérieurement enregistré reste conservé mais non affiché dans le Bureau compagnon',()=>{
- const companions=read('bureau.html');
- assert.match(companions,/Lien historique de la caisse des jeunes conservé/);
- assert.match(companions,/<label hidden aria-hidden="true">Lien historique/);
- assert.match(companions,/data-id="jeunes"/);
+test('les raccourcis locaux sont sauvegardés et leurs coffres restent chiffrés',()=>{
+  const archived=read('outils-compagnons.html');
+  assert.match(archived,/data-vault="finance"/);
+  assert.match(archived,/data-vault="locatif"/);
+  assert.match(archived,/crypto\.subtle/);
+  assert.match(read('src/Admin.html'),/Mes anciens raccourcis chiffrés/);
+  assert.match(read('src/Admin.html'),/id="bureauModuleHub"[^>]*hidden/);
 });
 
-test('accueil jeunes lisible sur téléphone et navigation préservée',()=>{
-  const youth=read('bureau-jeunes.html');
-  assert.match(youth,/\.bureau-jeunes-apps/);
-  assert.match(read('bureau.html'),/\.premier-fallback/);
-  assert.match(youth,/\.open-chrome/);
-  assert.match(youth,/href="bureau.html"/);
-  assert.match(youth,/href="installer.html"/);
-  assert.match(read('installer.html'),/href="bureau-jeunes.html"/);
+test('aucune ouverture du hub avant la réussite de la connexion Bureau principal',()=>{
+  const admin=read('src/Admin.html');
+  assert.match(admin,/renderDashboard\(data\);document\.getElementById\('bureauModuleHub'\)\.hidden=false/);
+  assert.match(admin,/function lockSession\(\).*bureauModuleHub'\)\.hidden=true/);
+  assert.match(admin,/function renderEmptyState\(\).*bureauModuleHub'\)\.hidden=true/);
+  assert.match(read('src/Youth.html'),/id="youthSpace" hidden/);
 });
 
-test('la PWA propose les deux bureaux comme raccourcis distincts',()=>{
+test('le retour Accueil revient au portail général et évite la boucle de codes',()=>{
+  const gs=read('src/Code.gs');
+  assert.match(gs,/template\.homeUrl = UC_APP\.defaults\.landingPageUrl;/);
+  assert.doesNotMatch(gs,/template\.homeUrl = UC_APP\.defaults\.landingPageUrl \+ \(page/);
+  assert.match(read('src/Admin.html'),/href="<\?= homeUrl \?>"/);
+  assert.match(read('src/Youth.html'),/href="<\?= homeUrl \?>"/);
+});
+
+test('les raccourcis PWA maintiennent les accès des deux Bureaux',()=>{
   const manifest=JSON.parse(read('site.webmanifest'));
   const urls=manifest.shortcuts.map(item=>item.url);
   assert.ok(urls.includes('./bureau.html'));
   assert.ok(urls.includes('./bureau-jeunes.html'));
   assert.equal(new Set(urls).size,urls.length);
-});
-
-test('le retour Accueil de chaque Web App renvoie au bon bureau',()=>{
-  const gs=read('src/Code.gs');
-  assert.match(gs,/page === 'admin' \? 'bureau\.html'/);
-  assert.match(gs,/page === 'jeunes' \? 'bureau-jeunes\.html'/);
-  assert.match(read('src/Admin.html'),/href="<\?= homeUrl \?>"/);
-  assert.match(read('src/Youth.html'),/href="<\?= homeUrl \?>"/);
-});
-
-test('le module 1er en ville conserve ses liens et sa protection propre',()=>{
-  const companion=read('bureau.html'),young=read('bureau-jeunes.html'),base='https://docs.google.com/spreadsheets/d/1eRFlMc-1-urOFbI6gVQnCNLpaT0ZGv6higxf4rXAI9I/edit';
-  assert.match(companion,/id="premierEnVilleEntry"/);
-  assert.match(companion,/id="premierEnVilleChrome"/);
-  assert.match(companion,/Accès réservé aux comptes autorisés/);
-  assert.ok(companion.includes(base+'#gid=6400300'));
-  assert.ok(companion.includes(base+'#gid=6400103'));
-  assert.ok(companion.includes(base+'#gid=6400104'));
-  for(const gid of ['6400300','6400103','6400104'])assert.ok(!young.includes('#gid='+gid));
-  assert.doesNotMatch(young,/id="premierEnVilleEntry"/);
-  const manifest=JSON.parse(read('site.webmanifest'));
-  assert.match(manifest.shortcuts.find(x=>x.url==='./bureau.html').description,/1er en ville/);
-  assert.doesNotMatch(manifest.shortcuts.find(x=>x.url==='./bureau-jeunes.html').description,/1er en ville/);
 });
