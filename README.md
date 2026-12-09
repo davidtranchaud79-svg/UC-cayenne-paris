@@ -30,13 +30,22 @@ Le workflow `Synchroniser Apps Script` publie automatiquement les changements de
 ## Accueils distincts des Bureaux — 9 décembre 2026
 
 - **Accueil général** : `index.html`, choix explicite entre Membres, Bureau des compagnons et Bureau des jeunes.
-- **Bureau des compagnons** : `bureau.html`, administration principale, suivi 1er en ville (application, progressions, entretiens, suivi rapide), agapes, finances et locatif. Ses coffres locaux existants et leurs configurations sont conservés ; la caisse des jeunes n'est plus affichée dans ce bureau.
-- **Bureau des jeunes** : `bureau-jeunes.html`, réunions, présences et caisse des jeunes. Aucun coffre de trésorerie générale ni quittance n'y apparaît.
+- **Bureau des compagnons** : `bureau.html` redirige vers l'application Apps Script `?page=admin` qui impose son code côté serveur. Les raccourcis 1er en ville, progressions, entretiens, pilotage et autres modules sont visibles dans l'espace authentifié. Les coffres chiffrés sur l'appareil sont conservés dans `outils-compagnons.html`, sans préjuger des droits des applications liées.
+- **Bureau des jeunes** : `bureau-jeunes.html` redirige vers `?page=jeunes`, où le code dédié ou un profil jeune autorisé est exigé avant l'accès aux réunions, présences et caisse des jeunes.
 - **Anciennes adresses** : `bureau.html#bureau-jeunes` conduit à l'accueil jeunes ; `bureau.html#premier-en-ville` reste désormais dans le Bureau des compagnons ; l'ancien `bureau-jeunes.html#premier-en-ville` redirige vers le Bureau des compagnons. Les liens Apps Script ne changent pas.
 - **Authentification** : le Bureau principal conserve le rôle serveur `bureau` et son code ; le Bureau des jeunes conserve le rôle `youth`, son code ou un profil jeune autorisé. Une session d'un rôle ne doit jamais être réutilisée pour l'autre ; le contrôle est côté serveur.
-- **Applications installées** : les retours « Accueil » du Bureau principal et du Bureau des jeunes pointent vers leur accueil respectif. Le manifeste PWA propose aussi les deux raccourcis.
+- **Applications installées** : les retours « Accueil » reviennent au portail général pour éviter une nouvelle boucle d'authentification. Le manifeste PWA propose les deux raccourcis vers les portes d'entrée.
 
 Ce découpage **ne constitue pas** une autorisation centralisée de toutes les autres Web Apps : Caisse / Jour J, 1er en ville, finances et quittances doivent conserver leurs propres contrôles. Les partages directs Google Sheets restent indépendants et ne sont pas modifiés par l'accueil.
+
+
+### Codes des Bureaux : sécurité et migration (décembre 2026)
+
+Les codes distincts sont vérifiés par `loginBureau` et `loginYouthBureau` dans Apps Script ; le site GitHub ne contient aucun mot de passe à comparer. À la **première connexion après le déploiement**, la migration version 2 transfère automatiquement les codes historiques depuis les cellules `admin_pin` et `jeunes_pin` de `PARAMETRES` vers deux empreintes salées dans `PropertiesService.getScriptProperties()`, confirme la sauvegarde, puis vide les anciennes cellules. Les changements de code ultérieurs modifient seulement les propriétés privées. Les sessions anciennes sont invalidées lorsque leur code change.
+
+**Important :** le classeur Présences a été consultable par lien et le dépôt public conserve un historique de versions anciennes : les deux codes doivent être **renouvelés immédiatement après la première connexion** depuis les réglages du Bureau principal. Éviter de recopier les codes dans les tableurs, les courriels ou GitHub. Les codes personnels membres restent gérés séparément.
+
+Le lien `outils-compagnons.html` n'est qu'une archive de raccourcis publics et de coffres chiffrés propres au navigateur ; il ne constitue pas un espace dont les fichiers HTML seraient protégés côté serveur. **Seules les opérations Apps Script contrôlées côté serveur et les permissions Google protègent réellement les données.**
 
 ## Branchement Sheet et GitHub
 
