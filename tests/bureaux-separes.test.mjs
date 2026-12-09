@@ -56,3 +56,21 @@ test('un lien de caisse des jeunes antérieurement enregistré reste conservé m
  assert.match(companions,/<label hidden aria-hidden="true">Lien historique/);
  assert.match(companions,/data-id="jeunes"/);
 });
+
+test('accueil jeunes lisible sur téléphone et navigation préservée',()=>{
+  const youth=read('bureau-jeunes.html');
+  assert.match(youth,/\.bureau-jeunes-apps/);
+  assert.match(youth,/\.premier-fallback/);
+  assert.match(youth,/\.open-chrome/);
+  assert.match(youth,/href="bureau.html"/);
+  assert.match(youth,/href="installer.html"/);
+  assert.match(read('installer.html'),/href="bureau-jeunes.html"/);
+});
+
+test('la PWA propose les deux bureaux comme raccourcis distincts',()=>{
+  const manifest=JSON.parse(read('site.webmanifest'));
+  const urls=manifest.shortcuts.map(item=>item.url);
+  assert.ok(urls.includes('./bureau.html'));
+  assert.ok(urls.includes('./bureau-jeunes.html'));
+  assert.equal(new Set(urls).size,urls.length);
+});
