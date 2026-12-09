@@ -105,3 +105,28 @@ test('un code re-déposé dans le classeur partagé est à nouveau effacé aprè
   assert.equal(values[1][1],'');
   assert.equal(ctx.bureauSecretCheck_('bureau','ancien-code-recopie-par-erreur'),'');
 });
+
+test('le diagnostic exige la session Bureau et ne divulgue jamais les codes ou empreintes',()=>{
+  const {ctx}=fixture();
+  ctx.assertAdmin_=token=>{
+    if(token!=='bureau-validé')throw Error('Accès réservé');
+  };
+  assert.throws(()=>ctx.getBureauCredentialSecurityStatus('anonymous'),/Accès réservé/);
+  const result=ctx.getBureauCredentialSecurityStatus('bureau-validé');
+  assert.equal(result.codes.compagnons.safe,true);
+  assert.equal(result.codes.jeunes.safe,true);
+  assert.equal(result.codes.compagnons.sharedSheetEmpty,true);
+  assert.equal(result.codes.jeunes.sharedSheetEmpty,true);
+  const serialized=JSON.stringify(result);
+  assert.ok(!serialized.includes('test-compagnons-unique'));
+  assert.ok(!serialized.includes('test-jeunes-unique'));
+  assert.doesNotMatch(serialized,/uc\.auth\./);
+});
+
+test('la page de réglages montre l’état des deux codes après authentification',()=>{
+  const admin=read('src/Admin.html');
+  assert.match(admin,/id="bureauCodeSecurityStatus"/);
+  assert.match(admin,/id="refreshBureauCodeSecurity"[^>]+data-protected disabled/);
+  assert.match(admin,/getBureauCredentialSecurityStatus\(pin\(\)\)/);
+  assert.match(admin,/loadDashboard\(\);loadMemberAccess\(\);loadBureauCodeSecurity\(\)/);
+});
