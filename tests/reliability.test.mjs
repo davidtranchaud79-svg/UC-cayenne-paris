@@ -58,7 +58,24 @@ function fixture(){
     responses.grid.push(headers.reponses.map(h=>r[h]??''));return r;
   }
   appendResponse();
-  c.getSpreadsheet_=()=>ss;c.getSettings_=()=>({admin_pin:'bureau-test-code',jeunes_pin:'jeunes-test-code',annee_active:2026});c.getOptionList_=(_,fallback)=>fallback;
+  const settings={admin_pin:'bureau-test-code',jeunes_pin:'jeunes-test-code',annee_active:2026};
+  c.getSpreadsheet_=()=>ss;c.getSettings_=()=>settings;c.getOptionList_=(_,fallback)=>fallback;
+  // Les tests de migration des secrets sont dans bureau-credentials.test.mjs.
+  c.bureauSecretCheck_=(kind,entered)=>{
+    const value=kind==='bureau'?settings.admin_pin:settings.jeunes_pin;
+    return value&&String(entered).trim()===value?c.accessHash_('fixture:'+kind+':'+value):'';
+  };
+  c.bureauSecretVersion_=kind=>{
+    const value=kind==='bureau'?settings.admin_pin:settings.jeunes_pin;
+    return value?c.accessHash_('fixture:'+kind+':'+value):'';
+  };
+  c.bureauSecretSet_=(kind,value)=>{
+    const v=String(value||'').trim();
+    if(v.length<8||v.length>80||/^[=+@-]/.test(v))throw new Error('Le code doit contenir 8 à 80 caractères.');
+    if(v===(kind==='bureau'?settings.jeunes_pin:settings.admin_pin))throw new Error('Les codes doivent être différents.');
+    settings[kind==='bureau'?'admin_pin':'jeunes_pin']=v;return c.bureauSecretVersion_(kind);
+  };
+  c.bureauSecretRecord_=()=>null;
   const bureau=c.loginBureau('bureau-test-code').token,youth=c.loginYouthBureau('jeunes-test-code').token;
   return {c,props,cache,sheets,members,calendar,responses,headers,writes,formats,sent,driveFiles,bureau,youth,appendResponse,makeSheet,failWrite:fn=>failWrite=fn,locked:()=>locked};
 }
