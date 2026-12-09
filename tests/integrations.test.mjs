@@ -16,7 +16,7 @@ function fixture() {
   const context={
     Date,
     assertAdmin_(token){if(token!=='admin')throw Error('Interdit');valid=true;},
-    getSpreadsheet_(){if(!valid)throw Error('Read before auth');return {getSheetByName(name){if(name!=='INTEGRATIONS_CAYENNE')return null;return {getParent(){return {getUrl(){return 'https://docs.google.com/spreadsheets/d/private-example/edit';},getSheetByName(name){const ids={AUDIT_MEMBRES_2027:872612091,MOUVEMENTS_2027_AUDIT:872612092,AUDIT_PARTAGES:872612093};return ids[name]?{getSheetId(){return ids[name];}}:null;}};},getLastRow(){return 4;},getRange(){return {getDisplayValues(){return rows;}};}};}};},
+    getSpreadsheet_(){if(!valid)throw Error('Read before auth');return {getSheetByName(name){if(name!=='INTEGRATIONS_CAYENNE')return null;return {getParent(){return {getUrl(){return 'https://docs.google.com/spreadsheets/d/private-example/edit';},getSheetByName(name){const ids={AUDIT_MEMBRES_2027:872612091,MOUVEMENTS_2027_AUDIT:872612092,AUDIT_PARTAGES:872612093,MATRICE_DROITS_CAYENNE:872612094};return ids[name]?{getSheetId(){return ids[name];}}:null;}};},getLastRow(){return 4;},getRange(){return {getDisplayValues(){return rows;}};}};}};},
     SpreadsheetApp:{openById(id){opened++;return {getSheets(){return (id.endsWith('x')?['MEMBRES','CALENDRIER']:['PRESENT']).map(name=>({getName(){return name;}}));}};}}
   };
   vm.runInNewContext(source,context);
@@ -44,6 +44,7 @@ test('la vérification reste en lecture et distingue les onglets manquants',()=>
   assert.match(result.audit2027Url,/#gid=872612091$/);
   assert.match(result.movement2027Url,/#gid=872612092$/);
   assert.match(result.accessAuditUrl,/#gid=872612093$/);
+  assert.match(result.rightsMatrixUrl,/#gid=872612094$/);
 });
 
 test('le Bureau propose un accès au pilotage sans annoncer une sécurité centralisée',()=>{
