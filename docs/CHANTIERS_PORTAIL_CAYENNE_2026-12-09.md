@@ -103,3 +103,13 @@ Le guide d'installation et les raccourcis PWA sont mis à jour. Le registre priv
 À la demande du responsable de la Cayenne, la rubrique complète « 1er en ville » a été **déplacée** de `bureau-jeunes.html` vers `bureau.html#premier-en-ville`. Les accès vers l’application d’origine, les Progressions, les Entretiens et `SUIVI_RAPIDE` sont conservés sans changement. Les anciens liens comportant `#premier-en-ville` depuis la page jeunes sont redirigés vers le Bureau des compagnons. La caisse et les présences jeunes restent dans leur propre accueil.
 
 La modification est un déplacement des **raccourcis du portail**, pas une modification de droits : les permissions du registre et de l’application « 1er en ville » restent contrôlées par leurs systèmes existants. Aucun dossier, statut, mot de passe ou partage n’a été modifié.
+
+## Portes d'entrée par code — décembre 2026
+
+Les deux pages GitHub `bureau.html` et `bureau-jeunes.html` sont désormais des portes d'entrée vers `/exec?page=admin` et `/exec?page=jeunes`. L'utilisateur saisit son code dans Apps Script, qui attribue une session de rôle `bureau` ou `youth`. Aucune vérification de mot de passe n'est effectuée par JavaScript sur GitHub Pages.
+
+Une fois la session Bureau principal validée, le tableau de bord affiche les liens vers l'application « 1er en ville », les progressions, les entretiens, le registre rapide, le pilotage des autres modules et les anciens coffres chiffrés du navigateur. Les anciennes pages sont préservées dans `outils-compagnons.html`, mais cette archive statique ne doit jamais être considérée comme une autorisation d'accès.
+
+Les deux codes existants sont **conservés**, mais leur stockage est migré lors de la première connexion : stockage des empreintes salées en propriétés privées Apps Script, vérification puis effacement des valeurs historiques dans `PARAMETRES`. Les anciens déploiements qui consulteraient directement ces cellules ne doivent pas être réouverts sans contrôle de sécurité. Les codes ayant déjà figuré dans un fichier partagé ou une version historique du dépôt, il est recommandé de les renouveler depuis le panneau Réglages immédiatement après la migration.
+
+Aucun partage Drive ni droits des caisses, quittances ou réservations n'est modifié par ce routage ; le risque de partages directs larges reste à traiter.
