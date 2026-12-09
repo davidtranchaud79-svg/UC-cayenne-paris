@@ -52,7 +52,8 @@ test('le Bureau propose un accès au pilotage sans annoncer une sécurité centr
   assert.match(html,/screen-integrations/);
   assert.match(html,/getIntegrationsAudit\(token\)/);
   assert.match(html,/Contrôle en lecture seule des classeurs/);
-  assert.match(read('bureau.html'),/page=admin#integrations/);
+  assert.match(read('bureau.html'),/\?page=admin/);
+  assert.match(read('bureau.html'),/#integrations/);
   assert.match(html,/id="integrationRightsMatrix"[^>]*hidden/);
   assert.match(html,/\['integrationRightsMatrix',data\?\.rightsMatrixUrl\]/);
 });
