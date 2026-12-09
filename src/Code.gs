@@ -114,7 +114,7 @@ function doGet(e) {
   template.adminUrl = urls.adminUrl;
   template.youthUrl = urls.youthUrl;
   template.appVersion = UC_APP.version;
-  template.homeUrl = UC_APP.defaults.landingPageUrl;
+  template.homeUrl = UC_APP.defaults.landingPageUrl + (page === 'admin' ? 'bureau.html' : page === 'jeunes' ? 'bureau-jeunes.html' : '');
   const memberView = page === 'public' && e && e.parameter ? String(e.parameter.vue || '').toLowerCase() : '';
   template.memberInitialTab = memberView === 'caisse-jeunes' ? 'cash' : memberView === 'agapes' ? 'agapes' : 'main';
 
