@@ -88,3 +88,12 @@ L'accueil général présente deux entrées distinctes. Le Bureau principal cons
 Le guide d'installation et les raccourcis PWA sont mis à jour. Le registre privé répertorie les deux accès comme modules de pilotage séparés.
 
 **Limites :** la séparation des accueils ne garantit pas les droits des autres applications. La caisse des jeunes et le suivi premier en ville conservent leurs contrôles d'accès propres. Les tests de personnes habilitées/refusées sur appareils réels restent nécessaires ; aucun compte ni droit Google n'a été changé.
+
+## Suivi du 9 décembre — navigation native et matrice des droits
+
+- Le registre original **1ers en ville 2026** comporte déjà les onglets Jeunes, Progressions, Entretiens et Accès. Le nouveau `SUIVI_RAPIDE` (`gid=6400300`) fournit un index dynamique des jeunes depuis l'onglet Jeunes et des liens calculés vers les lignes Progressions et le journal des Entretiens. Une entrée correspondante a été ajoutée à `Accueil!A30:B30`. Aucune progression, fiche individuelle ou compte n'a été remplacé.
+- Le portail du Bureau des jeunes pointe vers cet accès rapide en complément de l'application d'origine. Les formules ont été vérifiées sur les premières lignes ; aucun test sur compte tiers ou appareil réel n'a été effectué.
+- L'interface Apps Script **d'origine** du suivi 1er en ville reste à réparer dans son propre projet : ses fichiers source ne sont pas disponibles via le dépôt GitHub du portail ni via l'accès Drive de ce chat. Il faut préserver ses fonctions d'autorisation, d'écriture et son historique. **Ne pas créer de seconde écriture directe vers le suivi sans contrôle d'identité nominatif de bout en bout.**
+- Le registre privé contient maintenant `MATRICE_DROITS_CAYENNE` (`gid=872612094`), un inventaire de 14 modules et de leurs rôles, contrôles et risques. Elle n'attribue **aucun** droit, ne modifie aucun partage et n'autorise aucun accès à la place du serveur métier.
+- Le centre de pilotage du Bureau principal affiche le lien de la matrice seulement après vérification de sa session ; les tests automatisés contrôlent ce comportement.
+- Avant d'activer des droits communs : auditer les modes d'exécution Google Apps Script, les anciennes URLs de déploiement, l'identité réellement vérifiée côté serveur et les partages Google Sheets. La Caisse/Jour J est un premier système nominatif autonome ; les autres applications ne sont pas encore reliées à ce contrôle.
