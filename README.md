@@ -27,6 +27,17 @@ Important : GitHub sert à stocker le code et la notice. Le formulaire public et
 
 Le workflow `Synchroniser Apps Script` publie automatiquement les changements des sources sur `main`, après les tests et la vérification du projet cible. Il conserve le déploiement existant, vérifie la nouvelle version auprès de Google, puis contrôle les interfaces membre, bureau et jeunes. Un changement dans `src/` peut donc mettre à jour l’application en production ; les modifications doivent être relues et testées avant le commit.
 
+## Accueils distincts des Bureaux — 9 décembre 2026
+
+- **Accueil général** : `index.html`, choix explicite entre Membres, Bureau des compagnons et Bureau des jeunes.
+- **Bureau des compagnons** : `bureau.html`, administration principale, agapes, finances et locatif. Ses coffres locaux existants et leurs configurations sont conservés ; la caisse des jeunes n'est plus affichée dans ce bureau.
+- **Bureau des jeunes** : `bureau-jeunes.html`, réunions, caisse des jeunes, dossiers et entretiens du premier en ville. Aucun coffre de trésorerie générale ni quittance n'y apparaît.
+- **Anciennes adresses** : les fragments `bureau.html#bureau-jeunes` et `bureau.html#premier-en-ville` sont redirigés vers le nouvel accueil jeunes. Les liens Apps Script ne changent pas.
+- **Authentification** : le Bureau principal conserve le rôle serveur `bureau` et son code ; le Bureau des jeunes conserve le rôle `youth`, son code ou un profil jeune autorisé. Une session d'un rôle ne doit jamais être réutilisée pour l'autre ; le contrôle est côté serveur.
+- **Applications installées** : les retours « Accueil » du Bureau principal et du Bureau des jeunes pointent vers leur accueil respectif. Le manifeste PWA propose aussi les deux raccourcis.
+
+Ce découpage **ne constitue pas** une autorisation centralisée de toutes les autres Web Apps : Caisse / Jour J, 1er en ville, finances et quittances doivent conserver leurs propres contrôles. Les partages directs Google Sheets restent indépendants et ne sont pas modifiés par l'accueil.
+
 ## Branchement Sheet et GitHub
 
 Le fichier `.clasp.json.example` prépare le lien entre le dépôt GitHub et le projet Apps Script attaché au Sheet. Il faut récupérer l'ID du script dans `Extensions > Apps Script > Paramètres du projet`, puis créer un fichier local `.clasp.json`.
