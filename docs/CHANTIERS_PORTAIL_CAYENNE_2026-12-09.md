@@ -80,3 +80,11 @@ Ce document distingue **la fonctionnalité installée**, **la vérification effe
 **Partages Google :** un onglet privé `AUDIT_PARTAGES` documente les accès généraux constatés. Deux classeurs (DG 2027 et Réservations 2026) sont modifiables par les détenteurs du lien. Aucune permission n'a été changée : la conversion vers des éditeurs nommés doit être coordonnée avec les responsables afin d'éviter une interruption de service. Le registre privé n'a aucun accès public lors de la dernière vérification.
 
 **Validation :** les nouvelles fonctionnalités de pilotage doivent conserver un statut « code installé / tests automatiques réussis / essai réel à faire » distinct. Les comptes habilités et refusés des autres applications n'ont pas encore été testés sur appareils physiques. La centralisation complète des droits reste un chantier côté serveurs de chaque application, pas une simple liste de liens.
+
+## Découpage des Bureaux — 9 décembre 2026
+
+L'accueil général présente deux entrées distinctes. Le Bureau principal conserve `bureau.html` et le nouveau Bureau des jeunes utilise `bureau-jeunes.html`, qui inclut la caisse jeunes et le suivi 1er en ville. Les anciens liens directs et les configurations de coffres ne sont pas supprimés. Les sessions `bureau` et `youth` étaient déjà distinctes côté Apps Script ; les tests de non-régression couvrent explicitement leur non-interchangeabilité.
+
+Le guide d'installation et les raccourcis PWA sont mis à jour. Le registre privé répertorie les deux accès comme modules de pilotage séparés.
+
+**Limites :** la séparation des accueils ne garantit pas les droits des autres applications. La caisse des jeunes et le suivi premier en ville conservent leurs contrôles d'accès propres. Les tests de personnes habilitées/refusées sur appareils réels restent nécessaires ; aucun compte ni droit Google n'a été changé.
