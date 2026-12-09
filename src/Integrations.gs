@@ -60,7 +60,15 @@ function getIntegrationsAudit(adminToken) {
     }
     return result;
   });
-  return {modules:modules,registryUrl:registry.getParent().getUrl(),checkedAt:new Date().toISOString(),
+  const book=registry.getParent();
+  const linkToTab=function(name){
+    const sheet=book.getSheetByName(name);
+    return sheet?book.getUrl()+'#gid='+sheet.getSheetId():'';
+  };
+  return {modules:modules,registryUrl:book.getUrl(),
+    audit2027Url:linkToTab('AUDIT_MEMBRES_2027'),
+    movement2027Url:linkToTab('MOUVEMENTS_2027_AUDIT'),
+    checkedAt:new Date().toISOString(),
     notice:'Ce diagnostic confirme uniquement la lecture du classeur et ses onglets : il ne teste ni les opérations métier ni les autorisations propres aux autres applications.'};
 }
 
