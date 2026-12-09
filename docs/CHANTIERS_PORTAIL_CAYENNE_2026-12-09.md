@@ -83,7 +83,7 @@ Ce document distingue **la fonctionnalité installée**, **la vérification effe
 
 ## Découpage des Bureaux — 9 décembre 2026
 
-L'accueil général présente deux entrées distinctes. Le Bureau principal conserve `bureau.html` et le nouveau Bureau des jeunes utilise `bureau-jeunes.html`, qui inclut la caisse jeunes et le suivi 1er en ville. Les anciens liens directs et les configurations de coffres ne sont pas supprimés. Les sessions `bureau` et `youth` étaient déjà distinctes côté Apps Script ; les tests de non-régression couvrent explicitement leur non-interchangeabilité. La feuille RECETTE_APPAREILS comporte désormais 60 vérifications (dont huit supplémentaires pour les deux Bureaux, réparties sur les quatre types d'appareil).
+L'accueil général présente deux entrées distinctes. Le Bureau principal conserve `bureau.html` et le nouveau Bureau des jeunes utilise `bureau-jeunes.html`, qui inclut la caisse des jeunes. Le suivi 1er en ville, les progressions et les entretiens sont maintenant dans `bureau.html` (Bureau des compagnons). Les anciens liens directs et les configurations de coffres ne sont pas supprimés. Les sessions `bureau` et `youth` étaient déjà distinctes côté Apps Script ; les tests de non-régression couvrent explicitement leur non-interchangeabilité. La feuille RECETTE_APPAREILS comporte désormais 60 vérifications (dont huit supplémentaires pour les deux Bureaux, réparties sur les quatre types d'appareil).
 
 Le guide d'installation et les raccourcis PWA sont mis à jour. Le registre privé répertorie les deux accès comme modules de pilotage séparés.
 
@@ -92,8 +92,14 @@ Le guide d'installation et les raccourcis PWA sont mis à jour. Le registre priv
 ## Suivi du 9 décembre — navigation native et matrice des droits
 
 - Le registre original **1ers en ville 2026** comporte déjà les onglets Jeunes, Progressions, Entretiens et Accès. Le nouveau `SUIVI_RAPIDE` (`gid=6400300`) fournit un index dynamique des jeunes depuis l'onglet Jeunes et des liens calculés vers les lignes Progressions et le journal des Entretiens. Une entrée correspondante a été ajoutée à `Accueil!A30:B30`. Aucune progression, fiche individuelle ou compte n'a été remplacé.
-- Le portail du Bureau des jeunes pointe vers cet accès rapide en complément de l'application d'origine. Les formules ont été vérifiées sur les premières lignes ; aucun test sur compte tiers ou appareil réel n'a été effectué.
+- Le portail du Bureau des compagnons pointe vers cet accès rapide, les progressions et les entretiens, en complément de l'application d'origine. Les formules ont été vérifiées sur les premières lignes ; aucun test sur compte tiers ou appareil réel n'a été effectué.
 - L'interface Apps Script **d'origine** du suivi 1er en ville reste à réparer dans son propre projet : ses fichiers source ne sont pas disponibles via le dépôt GitHub du portail ni via l'accès Drive de ce chat. Il faut préserver ses fonctions d'autorisation, d'écriture et son historique. **Ne pas créer de seconde écriture directe vers le suivi sans contrôle d'identité nominatif de bout en bout.**
 - Le registre privé contient maintenant `MATRICE_DROITS_CAYENNE` (`gid=872612094`), un inventaire de 14 modules et de leurs rôles, contrôles et risques. Elle n'attribue **aucun** droit, ne modifie aucun partage et n'autorise aucun accès à la place du serveur métier.
 - Le centre de pilotage du Bureau principal affiche le lien de la matrice seulement après vérification de sa session ; les tests automatisés contrôlent ce comportement.
 - Avant d'activer des droits communs : auditer les modes d'exécution Google Apps Script, les anciennes URLs de déploiement, l'identité réellement vérifiée côté serveur et les partages Google Sheets. La Caisse/Jour J est un premier système nominatif autonome ; les autres applications ne sont pas encore reliées à ce contrôle.
+
+## Répartition confirmée le 9 décembre 2026 — « 1er en ville »
+
+À la demande du responsable de la Cayenne, la rubrique complète « 1er en ville » a été **déplacée** de `bureau-jeunes.html` vers `bureau.html#premier-en-ville`. Les accès vers l’application d’origine, les Progressions, les Entretiens et `SUIVI_RAPIDE` sont conservés sans changement. Les anciens liens comportant `#premier-en-ville` depuis la page jeunes sont redirigés vers le Bureau des compagnons. La caisse et les présences jeunes restent dans leur propre accueil.
+
+La modification est un déplacement des **raccourcis du portail**, pas une modification de droits : les permissions du registre et de l’application « 1er en ville » restent contrôlées par leurs systèmes existants. Aucun dossier, statut, mot de passe ou partage n’a été modifié.
