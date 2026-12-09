@@ -113,3 +113,25 @@ Une fois la session Bureau principal validée, le tableau de bord affiche les li
 Les deux codes existants sont **conservés**, mais leur stockage est migré lors de la première connexion : stockage des empreintes salées en propriétés privées Apps Script, vérification puis effacement des valeurs historiques dans `PARAMETRES`. Les anciens déploiements qui consulteraient directement ces cellules ne doivent pas être réouverts sans contrôle de sécurité. Les codes ayant déjà figuré dans un fichier partagé ou une version historique du dépôt, il est recommandé de les renouveler depuis le panneau Réglages immédiatement après la migration.
 
 Aucun partage Drive ni droits des caisses, quittances ou réservations n'est modifié par ce routage ; le risque de partages directs larges reste à traiter.
+
+## Audit complémentaire — 10 décembre 2026
+
+**Déploiement contrôlé :** GitHub Actions n° 360 : tests automatiques et vérification des interfaces publiées **réussis**. Le contrôle automatique ne remplace pas un essai d’accès avec deux comptes réels ni une recette sur smartphone.
+
+**Corrections complémentaires :**
+- L’authentification des deux Bureaux conserve des rôles et des codes distincts ; les pages GitHub n’effectuent aucune vérification de secret.
+- Le mécanisme de migration vers `ScriptProperties` (empreintes salées) a été renforcé : si un ancien code réapparaît par restauration dans `PARAMETRES`, il doit être effacé à nouveau même si le marqueur de migration était déjà positionné.
+- Une vérification réservée au Bureau principal est visible dans **Réglages → Vérification de la sécurité des codes**. Elle n’expose aucun code ni empreinte.
+- Une ligne prioritaire « Codes Bureau — classeur Présences » a été ajoutée au registre privé `AUDIT_PARTAGES`.
+
+**Non terminé au contrôle du 10/12/2026 :** les anciennes valeurs de `admin_pin` et `jeunes_pin` figurent encore dans le classeur Présences, dont l’accès général est « toute personne ayant le lien : lecteur ». L’activation de la migration dans un contexte Apps Script authentifié n’a donc pas été constatée. **Ne pas effacer ces cellules manuellement avant confirmation du stockage privé** ; faire une connexion avec le code existant, vérifier le panneau de diagnostic, puis renouveler les deux codes. Les anciens codes ont été exposés par le partage du classeur, voire par l’historique de code, et ne doivent plus être considérés secrets.
+
+**Autres anomalies contrôlées :**
+- Comptabilité : cinq contrôles « À VÉRIFIER », compte de résultat d’engagement « NON PRODUIT », dix lignes de rapprochement aux totaux OK encore non comptabilisées, deux lignes BRED avec 20 € affichés malgré le statut « écart 0 ». Aucun ajustement fictif ajouté.
+- SumUp : aucun rapport dans le journal d’import.
+- Quittances : 21 lignes « ENVOYÉ » dans le journal consulté, sans preuve de réception ni contrôle de doublon final.
+- DG 2027 : 94 fiches actives de Paris (trois rangs) comparées, 85 retrouvées, 9 sans correspondance exacte, 4 différences d’email ; 5 situations DG à confirmer. Les mouvements ne doivent pas déclencher des suppressions automatiques.
+- « 1er en ville » : le registre rapide natif et ses liens sont opérationnels ; la réparation des onglets/boutons dans le projet Apps Script d’origine reste ouverte.
+- Le Listing DG 2027 et le classeur Réservations 2026 restent modifiables par les détenteurs du lien. L’utilisateur avait choisi de conserver les partages existants ; aucune permission n’a été changée.
+
+**Priorités suivantes :** 1) sécuriser et renouveler les codes, confirmer le bon fonctionnement des anciens déploiements ; 2) contrôler puis restreindre les droits directs Google Sheets avec accord ; 3) réparer le HTML « 1er en ville » dans son projet d’origine ; 4) fiabiliser réconciliation membres 2027, banque/SumUp, quittances ; 5) recette mobile et gestion nominative des droits des autres applications.
