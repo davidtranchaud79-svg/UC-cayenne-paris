@@ -105,9 +105,10 @@
     api.busy=true;
     $('agapesBureauSave').disabled=true;
     $('agapesTaskAdd').disabled=true;
+    $('agapesTaskTemplates').disabled=true;
     message('Enregistrement en cours…');
     const session=state.session,token=state.token;
-    const finish=()=>{api.busy=false;$('agapesBureauSave').disabled=false;$('agapesTaskAdd').disabled=false;};
+    const finish=()=>{api.busy=false;$('agapesBureauSave').disabled=false;$('agapesTaskAdd').disabled=false;$('agapesTaskTemplates').disabled=false;};
     const run=google.script.run.withSuccessHandler(r=>{
       if(session!==state.session||token!==state.token)return;
       finish();
@@ -121,6 +122,24 @@
     if(method==='config')run.saveAgapesConfig(payload,token);
     else run.saveAgapesTask(payload,token);
   }
+  $('agapesTaskTemplates').addEventListener('click',()=>{
+    if(!getEvent()?.config||api.busy||!authorized())return;
+    if(!window.confirm('Ajouter les 6 tâches types à cet événement ? Les tâches existantes ne seront pas modifiées.'))return;
+    api.busy=true;
+    $('agapesTaskTemplates').disabled=true;
+    const token=state.token,session=state.session,id=api.selected;
+    message('Création du planning type…');
+    google.script.run.withSuccessHandler(result=>{
+      if(session!==state.session||token!==state.token)return;
+      api.busy=false;$('agapesTaskTemplates').disabled=false;
+      message(result?.message||'Planning actualisé.');
+      load();
+    }).withFailureHandler(error=>{
+      if(session!==state.session||token!==state.token)return;
+      api.busy=false;$('agapesTaskTemplates').disabled=false;
+      message(error?.message||'Impossible de générer les tâches.','error');
+    }).createAgapesStandardTasks(id,token);
+  });
   $('agapesRefresh').addEventListener('click',load);
   $('agapesPrint').addEventListener('click',()=>{if(getEvent()?.config)window.print();});
   $('agapesBureauEvent').addEventListener('change',e=>{api.selected=e.target.value;renderEvent();});
