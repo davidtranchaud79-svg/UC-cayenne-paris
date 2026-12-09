@@ -50,3 +50,36 @@ test('le Bureau propose un accès au pilotage sans annoncer une sécurité centr
   assert.match(html,/Contrôle en lecture seule des classeurs/);
   assert.match(read('bureau.html'),/page=admin#integrations/);
 });
+
+test('le rapprochement Listing vers Présences n’écrit rien et conserve les écarts',()=>{
+  let authorized=false;
+  const source=[
+    ['Actif (1/0)','Statut','Cayenne','Prénom','Nom','','','','Email'],
+    ['1','Compagnon','PARIS','Boris','Algarra','','','','nouveau@example.test'],
+    ['1','Aspirant','PARIS','Lucie','Martin','','','','lucie@example.test'],
+    ['1','Sociétaire','PARIS','Noé','Petit','','','','noe@example.test'],
+    ['1','Compagnon','AUTRE','Alain','Externe','','','','alain@example.test'],
+    ['0','Compagnon','PARIS','Paul','Inactif','','','','paul@example.test']
+  ];
+  const members=[
+    {Nom:'ALGARRA',Prenom:'Boris',Statut:'Compagnon',Email:'ancien@example.test'},
+    {Nom:'PETIT',Prenom:'Noé',Statut:'Aspirant',Email:'noe@example.test'}
+  ];
+  const context={
+    Date,Set,
+    assertAdmin_(token){if(token!=='admin')throw Error('Interdit');authorized=true;},
+    getSpreadsheet_(){assert.equal(authorized,true);return {getSheetByName(){return {getLastRow(){return 2;},getRange(){return {getDisplayValues(){return [['Listing et publipostage','abcdefghijklmnopqrstuvwx']];}};}};}};},
+    SpreadsheetApp:{openById(){return {getSheetByName(){return {getLastRow(){return source.length;},getRange(){return {getDisplayValues(){return source;}};}};}};}},
+    UC_APP:{sheets:{membres:'MEMBRES'}},
+    getRowsAsObjects_:()=>members
+  };
+  vm.runInNewContext(read('src/Integrations.gs'),context);
+  assert.throws(()=>context.getMemberReconciliation('no'),/Interdit/);
+  const x=context.getMemberReconciliation('admin');
+  assert.equal(x.eligible,3);
+  assert.equal(x.matched,2);
+  assert.equal(x.missing.length,1);
+  assert.equal(x.statusDifferences.length,1);
+  assert.equal(x.emailDifferences.length,1);
+  assert.match(x.message,/lecture seule/);
+});
