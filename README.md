@@ -30,9 +30,9 @@ Le workflow `Synchroniser Apps Script` publie automatiquement les changements de
 ## Accueils distincts des Bureaux — 9 décembre 2026
 
 - **Accueil général** : `index.html`, choix explicite entre Membres, Bureau des compagnons et Bureau des jeunes.
-- **Bureau des compagnons** : `bureau.html`, administration principale, agapes, finances et locatif. Ses coffres locaux existants et leurs configurations sont conservés ; la caisse des jeunes n'est plus affichée dans ce bureau.
-- **Bureau des jeunes** : `bureau-jeunes.html`, réunions, caisse des jeunes, dossiers et entretiens du premier en ville. Aucun coffre de trésorerie générale ni quittance n'y apparaît.
-- **Anciennes adresses** : les fragments `bureau.html#bureau-jeunes` et `bureau.html#premier-en-ville` sont redirigés vers le nouvel accueil jeunes. Les liens Apps Script ne changent pas.
+- **Bureau des compagnons** : `bureau.html`, administration principale, suivi 1er en ville (application, progressions, entretiens, suivi rapide), agapes, finances et locatif. Ses coffres locaux existants et leurs configurations sont conservés ; la caisse des jeunes n'est plus affichée dans ce bureau.
+- **Bureau des jeunes** : `bureau-jeunes.html`, réunions, présences et caisse des jeunes. Aucun coffre de trésorerie générale ni quittance n'y apparaît.
+- **Anciennes adresses** : `bureau.html#bureau-jeunes` conduit à l'accueil jeunes ; `bureau.html#premier-en-ville` reste désormais dans le Bureau des compagnons ; l'ancien `bureau-jeunes.html#premier-en-ville` redirige vers le Bureau des compagnons. Les liens Apps Script ne changent pas.
 - **Authentification** : le Bureau principal conserve le rôle serveur `bureau` et son code ; le Bureau des jeunes conserve le rôle `youth`, son code ou un profil jeune autorisé. Une session d'un rôle ne doit jamais être réutilisée pour l'autre ; le contrôle est côté serveur.
 - **Applications installées** : les retours « Accueil » du Bureau principal et du Bureau des jeunes pointent vers leur accueil respectif. Le manifeste PWA propose aussi les deux raccourcis.
 
