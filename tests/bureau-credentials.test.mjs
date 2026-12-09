@@ -92,3 +92,16 @@ test('les fonctions de connexion sont câblées sur les propriétés privées',(
   assert.match(code,/\['admin_pin', '',/);
   assert.match(code,/\['jeunes_pin', '',/);
 });
+
+test('un code re-déposé dans le classeur partagé est à nouveau effacé après la migration',()=>{
+  const {ctx,values,store}=fixture();
+  const version=ctx.bureauSecretCheck_('bureau','test-compagnons-unique');
+  assert.equal(values[1][1],'');
+  assert.equal(values[2][1],'');
+  assert.equal(store.get('uc.auth.bureau.cleaned'),'1');
+  values[1][1]='ancien-code-recopie-par-erreur';
+  const after=ctx.bureauSecretVersion_('bureau');
+  assert.equal(after,version);
+  assert.equal(values[1][1],'');
+  assert.equal(ctx.bureauSecretCheck_('bureau','ancien-code-recopie-par-erreur'),'');
+});
