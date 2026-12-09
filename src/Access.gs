@@ -302,16 +302,16 @@ function loginMember(code, remember) {
 
 function loginBureau(code) {
   return checkLogin_('bureau', function() {
-    const expected = clean_(getSettings_().admin_pin), hash = accessHash_(clean_(code)), testHash = bureauTestHash_();
-    if (expected && hash === accessHash_(expected)) return {token:createAccessSession_({role:'bureau',version:hash,test:false}),test:false};
-    if (testHash && hash === testHash) return {token:createAccessSession_({role:'bureau',version:hash,test:true}),test:true};
+    const version=bureauSecretCheck_('bureau',code), hash=accessHash_(clean_(code)), testHash=bureauTestHash_();
+    if(version)return {token:createAccessSession_({role:'bureau',version:version,test:false}),test:false};
+    if(testHash && hash === testHash)return {token:createAccessSession_({role:'bureau',version:hash,test:true}),test:true};
     return null;
   }, 'Code du bureau incorrect.');
 }
 function loginYouthBureau(code) {
   return checkLogin_('youth', function() {
-    const expected = clean_(getSettings_().jeunes_pin), sharedHash = expected ? accessHash_(expected) : '', enteredHash = accessHash_(clean_(code));
-    if (sharedHash && enteredHash === sharedHash) {
+    const sharedHash = bureauSecretCheck_('jeunes',code);
+    if (sharedHash) {
       const token = createAccessSession_({role:'youth',version:sharedHash,shared:true});
       return {token:token,shared:true,actor:'Code commun du Bureau des jeunes',rights:youthRightIds_(),profile:null};
     }
@@ -332,8 +332,8 @@ function loginYouthBureau(code) {
 function assertYouthAdmin_(token) {
   const session=accessSession_(token,'youth');
   if(session.shared){
-    const expected=clean_(getSettings_().jeunes_pin);
-    if(!expected||session.version!==accessHash_(expected))throw new Error('SESSION_EXPIRED: Reconnectez-vous au Bureau des jeunes.');
+    const expected=bureauSecretVersion_('jeunes');
+    if(!expected||session.version!==expected)throw new Error('SESSION_EXPIRED: Reconnectez-vous au Bureau des jeunes.');
     return session;
   }
   const member=memberByKey_(session.key),hash=memberCodeHash_(member),grant=youthGrant_(memberKey_(member));
@@ -703,25 +703,17 @@ function createMemberAccess(payload, token) {
 }
 
 function changeYouthBureauCode(newCode, token) {
-  return accessLocked_(function(){
-    assertAdmin_(token);ensureYouthSetting_();const code=clean_(newCode);
-    if(code.length<8||code.length>80||/^=/.test(code))throw new Error('Le code du Bureau des jeunes doit contenir entre 8 et 80 caractères.');
-    const sheet=getSpreadsheet_().getSheetByName(UC_APP.sheets.parametres),rows=sheet.getRange(1,1,Math.min(sheet.getLastRow(),50),1).getValues();
-    const index=rows.findIndex(function(row){return row[0]==='jeunes_pin';});if(index<0)throw new Error('Paramètre jeunes_pin introuvable.');
-    sheet.getRange(index+1,2).setNumberFormat('@').setValue(code);return {ok:true};
+  return accessLocked_(function() {
+    assertAdmin_(token);
+    bureauSecretSet_('jeunes',newCode);
+    return {ok:true};
   });
 }
 
 function changeBureauCode(newCode, token) {
   return accessLocked_(function() {
     assertAdmin_(token);
-    const code = clean_(newCode);
-    if (code.length < 8 || code.length > 80 || /^=/.test(code)) throw new Error('Le code du bureau doit contenir entre 8 et 80 caractères.');
-    const sheet = getSpreadsheet_().getSheetByName(UC_APP.sheets.parametres);
-    const rows = sheet.getRange(1, 1, Math.min(sheet.getLastRow(), 50), 1).getValues();
-    const index = rows.findIndex(function(row) { return row[0] === 'admin_pin'; });
-    if (index < 0) throw new Error('Paramètre admin_pin introuvable.');
-    sheet.getRange(index + 1, 2).setNumberFormat('@').setValue(code);
-    return {ok: true};
+    bureauSecretSet_('bureau',newCode);
+    return {ok:true};
   });
 }
