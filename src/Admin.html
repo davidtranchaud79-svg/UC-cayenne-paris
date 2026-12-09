@@ -18,6 +18,7 @@
         <button class="nav-btn" type="button" data-screen="members"><span data-icon="users"></span><span>Membres</span></button>
         <button class="nav-btn" type="button" data-screen="member-management"><span data-icon="plus"></span><span>Ajouter / supprimer</span></button>
         <button class="nav-btn" type="button" data-screen="reports"><span data-icon="file"></span><span>Pointage et CR</span></button>
+        <button class="nav-btn" type="button" data-screen="integrations"><span data-icon="grid"></span><span>Pilotage des applications</span></button>
         <button class="nav-btn" type="button" data-screen="settings"><span data-icon="settings"></span><span>Réglages</span></button>
       </nav>
       <div class="sidebar-bottom"><a id="publicLink" class="btn secondary block" target="_top" href="<?= publicUrl ?>">Espace membres <span data-icon="external"></span></a><p>Présences &amp; engagements<br>La vie de notre Cayenne.</p></div>
@@ -154,6 +155,17 @@
         <section class="panel panel-pad"><h2>Suivi des envois</h2><div class="toolbar"><label for="mailSearch" class="sr-only">Rechercher un membre ou un événement dans les mails</label><input id="mailSearch" type="search" placeholder="Nom, événement, adresse…"><button id="loadMailLog" class="btn secondary" type="button" data-protected disabled>Actualiser les envois</button></div><div id="mailDeliveries" aria-live="polite"></div><h3>Mise à jour des feuilles</h3><p id="backgroundStatus" aria-live="polite">Connectez-vous pour consulter les traitements.</p></section>
         <div class="settings-note">L’espace membres et l’espace bureau disposent de liens séparés.</div>
       </section>
+      <section id="screen-integrations" class="screen" aria-label="Pilotage des applications de la Cayenne">
+        <div class="panel panel-pad">
+          <div class="section-head"><div><h2>Centre de contrôle — applications Cayenne</h2><p>Diagnostic en lecture seule des classeurs. Les autorisations des autres applications restent indépendantes.</p></div></div>
+          <div class="button-row">
+            <button id="integrationRefresh" class="btn secondary" type="button" data-protected disabled><span data-icon="refresh-cw"></span> Vérifier les modules</button>
+            <a class="btn secondary" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4/edit#gid=812660009">Configurer le registre dans le Sheet</a>
+          </div>
+          <p id="integrationNotice" class="notice" role="status" aria-live="polite">Connectez-vous au Bureau pour vérifier les modules.</p>
+          <div id="integrationGrid" class="integrations-grid"></div>
+        </div>
+      </section>
       <?!= include('AgapesAdmin'); ?>
       <?!= include('DeviceHelp'); ?>
       <footer class="page-footer"><span>Cayenne de Paris · Union Compagnonnique</span><span>Version <?= appVersion ?></span></footer>
@@ -161,10 +173,11 @@
   </div>
   <?!= include('AdminTools'); ?>
   <script>
-  const initialAdminScreen=location.hash==='#member-management'?'member-management':location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#agapes'?'agapes':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':'dashboard';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false};
-  const titles={dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],agapes:['Organisation des agapes','Menus, bénévoles et travail du lundi dès 18 h.'],members:['Les membres','Un suivi lisible, personne par personne.'],'member-management':['Ajouter / supprimer un membre','Gérez les fiches et les accès des membres de la Cayenne.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
+  const initialAdminScreen=location.hash==='#member-management'?'member-management':location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#agapes'?'agapes':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':location.hash==='#integrations'?'integrations':'dashboard';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false};
+  const titles={dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],agapes:['Organisation des agapes','Menus, bénévoles et travail du lundi dès 18 h.'],members:['Les membres','Un suivi lisible, personne par personne.'],'member-management':['Ajouter / supprimer un membre','Gérez les fiches et les accès des membres de la Cayenne.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],integrations:['Pilotage des applications','Contrôle des classeurs, raccordements et points à corriger.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
   Ui.mountIcons();
   let attendanceRoster=null, attendanceRequest=0;
+  document.getElementById('integrationRefresh').addEventListener('click',loadIntegrations);
   document.getElementById('loadAttendance').addEventListener('click',loadAttendance);
   document.getElementById('saveAttendance').addEventListener('click',saveAttendance);
   document.getElementById('attendanceEvent').addEventListener('change',clearAttendance);
@@ -240,7 +253,62 @@
   function wireUrls(urls){if(urls.publicUrl)['publicLink','settingsPublicUrl'].forEach(id=>document.getElementById(id).href=urls.publicUrl);if(urls.adminUrl)document.getElementById('settingsAdminUrl').href=urls.adminUrl;if(urls.youthUrl)document.getElementById('settingsYouthUrl').href=urls.youthUrl;}
   function fillSelect(id,values,label=x=>x,value=x=>x){document.getElementById(id).innerHTML=values.map(x=>'<option value="'+Ui.escape(value(x))+'">'+Ui.escape(label(x))+'</option>').join('');}
   function fillMemberSelect(id,values){const input=document.getElementById(id),selected=input.value;fillSelect(id,values);if(values.includes(selected))input.value=selected;}
-  function showScreen(screen){if(!titles[screen])return;state.currentScreen=screen;if(history.replaceState)history.replaceState(null,'','#'+screen);document.querySelectorAll('.screen').forEach(n=>n.classList.toggle('active',n.id==='screen-'+screen));document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.screen===screen;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});document.getElementById('screenTitle').textContent=titles[screen][0];document.getElementById('screenSubtitle').textContent=titles[screen][1];document.getElementById('breadcrumbTitle').textContent=titles[screen][0];document.getElementById('openNewMember').hidden=!['members','member-management'].includes(screen);document.getElementById('headerNewEvent').hidden=['members','member-management'].includes(screen);if(screen==='settings'&&state.token){loadYouthProfiles();loadBureauTestStatus();}if(screen==='agapes'&&state.token&&window.agapesAdminLoad)window.agapesAdminLoad();}
+  let integrationRequest=0;
+  function clearIntegrations(){
+    integrationRequest++;
+    document.getElementById('integrationGrid').replaceChildren();
+    document.getElementById('integrationNotice').textContent='Connectez-vous au Bureau pour consulter les contrôles.';
+  }
+  function loadIntegrations(){
+    if(!pin())return;
+    const token=pin(),session=state.session,request=++integrationRequest;
+    const notice=document.getElementById('integrationNotice'),root=document.getElementById('integrationGrid');
+    notice.textContent='Contrôle en cours, sans écriture sur les classeurs…';
+    root.replaceChildren();
+    const button=document.getElementById('integrationRefresh');
+    button.disabled=true;
+    google.script.run.withSuccessHandler(data=>{
+      if(session!==state.session||request!==integrationRequest||token!==pin())return;
+      button.disabled=false;
+      const records=Array.isArray(data?.modules)?data.modules:[];
+      notice.textContent=records.length+' modules recensés. '+(data.notice||'');
+      records.forEach(item=>{
+        const card=document.createElement('article');
+        card.className='panel panel-pad integration-card';
+        const title=document.createElement('h3');
+        title.textContent=item.name||'Module sans nom';
+        const summary=document.createElement('p');
+        summary.textContent=(item.state||'À vérifier')+' · '+(item.category||'Bureau')+' · Priorité '+(item.priority||'—');
+        const detail=document.createElement('p');
+        detail.textContent=item.detail||'';
+        const action=document.createElement('p');
+        action.textContent='À faire : '+(item.remaining||'Aucune consigne indiquée.');
+        card.append(title,summary,detail,action);
+        if(Array.isArray(item.missingTabs)&&item.missingTabs.length){
+          const warning=document.createElement('p');
+          warning.textContent='Onglets manquants : '+item.missingTabs.join(', ');
+          card.appendChild(warning);
+        }
+        let url=null;
+        try{
+          const candidate=new URL(item.appUrl);
+          if(candidate.protocol==='https:'&&['script.google.com','docs.google.com'].includes(candidate.hostname))url=candidate.href;
+        }catch(_){}
+        if(url){
+          const link=document.createElement('a');
+          link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+          link.className='btn secondary compact';link.textContent='Ouvrir le module';
+          card.appendChild(link);
+        }
+        root.appendChild(card);
+      });
+    }).withFailureHandler(error=>{
+      if(session!==state.session||request!==integrationRequest||token!==pin())return;
+      button.disabled=false;
+      notice.textContent='Contrôle impossible : '+String(error?.message||error);
+    }).getIntegrationsAudit(token);
+  }
+  function showScreen(screen){if(!titles[screen])return;state.currentScreen=screen;if(history.replaceState)history.replaceState(null,'','#'+screen);document.querySelectorAll('.screen').forEach(n=>n.classList.toggle('active',n.id==='screen-'+screen));document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.screen===screen;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});document.getElementById('screenTitle').textContent=titles[screen][0];document.getElementById('screenSubtitle').textContent=titles[screen][1];document.getElementById('breadcrumbTitle').textContent=titles[screen][0];document.getElementById('openNewMember').hidden=!['members','member-management'].includes(screen);document.getElementById('headerNewEvent').hidden=['members','member-management'].includes(screen);if(screen==='settings'&&state.token){loadYouthProfiles();loadBureauTestStatus();}if(screen==='agapes'&&state.token&&window.agapesAdminLoad)window.agapesAdminLoad();if(screen==='integrations'&&state.token)loadIntegrations();}
   function applySelectedTemplate(){const tpl=(state.config?.eventTemplates || []).find(t=>t.id===document.getElementById('templateSelect').value) || {};const values={eventTitle:tpl.defaultTitle || tpl.name || '',eventType:tpl.type || 'Autre',eventCayenne:tpl.cayenne || 'Paris',eventStart:tpl.start || '',eventEnd:tpl.end || '',eventPlace:tpl.place || 'Cayenne de Paris',eventModalites:tpl.modalites || 'Standard',eventComment:tpl.comment || ''};Object.entries(values).forEach(([id,value])=>document.getElementById(id).value=value);if(!state.editingEvent){document.getElementById('eventAgapesEnabled').checked=['Réunion des jeunes','Réunion compagnon'].includes(values.eventType);document.getElementById('eventAgapesMenu').hidden=!document.getElementById('eventAgapesEnabled').checked;}}
   function pin(){return state.token;}
   function loginBureau(){
@@ -421,7 +489,7 @@
     const request=++state.request;Ui.loading('loadDashboard',true,'Ouverture…');Ui.loading('refreshDashboard',true,'Actualisation…');
     google.script.run.withSuccessHandler(data=>{if(request!==state.request)return;state.dashboard=data;renderDashboard(data);showScreen(state.currentScreen);document.getElementById('accessPanel').hidden=true;document.getElementById('sessionBar').hidden=false;document.getElementById('sessionStatus').textContent='Année '+data.year+' · Mise à jour à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});document.querySelectorAll('[data-protected]').forEach(b=>b.disabled=b.getAttribute('aria-busy')==='true');if(document.getElementById('adminNotice').classList.contains('error'))document.getElementById('adminNotice').hidden=true;Ui.loading('loadDashboard',false);Ui.loading('refreshDashboard',false);syncMemberManagementControls();}).withFailureHandler(error=>{if(request!==state.request)return;state.token='';clearMemberAccess();state.session++;state.dashboard=null;state.reportUrls.clear();state.pending.clear();['generateAll','createEvent'].forEach(id=>Ui.loading(id,false));renderEmptyState();document.getElementById('accessPanel').hidden=false;document.getElementById('sessionBar').hidden=true;Ui.loading('loadDashboard',false);Ui.loading('refreshDashboard',false);document.getElementById('refreshDashboard').disabled=true;Ui.notice('adminNotice',error.message || error);}).getDashboardData(year(),pin());
   }
-  function lockSession(){const token=state.token;state.token='';clearMemberAccess();state.request++;state.session++;state.dashboard=null;state.reportUrls.clear();state.pending.clear();document.getElementById('adminPin').value='';document.getElementById('adminNotice').hidden=true;document.getElementById('accessPanel').hidden=false;document.getElementById('sessionBar').hidden=true;['loadDashboard','refreshDashboard','generateAll','createEvent'].forEach(id=>Ui.loading(id,false));renderEmptyState();showScreen('dashboard');document.getElementById('adminPin').focus();if(token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
+  function lockSession(){const token=state.token;state.token='';clearIntegrations();clearMemberAccess();state.request++;state.session++;state.dashboard=null;state.reportUrls.clear();state.pending.clear();document.getElementById('adminPin').value='';document.getElementById('adminNotice').hidden=true;document.getElementById('accessPanel').hidden=false;document.getElementById('sessionBar').hidden=true;['loadDashboard','refreshDashboard','generateAll','createEvent'].forEach(id=>Ui.loading(id,false));renderEmptyState();showScreen('dashboard');document.getElementById('adminPin').focus();if(token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
   function createEvent(){
     if(!state.dashboard || !pin() || state.eventBusy)return;
     const session=state.session;const payload={templateId:document.getElementById('templateSelect').value,date:document.getElementById('eventDate').value,title:document.getElementById('eventTitle').value,type:document.getElementById('eventType').value,cayenne:document.getElementById('eventCayenne').value,start:document.getElementById('eventStart').value,end:document.getElementById('eventEnd').value,place:document.getElementById('eventPlace').value,comment:document.getElementById('eventComment').value,modalites:document.getElementById('eventModalites').value,active:state.editingEvent?.active!==false,statuses:audienceValues('statuses'),cayennes:audienceValues('cayennes')};
