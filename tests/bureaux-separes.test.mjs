@@ -74,3 +74,11 @@ test('la PWA propose les deux bureaux comme raccourcis distincts',()=>{
   assert.ok(urls.includes('./bureau-jeunes.html'));
   assert.equal(new Set(urls).size,urls.length);
 });
+
+test('le retour Accueil de chaque Web App renvoie au bon bureau',()=>{
+  const gs=read('src/Code.gs');
+  assert.match(gs,/page === 'admin' \? 'bureau\.html'/);
+  assert.match(gs,/page === 'jeunes' \? 'bureau-jeunes\.html'/);
+  assert.match(read('src/Admin.html'),/href="<\?= homeUrl \?>"/);
+  assert.match(read('src/Youth.html'),/href="<\?= homeUrl \?>"/);
+});
