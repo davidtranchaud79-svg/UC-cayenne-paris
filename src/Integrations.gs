@@ -2,7 +2,7 @@
  * Pilotage des applications Cayenne.
  * Lecture seule et protégée par la session du Bureau principal.
  * Le contrôle d'un classeur n'accorde AUCUN accès aux autres applications.
- * Source de configuration : INTEGRATIONS_CAYENNE du classeur Présences.
+ * Le classeur Présences ne conserve qu'un pointeur vers le registre privé.
  */
 /**
  * Le registre est hébergé dans un classeur PRIVÉ.
