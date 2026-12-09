@@ -24,6 +24,24 @@ function fixture(){
   vm.runInContext(code+'\n'+access+'\n'+['Notifications.gs','Reliability.gs','Background.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),context);
   const headers=vm.runInContext('UC_APP.headers.reponses',context);
   context.getSettings_=()=>settings;
+  // Cette suite teste les autres flux métier ; la migration salée est testée séparément.
+  context.bureauSecretCheck_=(kind,entered)=>{
+    const value=kind==='bureau'?settings.admin_pin:settings.jeunes_pin;
+    return value&&String(entered).trim()===value?context.accessHash_('fixture:'+kind+':'+value):'';
+  };
+  context.bureauSecretVersion_=kind=>{
+    const value=kind==='bureau'?settings.admin_pin:settings.jeunes_pin;
+    return value?context.accessHash_('fixture:'+kind+':'+value):'';
+  };
+  context.bureauSecretSet_=(kind,value)=>{
+    const v=String(value||'').trim();
+    if(v.length<8||v.length>80||/^[=+@-]/.test(v))throw new Error('Le code doit contenir 8 à 80 caractères.');
+    if(v===(kind==='bureau'?settings.jeunes_pin:settings.admin_pin))throw new Error('Les codes doivent être différents.');
+    settings[kind==='bureau'?'admin_pin':'jeunes_pin']=v;
+    return context.bureauSecretVersion_(kind);
+  };
+  context.bureauSecretRecord_=()=>null;
+
   context.getRowsAsObjects_=name=>db[name]||[];
   context.getOptionList_=(_,fallback)=>fallback;
   context.setupSystemIfMissing_=()=>{};context.ensureAuditSchema_=()=>{};context.SpreadsheetApp={flush(){}};
