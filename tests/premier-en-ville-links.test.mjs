@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
-const html=readFileSync(new URL('../bureau.html',import.meta.url),'utf8');
+const html=readFileSync(new URL('../bureau-jeunes.html',import.meta.url),'utf8');
 
-test('le Bureau propose les deux accès directs au vrai registre 1er en ville',()=>{
+test('le Bureau des jeunes propose les deux accès directs au vrai registre 1er en ville',()=>{
   const base='https://docs.google.com/spreadsheets/d/1eRFlMc-1-urOFbI6gVQnCNLpaT0ZGv6higxf4rXAI9I/edit';
   assert.ok(html.includes(base+'#gid=6400103'));
   assert.ok(html.includes(base+'#gid=6400104'));
