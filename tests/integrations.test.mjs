@@ -53,6 +53,8 @@ test('le Bureau propose un accès au pilotage sans annoncer une sécurité centr
   assert.match(html,/getIntegrationsAudit\(token\)/);
   assert.match(html,/Contrôle en lecture seule des classeurs/);
   assert.match(read('bureau.html'),/page=admin#integrations/);
+  assert.match(html,/id="integrationRightsMatrix"[^>]*hidden/);
+  assert.match(html,/\['integrationRightsMatrix',data\?\.rightsMatrixUrl\]/);
 });
 
 test('le rapprochement Listing vers Présences n’écrit rien et conserve les écarts',()=>{
