@@ -42,15 +42,15 @@ function bureauSecretRecord_(kind) {
     props.setProperty(cfg.property,serialized);
     if(props.getProperty(cfg.property)!==serialized)throw new Error('Sauvegarde privée du code impossible.');
   }
-  // Ordre volontaire : sauvegarder + vérifier la propriété avant de vider le Sheet.
-  if(props.getProperty(cfg.cleaned)!=='1'){
-    const cell=bureauSecretRow_(kind);
-    if(clean_(cell.getValue())){
-      cell.clearContent();
-      if(clean_(cell.getValue()))throw new Error('Effacement du code historique non confirmé.');
-    }
-    props.setProperty(cfg.cleaned,'1');
+  // Contrôler à chaque lecture : un ancien script ou une restauration peut remettre
+  // un code en clair, même si le marqueur "cleaned" est déjà à 1.
+  // L'empreinte privée est vérifiée AVANT de toucher la cellule publique.
+  const cell=bureauSecretRow_(kind);
+  if(clean_(cell.getValue())){
+    cell.clearContent();
+    if(clean_(cell.getValue()))throw new Error('Effacement du code historique non confirmé.');
   }
+  if(props.getProperty(cfg.cleaned)!=='1')props.setProperty(cfg.cleaned,'1');
   return record;
 }
 function bureauSecretVersion_(kind) {
