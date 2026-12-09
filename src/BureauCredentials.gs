@@ -81,3 +81,24 @@ function bureauSecretSet_(kind,code) {
   bureauSecretRecord_(kind);
   return record.h;
 }
+
+/**
+ * Diagnostic sans aucune valeur de code/empreinte. Visible uniquement au Bureau principal.
+ * Un statut "privé" n'atteste pas que les anciens codes n'ont jamais été exposés :
+ * il faut les renouveler depuis Réglages.
+ */
+function getBureauCredentialSecurityStatus(token) {
+  assertAdmin_(token);
+  const props=PropertiesService.getScriptProperties();
+  const result={};
+  [['bureau','compagnons'],['jeunes','jeunes']].forEach(function(pair) {
+    const kind=pair[0],name=pair[1],cfg=UC_BUREAU_SECRET_CFG[kind];
+    const record=bureauSecretRecord_(kind);
+    const cell=bureauSecretRow_(kind);
+    const sheetEmpty=!clean_(cell.getValue());
+    result[name]={privateConfigured:!!record,sharedSheetEmpty:sheetEmpty,
+      safe:!!record&&sheetEmpty&&props.getProperty(cfg.cleaned)==='1'};
+  });
+  return {codes:result,canRotate:true,
+    notice:'La sécurisation du stockage ne remplace pas le renouvellement des anciens codes, qui ont pu être consultés avant migration.'};
+}
