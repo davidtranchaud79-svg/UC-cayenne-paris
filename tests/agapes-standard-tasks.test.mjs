@@ -41,7 +41,7 @@ test('le Bureau installe 6 tâches, sans participant fictif, ni doublons',()=>{
 });
 test('un événement non configuré ne reçoit aucune tâche',()=>{
   const {c,rows}=make();
-  assert.throws(()=>c.createAgapesStandardTasks('E2','ok'),/Événement actif/);
+  assert.throws(()=>c.createAgapesStandardTasks('E2','ok'),/événement actif/);
   assert.equal(rows.length,0);
 });
 test('le bouton de préparation existe dans le bureau, avec appel serveur protégé',()=>{
