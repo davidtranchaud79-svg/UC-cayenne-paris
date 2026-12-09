@@ -17,7 +17,7 @@ Ce document distingue **la fonctionnalité installée**, **la vérification effe
 - accueil GitHub Pages commun, page membre et page Bureau ;
 - raccourcis membres vers présences, agapes, dashboard et réservation ;
 - raccourcis Bureau vers présences, agapes, Bureau des jeunes, 1er en ville, finances et locatif ;
-- feuille **INTEGRATIONS_CAYENNE** du classeur Présences avec 11 références ;
+- **registre privé INTEGRATIONS_CAYENNE** recensant 11 références ; le classeur Présences conserve uniquement son pointeur technique ;
 - onglet **Pilotage des applications** dans l’espace Bureau : contrôle en lecture des classeurs configurés, de leurs onglets et de quelques indicateurs non nominatifs.
 
 **Reste à faire :** raccorder l’URL privée du déploiement autonome Caisse / Jour J et le raccourci Comptabilité à chaque coffre d’appareil ; centraliser le stockage des raccourcis sans affaiblir les contrôles d’accès.
