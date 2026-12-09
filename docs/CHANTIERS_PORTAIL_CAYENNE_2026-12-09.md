@@ -57,7 +57,7 @@ Ce document distingue **la fonctionnalité installée**, **la vérification effe
 
 ## 7. Recette sur appareils
 
-**En place :** guide d’installation et raccourcis. Nouvelle feuille **RECETTE_APPAREILS** dans le classeur Présences : 13 scénarios × 4 appareils (iPhone, Android, Mac, PC), cases « À tester / OK / KO / Non applicable », date, testeur, anomalie.
+**En place :** guide d’installation et raccourcis. Nouvelle feuille **RECETTE_APPAREILS** dans le classeur Présences : 15 scénarios × 4 appareils (iPhone, Android, Mac, PC), cases « À tester / OK / KO / Non applicable », date, testeur, anomalie.
 
 **Reste à faire :** faire les parcours réels sur chacun de ces appareils, avec comptes autorisés et refusés. Les tests GitHub Actions sont des tests automatisés avec services simulés et ne remplacent pas cette validation humaine.
 
@@ -83,7 +83,7 @@ Ce document distingue **la fonctionnalité installée**, **la vérification effe
 
 ## Découpage des Bureaux — 9 décembre 2026
 
-L'accueil général présente deux entrées distinctes. Le Bureau principal conserve `bureau.html` et le nouveau Bureau des jeunes utilise `bureau-jeunes.html`, qui inclut la caisse jeunes et le suivi 1er en ville. Les anciens liens directs et les configurations de coffres ne sont pas supprimés. Les sessions `bureau` et `youth` étaient déjà distinctes côté Apps Script ; les tests de non-régression couvrent explicitement leur non-interchangeabilité.
+L'accueil général présente deux entrées distinctes. Le Bureau principal conserve `bureau.html` et le nouveau Bureau des jeunes utilise `bureau-jeunes.html`, qui inclut la caisse jeunes et le suivi 1er en ville. Les anciens liens directs et les configurations de coffres ne sont pas supprimés. Les sessions `bureau` et `youth` étaient déjà distinctes côté Apps Script ; les tests de non-régression couvrent explicitement leur non-interchangeabilité. La feuille RECETTE_APPAREILS comporte désormais 60 vérifications (dont huit supplémentaires pour les deux Bureaux, réparties sur les quatre types d'appareil).
 
 Le guide d'installation et les raccourcis PWA sont mis à jour. Le registre privé répertorie les deux accès comme modules de pilotage séparés.
 
