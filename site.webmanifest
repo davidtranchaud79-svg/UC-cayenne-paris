@@ -45,7 +45,7 @@
       "name": "Bureau des compagnons",
       "short_name": "Bureau compagnons",
       "url": "./bureau.html",
-      "description": "Administration, trésorerie et gestion locative.",
+      "description": "Administration, suivi 1er en ville, trésorerie et gestion locative.",
       "icons": [
         {
           "src": "assets/icons/icon-192.png",
@@ -58,7 +58,7 @@
       "name": "Bureau des jeunes",
       "short_name": "Bureau jeunes",
       "url": "./bureau-jeunes.html",
-      "description": "Réunions, caisse des jeunes et premier en ville.",
+      "description": "Réunions et caisse des jeunes.",
       "icons": [
         {
           "src": "assets/icons/icon-192.png",
