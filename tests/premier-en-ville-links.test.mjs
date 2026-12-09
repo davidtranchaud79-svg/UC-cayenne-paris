@@ -27,6 +27,7 @@ test('la porte publique ne révèle pas les liens du suivi avant le code',()=>{
 });
 
 test('les anciennes ancres 1er en ville conduisent à la connexion des compagnons',()=>{
-  assert.match(read('bureau.html'),/location\.hash==='#premier-en-ville'/);
+  assert.match(read('bureau.html'),/#premier-en-ville/);
+  assert.match(read('bureau.html'),/location\.replace\(destination\+suffix\)/);
   assert.match(read('bureau-jeunes.html'),/location\.replace\('bureau\.html#premier-en-ville'\)/);
 });
