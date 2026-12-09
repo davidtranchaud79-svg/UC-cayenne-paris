@@ -58,8 +58,12 @@ function bureauSecretVersion_(kind) {
   return record?record.h:'';
 }
 function bureauSecretCheck_(kind,code) {
-  const record=bureauSecretRecord_(kind);
-  return record&&bureauSecretDigest_(kind,record.s,clean_(code))===record.h?record.h:'';
+  // Première connexion : sécuriser les deux codes, même si un seul Bureau ouvre sa session.
+  const companion=bureauSecretRecord_('bureau');
+  const youth=bureauSecretRecord_('jeunes');
+  const record=kind==='bureau'?companion:kind==='jeunes'?youth:null;
+  if(!record)return '';
+  return bureauSecretDigest_(kind,record.s,clean_(code))===record.h?record.h:'';
 }
 function bureauSecretSet_(kind,code) {
   const cfg=UC_BUREAU_SECRET_CFG[kind],value=clean_(code);
