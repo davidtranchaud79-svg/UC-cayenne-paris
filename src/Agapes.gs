@@ -278,3 +278,43 @@ function saveAgapesTask(payload,adminPin){
     return {ok:true,message:'Tâche de préparation enregistrée.'};
   });
 }
+
+/**
+ * Installe le planning générique du lundi sans écraser les tâches existantes.
+ * Déclenchement manuel depuis le Bureau principal, opération idempotente.
+ */
+function createAgapesStandardTasks(eventId,adminToken) {
+  assertAdmin_(adminToken);
+  return accessLocked_(function() {
+    setupSystemIfMissing_();
+    const id=clean_(eventId),event=agapesEvent_(id),config=agapesConfig_(id);
+    if (!event || !isActive_(event.Actif) || !config) {
+      throw new Error('Choisissez un événement actif avec des agapes déjà configurées.');
+    }
+    const templates=[
+      ['Accueil de l’équipe, consignes et hygiène','18:00'],
+      ['Contrôle des produits, quantités et allergènes','18:10'],
+      ['Épluchage, lavage et taillage des légumes','18:20'],
+      ['Mise en place et préparations culinaires','18:45'],
+      ['Cuissons, contrôle et dressage','19:30'],
+      ['Nettoyage, plonge et rangement','21:00']
+    ];
+    const existing=new Set(agapesRows_('tasks').filter(function(r){
+      return clean_(r.ID_Evenement)===id;
+    }).map(function(r){return memberSortText_(r.Libelle);}));
+    let created=0;
+    templates.forEach(function(spec) {
+      if(existing.has(memberSortText_(spec[0])))return;
+      agapesWrite_('tasks',null,{
+        ID_Tache:'AT-'+Utilities.getUuid(),ID_Evenement:id,
+        Libelle:spec[0],Responsable:'',Heure:spec[1],Etat:'À faire',
+        Modifie_Le:new Date().toISOString()
+      });
+      existing.add(memberSortText_(spec[0]));
+      created++;
+    });
+    return {ok:true,created:created,message:created
+      ?created+' tâches types ajoutées au planning. Attribuez-les ensuite aux volontaires.'
+      :'Les tâches types sont déjà présentes. Aucune duplication.'};
+  });
+}
