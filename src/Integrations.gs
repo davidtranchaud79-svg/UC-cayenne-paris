@@ -4,9 +4,27 @@
  * Le contrôle d'un classeur n'accorde AUCUN accès aux autres applications.
  * Source de configuration : INTEGRATIONS_CAYENNE du classeur Présences.
  */
+/**
+ * Le registre est hébergé dans un classeur PRIVÉ.
+ * La feuille publique de Présences ne contient que son identifiant de référence.
+ * Compatibilité transitoire avec l'ancien onglet avant migration.
+ */
+function integrationRegistry_() {
+  const pointer=getSpreadsheet_().getSheetByName('INTEGRATIONS_CAYENNE');
+  if(!pointer)throw new Error('Pointeur des intégrations introuvable.');
+  if(pointer.getLastRow()<2)return pointer;
+  const row=pointer.getRange(2,1,1,2).getDisplayValues()[0];
+  if(String(row[0]||'').trim()!=='REGISTRE_PRIVE')return pointer;
+  const id=String(row[1]||'').trim();
+  if(!/^[a-zA-Z0-9_-]{20,100}$/.test(id))throw new Error('Lien privé du registre invalide.');
+  const registry=SpreadsheetApp.openById(id).getSheetByName('INTEGRATIONS_CAYENNE');
+  if(!registry)throw new Error('Onglet INTEGRATIONS_CAYENNE absent du registre privé.');
+  return registry;
+}
+
 function getIntegrationsAudit(adminToken) {
   assertAdmin_(adminToken);
-  const registry = getSpreadsheet_().getSheetByName('INTEGRATIONS_CAYENNE');
+  const registry = integrationRegistry_();
   if (!registry) throw new Error('Registre INTEGRATIONS_CAYENNE introuvable. Contactez le trésorier.');
   const num = Math.min(Math.max(0, registry.getLastRow() - 1), 30);
   if (!num) return {modules:[],checkedAt:new Date().toISOString()};
@@ -42,7 +60,7 @@ function getIntegrationsAudit(adminToken) {
     }
     return result;
   });
-  return {modules:modules,checkedAt:new Date().toISOString(),
+  return {modules:modules,registryUrl:registry.getParent().getUrl(),checkedAt:new Date().toISOString(),
     notice:'Ce diagnostic confirme uniquement la lecture du classeur et ses onglets : il ne teste ni les opérations métier ni les autorisations propres aux autres applications.'};
 }
 
@@ -95,7 +113,7 @@ function integrationMetrics_(ss,moduleName) {
  */
 function getMemberReconciliation(adminToken) {
   assertAdmin_(adminToken);
-  const registry=getSpreadsheet_().getSheetByName('INTEGRATIONS_CAYENNE');
+  const registry=integrationRegistry_();
   if(!registry)throw new Error('Registre des intégrations introuvable.');
   const length=Math.min(Math.max(0,registry.getLastRow()-1),30);
   const values=length?registry.getRange(2,1,length,2).getDisplayValues():[];
