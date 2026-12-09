@@ -6,6 +6,7 @@ const html=readFileSync(new URL('../bureau-jeunes.html',import.meta.url),'utf8')
 
 test('le Bureau des jeunes propose les deux accès directs au vrai registre 1er en ville',()=>{
   const base='https://docs.google.com/spreadsheets/d/1eRFlMc-1-urOFbI6gVQnCNLpaT0ZGv6higxf4rXAI9I/edit';
+  assert.ok(html.includes(base+'#gid=6400300'));
   assert.ok(html.includes(base+'#gid=6400103'));
   assert.ok(html.includes(base+'#gid=6400104'));
   assert.match(html,/Progressions — Sheet/);
