@@ -9,7 +9,8 @@ test('le Bureau propose les applications en première page après identification
   assert.match(html,/data-screen="applications" aria-current="page"/);
   assert.match(html,/id="screen-applications" class="screen active"/);
   assert.match(html,/id="bureauModuleHub" hidden/);
-  assert.match(html,/location.hash==='#dashboard'\?'dashboard':'applications'/);
+  assert.match(html,/location.hash==='#dashboard'\?'dashboard':location.hash==='#listing-publipostage'/);
+  assert.match(html,/location.hash==='#listing-dg'\?'listing-dg':'applications'/);
   assert.match(html,/renderDashboard\(data\);document\.getElementById\('bureauModuleHub'\)\.hidden=false;showScreen\(state\.currentScreen\)/);
   assert.match(html,/renderEmptyState\(\);showScreen\('applications'\)/);
   assert.match(html,/id="bureauModuleSearch"/);
