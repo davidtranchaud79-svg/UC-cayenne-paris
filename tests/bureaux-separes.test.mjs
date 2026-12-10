@@ -26,7 +26,8 @@ test('les anciens favoris sont redirigés vers les bureaux désormais habilités
   const companion=read('bureau.html'),youth=read('bureau-jeunes.html');
   assert.match(companion,/location\.hash==='#bureau-jeunes'/);
   assert.match(companion,/location\.replace\('bureau-jeunes\.html'\)/);
-  assert.match(companion,/\['#finance','#locatif','#premier-en-ville','#integrations'\]\.includes\(location\.hash\)/);
+  assert.match(companion,/legacySections=\['#finance','#locatif','#premier-en-ville'\]/);
+  assert.match(companion,/location\.hash==='#integrations'\?'#integrations':''/);
   assert.match(youth,/location\.hash==='#premier-en-ville'/);
   assert.match(youth,/location\.replace\('bureau\.html#premier-en-ville'\)/);
 });
