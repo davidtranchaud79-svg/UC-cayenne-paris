@@ -218,3 +218,16 @@ L’accès membre utilise un code temporaire individuel envoyé par le Bureau, p
 
 **Limites à ne pas masquer :** le statut de Gmail « envoyé » ne démontre pas la réception du message ; le tableau indique uniquement des états techniques et non une preuve que chaque membre s’est connecté. La solution actuelle gère ses identifiants par hashes dans les propriétés du script ; une évolution vers une authentification Google/OAuth ou un schéma de vérification de mot de passe plus résistant à une attaque hors ligne, avec migration des identifiants, reste souhaitable et devra être testée avant déploiement.
 
+
+
+## Tableau de bord des applications du Bureau des compagnons — 10 décembre 2026
+
+Le Bureau des compagnons ouvre maintenant par défaut l’écran **Mes applications** après saisie de son code Apps Script. La vue d’ensemble des présences reste accessible par la navigation. L’ancienne page « Pilotage » est réservée au contrôle et ne remplace plus l’accueil.
+
+L’écran recense **22 accès/outils**, organisés en cinq familles : gestion associative (événements, agapes, membres/mots de passe, listing et publipostage, DG 2027), trésorerie (comptabilité, caisse compagnons, inventaire, collecte SumUp, Caisse/Jour J), accompagnement (« 1er en ville », suivi rapide, progressions, entretiens), locatif (quittances, baux, réservations) et administration (pilotage, sécurité, accès Caisse/Jour J, raccourcis historiques, Bureau des jeunes).
+
+Les cartes sont recherchables, adaptées aux écrans mobiles et accessibles au clavier. Une liaison vérifiée ouvre directement son module. **Caisse/Jour J** et **gestion des accès Caisse/Jour J** passent pour l’instant par les raccourcis chiffrés déjà configurés sur l’appareil : l’adresse du déploiement autonome reste dans les propriétés privées du projet d’origine et n’est pas republiée dans le dépôt GitHub. Les accès inter-applications ne sont **pas centralisés**. Le bloc SumUp donne accès à la feuille d’import mais n’atteste pas du rapprochement des transactions.
+
+Les permissions propres à chaque Google Sheet/App Script restent applicables : le code du Bureau n’accorde pas automatiquement le droit de consulter la comptabilité ou les entretiens. Sur iPhone, utiliser Safari/Chrome avec le compte Google habilité pour l’outil visé ; l’ouverture depuis le navigateur intégré à une autre application peut utiliser un autre compte.
+
+La modification ne touche ni aux fichiers financiers, ni aux codes et mots de passe, ni aux autorisations de partage. Les validations GitHub Actions contrôlent la navigation, la présence des principaux liens et la recherche, mais **pas** le comportement métier ni les accès sur un téléphone réel.
