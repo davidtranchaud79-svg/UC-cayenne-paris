@@ -99,6 +99,24 @@
           <p class="hub-footer-note"><span data-icon="lock"></span> Les liens ne donnent pas de droit supplémentaire. Certains modules peuvent demander un autre compte ou code. Les outils signalés « à raccorder » ne disposent pas encore d’un accès direct confirmé.</p>
         </div>
       </section>
+      <section id="screen-listing-publipostage" class="screen" aria-label="Répertoire HTML du publipostage">
+        <div class="panel panel-pad bureau-directory">
+          <div class="section-head"><div><h2>Contacts du publipostage</h2><p>Consultez les membres et leurs références sans ouvrir le tableur. Les envois et mouvements sont conservés dans l’application d’origine.</p></div><button class="btn secondary" type="button" data-go="applications"><span data-icon="grid"></span> Mes applications</button></div>
+          <div class="directory-controls"><label class="sr-only" for="bureauContactsSearch">Rechercher un membre</label><input id="bureauContactsSearch" type="search" autocomplete="off" placeholder="Nom, prénom, statut ou e-mail"><button id="bureauContactsReload" type="button" class="btn secondary">Actualiser</button></div>
+          <p id="bureauContactsStatus" class="small" role="status" aria-live="polite">Ouvrez votre session pour consulter le répertoire.</p>
+          <div id="bureauContactsRows" class="directory-cards"></div>
+          <div class="directory-bottom"><a class="btn secondary" href="https://script.google.com/macros/s/AKfycbzizmUyykmBOBCxqFS2a2DHduPYVp44oeudXclyTrE-Zny0o5A0MXec5kbw20JfsXwo/exec" target="_blank" rel="noopener noreferrer">Ouvrir la gestion HTML des mouvements <span data-icon="external"></span></a></div>
+        </div>
+      </section>
+      <section id="screen-listing-dg" class="screen" aria-label="Répertoire HTML DG 2027">
+        <div class="panel panel-pad bureau-directory">
+          <div class="section-head"><div><h2>Listing DG 2027</h2><p>Fiches, statuts et mouvements du listing existant, présentés en HTML. Aucune modification du listing source.</p></div><button class="btn secondary" type="button" data-go="applications"><span data-icon="grid"></span> Mes applications</button></div>
+          <div class="directory-controls"><label class="sr-only" for="bureauDgSearch">Rechercher dans le listing DG</label><input id="bureauDgSearch" type="search" autocomplete="off" placeholder="Nom, statut, métier ou situation"><button id="bureauDgReload" type="button" class="btn secondary">Actualiser</button></div>
+          <p id="bureauDgStatus" class="small" role="status" aria-live="polite">Ouvrez votre session pour consulter le listing.</p>
+          <div id="bureauDgRows" class="directory-cards"></div>
+          <p class="small">Les évolutions de statut, mutations, démissions ou décès sont à confirmer avant toute écriture dans le listing DG.</p>
+        </div>
+      </section>
       <section id="screen-dashboard" class="screen" aria-label="Vue d’ensemble">
         <div id="kpiRoot" class="kpi-grid"></div>
         <div class="dashboard-grid">
@@ -245,8 +263,8 @@
   </div>
   <?!= include('AdminTools'); ?>
   <script>
-  const initialAdminScreen=location.hash==='#member-management'?'member-management':location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#agapes'?'agapes':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':location.hash==='#integrations'?'integrations':location.hash==='#dashboard'?'dashboard':'applications';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false};
-  const titles={applications:['Mes applications','Tous les outils de gestion du Bureau des compagnons.'],dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],agapes:['Organisation des agapes','Menus, bénévoles et travail du lundi dès 18 h.'],members:['Les membres','Un suivi lisible, personne par personne.'],'member-management':['Ajouter / supprimer un membre','Gérez les fiches et les accès des membres de la Cayenne.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],integrations:['Pilotage des applications','Contrôle des classeurs, raccordements et points à corriger.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
+  const initialAdminScreen=location.hash==='#member-management'?'member-management':location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#agapes'?'agapes':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':location.hash==='#integrations'?'integrations':location.hash==='#dashboard'?'dashboard':location.hash==='#listing-publipostage'?'listing-publipostage':location.hash==='#listing-dg'?'listing-dg':'applications';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false};
+  const titles={applications:['Mes applications','Tous les outils de gestion du Bureau des compagnons.'],dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],agapes:['Organisation des agapes','Menus, bénévoles et travail du lundi dès 18 h.'],members:['Les membres','Un suivi lisible, personne par personne.'],'member-management':['Ajouter / supprimer un membre','Gérez les fiches et les accès des membres de la Cayenne.'], 'listing-publipostage':['Contacts du publipostage','Répertoire HTML en lecture seule.'], 'listing-dg':['Listing DG 2027','Répertoire HTML en lecture seule.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],integrations:['Pilotage des applications','Contrôle des classeurs, raccordements et points à corriger.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
   Ui.mountIcons();
   let attendanceRoster=null, attendanceRequest=0;
   document.getElementById('integrationRefresh').addEventListener('click',loadIntegrations);
@@ -438,7 +456,70 @@
       notice.textContent='Contrôle impossible : '+String(error?.message||error);
     }).getIntegrationsAudit(token);
   }
-  function showScreen(screen){if(!titles[screen])return;state.currentScreen=screen;if(history.replaceState)history.replaceState(null,'','#'+screen);document.querySelectorAll('.screen').forEach(n=>n.classList.toggle('active',n.id==='screen-'+screen));document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.screen===screen;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});document.getElementById('screenTitle').textContent=titles[screen][0];document.getElementById('screenSubtitle').textContent=titles[screen][1];document.getElementById('breadcrumbTitle').textContent=titles[screen][0];document.getElementById('openNewMember').hidden=!['members','member-management'].includes(screen);document.getElementById('headerNewEvent').hidden=['applications','members','member-management','integrations','settings'].includes(screen);if(screen==='settings'&&state.token){loadYouthProfiles();loadBureauTestStatus();}if(screen==='agapes'&&state.token&&window.agapesAdminLoad)window.agapesAdminLoad();if(screen==='integrations'&&state.token)loadIntegrations();}
+  function showScreen(screen){if(!titles[screen])return;state.currentScreen=screen;if(history.replaceState)history.replaceState(null,'','#'+screen);document.querySelectorAll('.screen').forEach(n=>n.classList.toggle('active',n.id==='screen-'+screen));document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.screen===screen;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});document.getElementById('screenTitle').textContent=titles[screen][0];document.getElementById('screenSubtitle').textContent=titles[screen][1];document.getElementById('breadcrumbTitle').textContent=titles[screen][0];document.getElementById('openNewMember').hidden=!['members','member-management'].includes(screen);document.getElementById('headerNewEvent').hidden=['applications','members','member-management','integrations','settings'].includes(screen);if(screen==='settings'&&state.token){loadYouthProfiles();loadBureauTestStatus();}if(screen==='agapes'&&state.token&&window.agapesAdminLoad)window.agapesAdminLoad();if(screen==='integrations'&&state.token)loadIntegrations();if(['listing-publipostage','listing-dg'].includes(screen)&&state.token)loadBureauDirectory(screen);}
+  const bureauDirectoryCache={dg:null,contacts:null};
+  const bureauDirectoryRequests={dg:0,contacts:0};
+  const bureauDirectoryConfig={
+    'listing-publipostage':{kind:'contacts',input:'bureauContactsSearch',status:'bureauContactsStatus',rows:'bureauContactsRows'},
+    'listing-dg':{kind:'dg',input:'bureauDgSearch',status:'bureauDgStatus',rows:'bureauDgRows'}
+  };
+  function renderBureauDirectory(screen){
+    const cfg=bureauDirectoryConfig[screen],data=cfg&&bureauDirectoryCache[cfg.kind];
+    if(!cfg||!data)return;
+    const search=String(document.getElementById(cfg.input).value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+    const target=document.getElementById(cfg.rows);
+    target.replaceChildren();
+    const visible=data.rows.filter(row=>
+      !search||Object.values(row).some(value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().includes(search)));
+    visible.slice(0,250).forEach(row=>{
+      const card=document.createElement('article');
+      card.className='directory-person';
+      const name=document.createElement('strong');
+      name.textContent=[row.prenom,row.nom].filter(Boolean).join(' ');
+      card.appendChild(name);
+      const identity=document.createElement('p');
+      identity.textContent=[row.statut,row.situation,row.cayenne].filter(Boolean).join(' · ');
+      card.appendChild(identity);
+      const description=document.createElement('small');
+      description.textContent=cfg.kind==='dg'?
+        [row.metier,row.mouvement,row.mutation?'Mutation vers : '+row.mutation:''].filter(Boolean).join(' · '):
+        [row.matricule?'Matricule '+row.matricule:'',row.facture?'Facture '+row.facture:'',row.paiement].filter(Boolean).join(' · ');
+      if(description.textContent)card.appendChild(description);
+      if(row.email){const email=document.createElement('small');email.textContent=row.email;card.appendChild(email);}
+      target.appendChild(card);
+    });
+    document.getElementById(cfg.status).textContent=visible.length+' fiche(s) affichée(s) sur '+data.rows.length+
+      (data.hasMore?' (répertoire limité aux 250 premières fiches)':'')+' · consultation sans modification.';
+    if(!visible.length){const empty=document.createElement('p');empty.className='hub-empty';empty.textContent='Aucun résultat pour cette recherche.';target.appendChild(empty);}
+  }
+  function loadBureauDirectory(screen){
+    const cfg=bureauDirectoryConfig[screen];if(!cfg||!state.token)return;
+    const req=++bureauDirectoryRequests[cfg.kind],session=state.session,token=pin();
+    document.getElementById(cfg.status).textContent='Chargement du répertoire…';
+    document.getElementById(cfg.rows).replaceChildren();
+    google.script.run.withSuccessHandler(result=>{
+      if(session!==state.session||req!==bureauDirectoryRequests[cfg.kind]||token!==pin())return;
+      bureauDirectoryCache[cfg.kind]=result;
+      renderBureauDirectory(screen);
+    }).withFailureHandler(error=>{
+      if(session!==state.session||req!==bureauDirectoryRequests[cfg.kind])return;
+      document.getElementById(cfg.status).textContent='Répertoire indisponible : '+String(error?.message||error);
+    }).getBureauDirectory(cfg.kind,token);
+  }
+  Object.entries(bureauDirectoryConfig).forEach(([screen,cfg])=>{
+    document.getElementById(cfg.input).addEventListener('input',()=>renderBureauDirectory(screen));
+    document.getElementById(cfg.kind==='dg'?'bureauDgReload':'bureauContactsReload')
+      .addEventListener('click',()=>loadBureauDirectory(screen));
+  });
+  function clearBureauDirectories(){
+    for(const cfg of Object.values(bureauDirectoryConfig)){
+      bureauDirectoryRequests[cfg.kind]++;
+      bureauDirectoryCache[cfg.kind]=null;
+      document.getElementById(cfg.rows).replaceChildren();
+      document.getElementById(cfg.input).value='';
+      document.getElementById(cfg.status).textContent='Connectez-vous pour consulter le répertoire.';
+    }
+  }
   function filterBureauModules(){
     const search=document.getElementById('bureauModuleSearch');
     if(!search)return;
@@ -685,7 +766,7 @@
     const request=++state.request;Ui.loading('loadDashboard',true,'Ouverture…');Ui.loading('refreshDashboard',true,'Actualisation…');
     google.script.run.withSuccessHandler(data=>{if(request!==state.request)return;state.dashboard=data;renderDashboard(data);document.getElementById('bureauModuleHub').hidden=false;showScreen(state.currentScreen);document.getElementById('accessPanel').hidden=true;document.getElementById('sessionBar').hidden=false;document.getElementById('sessionStatus').textContent='Année '+data.year+' · Mise à jour à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});document.querySelectorAll('[data-protected]').forEach(b=>b.disabled=b.getAttribute('aria-busy')==='true');if(document.getElementById('adminNotice').classList.contains('error'))document.getElementById('adminNotice').hidden=true;Ui.loading('loadDashboard',false);Ui.loading('refreshDashboard',false);syncMemberManagementControls();}).withFailureHandler(error=>{if(request!==state.request)return;state.token='';clearMemberAccess();state.session++;state.dashboard=null;state.reportUrls.clear();state.pending.clear();['generateAll','createEvent'].forEach(id=>Ui.loading(id,false));renderEmptyState();document.getElementById('accessPanel').hidden=false;document.getElementById('sessionBar').hidden=true;Ui.loading('loadDashboard',false);Ui.loading('refreshDashboard',false);document.getElementById('refreshDashboard').disabled=true;Ui.notice('adminNotice',error.message || error);}).getDashboardData(year(),pin());
   }
-  function lockSession(){const token=state.token;state.token='';document.getElementById('bureauModuleHub').hidden=true;document.getElementById('bureauModuleSearch').value='';filterBureauModules();clearIntegrations();clearMemberAccess();state.request++;state.session++;state.dashboard=null;state.reportUrls.clear();state.pending.clear();document.getElementById('adminPin').value='';document.getElementById('adminNotice').hidden=true;document.getElementById('accessPanel').hidden=false;document.getElementById('sessionBar').hidden=true;['loadDashboard','refreshDashboard','generateAll','createEvent'].forEach(id=>Ui.loading(id,false));renderEmptyState();showScreen('applications');document.getElementById('adminPin').focus();if(token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
+  function lockSession(){const token=state.token;state.token='';clearBureauDirectories();document.getElementById('bureauModuleHub').hidden=true;document.getElementById('bureauModuleSearch').value='';filterBureauModules();clearIntegrations();clearMemberAccess();state.request++;state.session++;state.dashboard=null;state.reportUrls.clear();state.pending.clear();document.getElementById('adminPin').value='';document.getElementById('adminNotice').hidden=true;document.getElementById('accessPanel').hidden=false;document.getElementById('sessionBar').hidden=true;['loadDashboard','refreshDashboard','generateAll','createEvent'].forEach(id=>Ui.loading(id,false));renderEmptyState();showScreen('applications');document.getElementById('adminPin').focus();if(token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
   function createEvent(){
     if(!state.dashboard || !pin() || state.eventBusy)return;
     const session=state.session;const payload={templateId:document.getElementById('templateSelect').value,date:document.getElementById('eventDate').value,title:document.getElementById('eventTitle').value,type:document.getElementById('eventType').value,cayenne:document.getElementById('eventCayenne').value,start:document.getElementById('eventStart').value,end:document.getElementById('eventEnd').value,place:document.getElementById('eventPlace').value,comment:document.getElementById('eventComment').value,modalites:document.getElementById('eventModalites').value,active:state.editingEvent?.active!==false,statuses:audienceValues('statuses'),cayennes:audienceValues('cayennes')};
