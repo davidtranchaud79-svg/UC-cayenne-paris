@@ -555,13 +555,15 @@
     const links=Number(s.link_sent||0),legacyPasswords=Number(s.password||0);
     box.innerHTML='<div><strong>Envoi global terminé.</strong><div class="button-row" style="margin-top:8px"><span class="pill green">'+Ui.count(s.sent)+' envoyé'+(s.sent>1?'s':'')+' · code'+(s.sent>1?'s':'')+' temporaire'+(s.sent>1?'s':'')+'</span><span class="pill blue">'+Ui.count(links)+' nouveau'+(links>1?'x':'')+' lien'+(links>1?'s':'')+' envoyé'+(links>1?'s':'')+' · mot de passe conservé</span>'+(legacyPasswords?'<span class="pill blue">'+Ui.count(legacyPasswords)+' ancien'+(legacyPasswords>1?'s':'')+' mot'+(legacyPasswords>1?'s':'')+' de passe non renvoyé'+(legacyPasswords>1?'s':'')+'</span>':'')+'<span class="pill amber">'+Ui.count(s.quota)+' en attente de quota</span><span class="pill amber">'+Ui.count(s.no_email)+' sans email</span><span class="pill amber">'+Ui.count(s.error)+' erreur'+(s.error>1?'s':'')+'</span><span class="pill neutral">'+Ui.count(s.inactive)+' inactif'+(s.inactive>1?'s':'')+'</span></div></div>';
   }
-  function memberCredentialState_(m){
-    if(m.active===false)return 'inactive';
-    if(!/^\S+@[^\s@]+\.[^\s@]+$/.test(String(m.email||'').trim()))return 'no_email';
-    if(['error','quota'].includes(m.delivery?.state))return 'delivery_issue';
-    if(!m.hasCode)return 'no_access';
-    if(m.hasPassword)return 'password';
-    return 'temporary';
+  function memberCredentialFlag_(m,filter){
+    if(filter==='all')return true;
+    if(m.active===false)return filter==='inactive';
+    if(filter==='no_access')return !m.hasCode;
+    if(filter==='temporary')return !!m.hasCode&&!m.hasPassword;
+    if(filter==='password')return !!m.hasCode&&!!m.hasPassword;
+    if(filter==='no_email')return !/^\S+@[^\s@]+\.[^\s@]+$/.test(String(m.email||'').trim());
+    if(filter==='delivery_issue')return ['error','quota'].includes(m.delivery?.state);
+    return false;
   }
   function renderMemberAccess(){
     const query=Ui.normalize(document.getElementById('accessMemberSearch').value),
@@ -569,18 +571,19 @@
       credential=document.getElementById('accessMemberCredentialFilter').value;
     const totals={active:0,inactive:0,no_access:0,temporary:0,password:0,no_email:0,delivery_issue:0};
     state.accessMembers.forEach(m=>{
-      const stage=memberCredentialState_(m);
       totals[m.active===false?'inactive':'active']++;
-      if(stage!=='inactive')totals[stage]++;
+      if(m.active!==false)['no_access','temporary','password','no_email','delivery_issue'].forEach(flag=>{
+        if(memberCredentialFlag_(m,flag))totals[flag]++;
+      });
     });
     document.getElementById('memberAccessSummary').textContent=
       totals.active+' membres actifs · '+totals.password+' mots de passe personnels · '+
       totals.temporary+' codes temporaires · '+totals.no_access+' sans accès · '+
       totals.no_email+' emails à corriger · '+totals.delivery_issue+' envois à vérifier · '+
-      totals.inactive+' membres inactifs.';
+      totals.inactive+' membres inactifs. Certaines alertes peuvent concerner le même membre.';
     const members=state.accessMembers.filter(m=>
       (activity==='all'||(activity==='active'?m.active!==false:m.active===false))&&
-      (credential==='all'||memberCredentialState_(m)===credential)&&
+      memberCredentialFlag_(m,credential)&&
       (!query||Ui.normalize([m.prenom,m.nom,m.email].join(' ')).includes(query)));
     document.getElementById('accessMemberCount').textContent=members.length+' membre(s) affiché(s) sur '+state.accessMembers.length;
     document.getElementById('memberAccessList').innerHTML=members.length?members.map(m=>{
