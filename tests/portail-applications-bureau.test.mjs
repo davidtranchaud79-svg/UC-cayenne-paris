@@ -14,7 +14,7 @@ test('le Bureau propose les applications en première page après identification
   assert.match(html,/renderEmptyState\(\);showScreen\('applications'\)/);
   assert.match(html,/id="bureauModuleSearch"/);
   assert.equal((html.match(/data-hub-group/g)||[]).filter(Boolean).length>=5,true);
-  assert.equal((html.match(/data-hub-card/g)||[]).length,22);
+  assert.equal((html.match(/data-hub-card/g)||[]).length,23);
 });
 
 test('la gestion couvre les principaux modules réels sans confondre comptabilité et diagnostic',()=>{
@@ -29,6 +29,8 @@ test('la gestion couvre les principaux modules réels sans confondre comptabilit
     assert.ok(html.includes(module),'Module absent : '+module);
   }
   assert.match(html,/Caisse \/ Jour J/);
+  assert.match(html,/Accès Caisse \/ Jour J/);
+  assert.match(html,/Raccourci à retrouver/);
   assert.match(html,/Lien à raccorder/);
   assert.match(html,/data-go="integrations"/);
   assert.match(html,/mes applications/i);
