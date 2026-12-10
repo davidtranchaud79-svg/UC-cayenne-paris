@@ -57,7 +57,7 @@
     <div id="publicNotice" class="notice public-notice" role="status" aria-live="polite" hidden></div>
     <section id="memberLogin" class="panel access-panel">
       <div class="access-copy"><span class="access-icon" data-icon="lock"></span><div><h2>Vos rendez-vous, vos réponses.</h2><p>Connectez-vous avec votre mot de passe personnel. Lors du premier accès ou après une réinitialisation, utilisez le code temporaire envoyé par le bureau.</p></div></div>
-      <form id="memberLoginForm" class="access-form"><input class="sr-only" type="text" name="username" autocomplete="username" value="membre-cayenne-paris" tabindex="-1" aria-hidden="true"><div class="field"><label for="memberCode">Mon mot de passe</label><input id="memberCode" name="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" maxlength="80" required><small>Premier accès : utilisez le code temporaire transmis par le bureau.</small></div><button class="btn" id="memberLoginBtn" type="submit">Me connecter <span data-icon="arrow"></span></button><label class="remember-choice"><input id="rememberMember" type="checkbox" checked><span>Garder ma session ouverte sur cet appareil pendant 90 jours.<small>Le gestionnaire de mots de passe du téléphone peut enregistrer votre code séparément. Décochez sur un appareil partagé.</small></span></label></form>
+      <form id="memberLoginForm" class="access-form"><input class="sr-only" type="text" name="username" autocomplete="username" value="membre-cayenne-paris" tabindex="-1" aria-hidden="true"><div class="field"><label for="memberCode">Mon mot de passe</label><input id="memberCode" name="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" maxlength="80" required><button class="text-button" type="button" data-password-toggle="memberCode" aria-pressed="false">Afficher le mot de passe</button><small>Premier accès : utilisez le code temporaire transmis par le bureau.</small></div><button class="btn" id="memberLoginBtn" type="submit">Me connecter <span data-icon="arrow"></span></button><label class="remember-choice"><input id="rememberMember" type="checkbox" checked><span>Garder ma session ouverte sur cet appareil pendant 90 jours.<small>Le gestionnaire de mots de passe du téléphone peut enregistrer votre code séparément. Décochez sur un appareil partagé.</small></span></label></form>
       <button id="showPasswordReset" class="text-button" type="button">Mot de passe oublié ?</button>
       <div id="memberResetPanel" class="panel panel-pad" hidden>
         <form id="memberResetRequestForm" class="access-form">
@@ -69,9 +69,9 @@
         <form id="memberResetConfirmForm" class="access-form" hidden>
           <h3>Choisir un nouveau mot de passe</h3>
           <div class="field"><label for="memberResetEmailConfirm">Adresse email</label><input id="memberResetEmailConfirm" type="email" readonly></div>
-          <div class="field"><label for="memberResetCode">Code reçu par email</label><input id="memberResetCode" type="text" maxlength="14" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required placeholder="XXXX-XXXX-XXXX"></div>
-          <div class="field"><label for="memberResetPassword">Nouveau mot de passe</label><input id="memberResetPassword" type="password" minlength="8" maxlength="80" autocomplete="new-password" required></div>
-          <div class="field"><label for="memberResetPasswordConfirm">Confirmer le nouveau mot de passe</label><input id="memberResetPasswordConfirm" type="password" minlength="8" maxlength="80" autocomplete="new-password" required></div>
+          <div class="field"><label for="memberResetCode">Code reçu par email</label><input id="memberResetCode" type="text" maxlength="19" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required placeholder="XXXX-XXXX-XXXX-XXXX"></div>
+          <div class="field"><label for="memberResetPassword">Nouveau mot de passe</label><input id="memberResetPassword" type="password" minlength="12" maxlength="80" autocomplete="new-password" required><button class="text-button" type="button" data-password-toggle="memberResetPassword" aria-pressed="false">Afficher le mot de passe</button><small id="memberResetPasswordHelp" role="status" aria-live="polite">Au moins 12 caractères. Une phrase personnelle, longue et difficile à deviner, est recommandée.</small></div>
+          <div class="field"><label for="memberResetPasswordConfirm">Confirmer le nouveau mot de passe</label><input id="memberResetPasswordConfirm" type="password" minlength="12" maxlength="80" autocomplete="new-password" required><button class="text-button" type="button" data-password-toggle="memberResetPasswordConfirm" aria-pressed="false">Afficher le mot de passe</button></div>
           <div class="button-row"><button id="memberResetConfirmBtn" class="btn" type="submit">Enregistrer mon nouveau mot de passe</button><button id="memberResetBack" class="text-button" type="button">Changer d’adresse email</button></div>
         </form>
       </div>
@@ -117,7 +117,7 @@
       <section id="memberSettingsPanel" role="tabpanel" aria-labelledby="memberTabSettings" hidden>
         <div class="panel panel-pad">
           <div class="section-head"><div><h2>Paramètres de mon compte</h2><p>Modifiez ici votre mot de passe personnel et votre adresse email.</p></div></div>
-          <form id="memberPasswordForm"><h3 id="memberPasswordTitle">Modifier mon mot de passe</h3><p id="memberPasswordHelp" class="small">Votre nouveau mot de passe remplacera immédiatement l’ancien.</p><div class="fields"><div class="field"><label for="memberNewPassword">Nouveau mot de passe</label><input id="memberNewPassword" type="password" minlength="8" maxlength="80" autocomplete="new-password" required></div><div class="field"><label for="memberNewPasswordConfirm">Confirmer</label><input id="memberNewPasswordConfirm" type="password" minlength="8" maxlength="80" autocomplete="new-password" required></div></div><button id="saveMemberPassword" class="btn secondary" type="submit">Enregistrer mon mot de passe</button></form>
+          <form id="memberPasswordForm"><h3 id="memberPasswordTitle">Modifier mon mot de passe</h3><p id="memberPasswordHelp" class="small">Votre nouveau mot de passe remplacera immédiatement l’ancien.</p><div class="fields"><div class="field"><label for="memberNewPassword">Nouveau mot de passe</label><input id="memberNewPassword" type="password" minlength="12" maxlength="80" autocomplete="new-password" required><button class="text-button" type="button" data-password-toggle="memberNewPassword" aria-pressed="false">Afficher le mot de passe</button><small id="memberNewPasswordHelp" role="status" aria-live="polite">Au moins 12 caractères. Une phrase personnelle, longue et difficile à deviner, est recommandée.</small></div><div class="field"><label for="memberNewPasswordConfirm">Confirmer</label><input id="memberNewPasswordConfirm" type="password" minlength="12" maxlength="80" autocomplete="new-password" required><button class="text-button" type="button" data-password-toggle="memberNewPasswordConfirm" aria-pressed="false">Afficher le mot de passe</button></div></div><button id="saveMemberPassword" class="btn secondary" type="submit">Enregistrer mon mot de passe</button></form>
           <hr>
           <form id="memberOwnEmailForm" class="member-own-email-form"><div class="field"><label for="memberOwnEmail">Mon adresse email</label><input id="memberOwnEmail" type="email" maxlength="200" autocomplete="email" placeholder="nom@exemple.fr"></div><button id="saveOwnEmail" class="btn secondary" type="submit">Mettre à jour mon email</button></form>
         </div>
@@ -152,6 +152,29 @@
   const memberEntryTab='<?= memberInitialTab ?>';
   const state={config:null,drafts:new Map(),dirty:new Set(),busy:false,token:'',remembered:false,storageWarning:false,epoch:0,request:0,requestId:newRequestId(),saveRequests:new Map(),memberTab:'main',pendingMemberTab:['cash','agapes'].includes(memberEntryTab)?memberEntryTab:''};
   const memberSessionKey='uc.member.session',rememberedMemberKey='uc.member.remembered';
+
+  // Les mots de passe restent dans les champs, jamais dans l'URL, ni dans le stockage local.
+  document.querySelectorAll('[data-password-toggle]').forEach(button=>{
+    button.addEventListener('click',()=>{
+      const input=document.getElementById(button.dataset.passwordToggle);
+      if(!input||!['password','text'].includes(input.type))return;
+      const showing=input.type==='password';
+      input.type=showing?'text':'password';
+      button.textContent=showing?'Masquer le mot de passe':'Afficher le mot de passe';
+      button.setAttribute('aria-pressed',String(showing));
+    });
+  });
+  for(const id of ['memberNewPassword','memberResetPassword']){
+    const input=document.getElementById(id),label=document.getElementById(id+'Help');
+    input.addEventListener('input',()=>{
+      const value=input.value;
+      if(!value){label.textContent='Au moins 12 caractères. Une phrase personnelle, longue et difficile à deviner, est recommandée.';return;}
+      label.textContent=value.length<12?'Encore '+(12-value.length)+' caractère(s) pour atteindre le minimum.':
+        value.length<16?'Longueur minimale atteinte. Pour plus de sécurité, préférez une phrase de 16 caractères ou plus.':
+        'Bonne longueur. Évitez les suites de chiffres, les mots évidents et les mots de passe réutilisés.';
+    });
+  }
+
   const form=document.getElementById('presenceForm');
   const choices=['Présent','Absent','Absent excusé'];
   const label=v=>v==='Absent excusé'?'Excusé':v==='Je ne sais pas encore'?'À compléter':v;
