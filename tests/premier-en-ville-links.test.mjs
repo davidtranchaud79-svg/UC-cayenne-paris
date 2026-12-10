@@ -6,11 +6,10 @@ const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 test('Progressions et Entretiens sont proposés dans le hub après connexion du Bureau principal',()=>{
   const html=read('src/Admin.html');
-  const base='https://docs.google.com/spreadsheets/d/1eRFlMc-1-urOFbI6gVQnCNLpaT0ZGv6higxf4rXAI9I/edit';
+  const base='https://script.google.com/macros/s/AKfycbye9uOg4jvz2krAct8z6jwXbw3sBYPccwAvoKR00R0iPcVPGVp9SBwPBme5X2U_DCzuWw/exec';
   assert.match(html,/id="bureauModuleHub"[^>]*hidden/);
-  assert.ok(html.includes(base+'#gid=6400300'));
-  assert.ok(html.includes(base+'#gid=6400103'));
-  assert.ok(html.includes(base+'#gid=6400104'));
+  assert.ok(html.includes(base));
+  assert.doesNotMatch(html.slice(html.indexOf('id="screen-applications"'),html.indexOf('id="screen-dashboard"')),/href="https:\/\/docs\.google\.com\/spreadsheets\/d\//);
   assert.match(html,/Fiches de progression/);
   assert.match(html,/Entretiens des jeunes/);
 });
