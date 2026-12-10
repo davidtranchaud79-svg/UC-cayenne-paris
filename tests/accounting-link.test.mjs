@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-const book = 'https://docs.google.com/spreadsheets/d/1TrHORJaW0mznVEPNIz0_dAJE_RVWv3HWm3TdgODd-R8/edit';
+const book = 'https://script.google.com/macros/s/AKfycby_CbMAz1K0LCpPdtHny881HhFRsLHxqpQUcgadNL-pI1BY15TaVVYwMbenXomfL1KnNQ/exec';
 
-test('Comptabilité ouvre directement le vrai classeur sans passer par Pilotage',()=>{
+test('Comptabilité ouvre directement l’application HTML sans passer par Pilotage',()=>{
   const html=read('src/Admin.html');
   assert.match(html,/id="bureauAccountingLink"/);
   assert.ok(html.includes('href="'+book+'"'));
