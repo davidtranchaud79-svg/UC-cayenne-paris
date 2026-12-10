@@ -11,8 +11,8 @@ test('Progressions et Entretiens sont proposés dans le hub après connexion du 
   assert.ok(html.includes(base+'#gid=6400300'));
   assert.ok(html.includes(base+'#gid=6400103'));
   assert.ok(html.includes(base+'#gid=6400104'));
-  assert.match(html,/>Progressions</);
-  assert.match(html,/>Entretiens</);
+  assert.match(html,/Fiches de progression/);
+  assert.match(html,/Entretiens des jeunes/);
 });
 
 test('la porte publique ne révèle pas les liens du suivi avant le code',()=>{
