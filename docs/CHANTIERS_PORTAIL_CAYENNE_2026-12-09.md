@@ -135,3 +135,11 @@ Aucun partage Drive ni droits des caisses, quittances ou réservations n'est mod
 - Le Listing DG 2027 et le classeur Réservations 2026 restent modifiables par les détenteurs du lien. L’utilisateur avait choisi de conserver les partages existants ; aucune permission n’a été changée.
 
 **Priorités suivantes :** 1) sécuriser et renouveler les codes, confirmer le bon fonctionnement des anciens déploiements ; 2) contrôler puis restreindre les droits directs Google Sheets avec accord ; 3) réparer le HTML « 1er en ville » dans son projet d’origine ; 4) fiabiliser réconciliation membres 2027, banque/SumUp, quittances ; 5) recette mobile et gestion nominative des droits des autres applications.
+
+## Contrôle sécurité et fonctionnement des accès membres
+
+La livraison ajoute une validation des **nouveaux** mots de passe (12–80 caractères, filtrage de valeurs manifestement faibles), un affichage/masquage facultatif, un retour automatique au masquage, ainsi qu’un code de récupération plus long (16 caractères hexadécimaux, 30 min, usage unique). La connexion aux anciens mots de passe reste inchangée et les anciens codes de récupération non expirés demeurent compatibles.
+
+Le panneau d’administration propose des comptes par état (mot de passe, code temporaire, sans accès, adresse e-mail à corriger, échec/retard de délivrance) sans exposer de secrets. L’existence d’un statut « envoyé » ne prouve pas une réception ou une connexion réussie. La lecture est réservée à une session du Bureau principal.
+
+**Recette restante :** vérifier un vrai premier accès, une récupération par e-mail sur un destinataire autorisé, la déconnexion et la restauration de session sur iPhone/Android. Vérifier les quotas, les anciens codes personnels et la cohérence des statuts sans envoi massif de test. L'authentification actuelle par mot de passe seul reste à renforcer cryptographiquement lors d'un chantier dédié, avec préservation des comptes.
