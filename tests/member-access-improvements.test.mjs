@@ -48,3 +48,11 @@ test('le formulaire de récupération accepte seize chiffres hexadécimaux et le
   assert.match(access,/slice\(0, 16\)\.toUpperCase/);
   assert.match(access,/\[A-F0-9\]\{12\}\|\[A-F0-9\]\{16\}/);
 });
+
+test('les mots de passe réapparaissent masqués après déconnexion ou modification',()=>{
+  const html=read('src/Public.html');
+  assert.match(html,/function hideMemberPasswords_\(\)/);
+  assert.match(html,/function lockMember\(revoke\)\{hideMemberPasswords_\(\)/);
+  assert.match(html,/memberPasswordForm'\)\.reset\(\);hideMemberPasswords_\(\)/);
+  assert.match(html,/memberResetConfirmForm'\)\.reset\(\);hideMemberPasswords_\(\)/);
+});
