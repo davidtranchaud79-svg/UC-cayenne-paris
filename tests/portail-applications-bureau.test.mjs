@@ -25,7 +25,7 @@ test('la gestion couvre les principaux modules réels sans confondre comptabilit
     ['bureauQuittancesLink','AKfycbzVb4kWAjBTGmeYbHpZbSHn53sGkZZuMjMOrivvOTKhrJQx0iGGXngAd22o_Z0jJqX-Ow']
   ];
   for(const [id,url] of required){assert.ok(html.includes('id="'+id+'"'));assert.ok(html.includes(url));}
-  for(const module of ['Listing et publipostage','Listing DG 2027','Inventaire des boissons','1er en ville','Suivi rapide','Fiches de progression','Entretiens des jeunes','Baux et contrats','Réservations de chambres','Quittances de loyer','Bureau des jeunes']){
+  for(const module of ['Listing et publipostage','Listing DG 2027','Inventaire des boissons','1er en ville','suivi rapide','Fiches de progression','Entretiens des jeunes','Baux et contrats','Réservations de chambres','Quittances de loyer','Bureau des jeunes']){
     assert.ok(html.includes(module),'Module absent : '+module);
   }
   assert.match(html,/Caisse \/ Jour J/);
