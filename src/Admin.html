@@ -37,13 +37,16 @@
       <div class="session-bar" id="sessionBar" hidden><span class="dot"></span><span id="sessionStatus"></span><button class="text-button" type="button" id="lockSession"><span data-icon="logout"></span>Verrouiller l’espace</button></div>
       <section id="screen-dashboard" class="screen active" aria-label="Vue d’ensemble">
         <section id="bureauModuleHub" class="panel panel-pad" aria-label="Applications du Bureau des compagnons" hidden>
-          <div class="section-head"><div><h2>Applications du Bureau des compagnons</h2><p>Raccourcis affichés après connexion. Les applications conservent leurs propres habilitations.</p></div></div>
+          <div class="section-head"><div><h2>Applications du Bureau des compagnons</h2><p>Ouvrez directement chaque module après connexion. Le centre de contrôle sert uniquement à consulter les raccordements et les anomalies.</p></div></div>
           <div class="button-row">
             <a class="btn secondary" href="https://script.google.com/macros/s/AKfycbye9uOg4jvz2krAct8z6jwXbw3sBYPccwAvoKR00R0iPcVPGVp9SBwPBme5X2U_DCzuWw/exec" target="_blank" rel="noopener noreferrer">1er en ville</a>
             <a class="btn secondary" href="https://docs.google.com/spreadsheets/d/1eRFlMc-1-urOFbI6gVQnCNLpaT0ZGv6higxf4rXAI9I/edit#gid=6400300" target="_blank" rel="noopener noreferrer">Suivi rapide</a>
             <a class="btn secondary" href="https://docs.google.com/spreadsheets/d/1eRFlMc-1-urOFbI6gVQnCNLpaT0ZGv6higxf4rXAI9I/edit#gid=6400103" target="_blank" rel="noopener noreferrer">Progressions</a>
             <a class="btn secondary" href="https://docs.google.com/spreadsheets/d/1eRFlMc-1-urOFbI6gVQnCNLpaT0ZGv6higxf4rXAI9I/edit#gid=6400104" target="_blank" rel="noopener noreferrer">Entretiens</a>
-            <button type="button" class="btn secondary" data-go="integrations">Comptabilité, caisses, quittances et autres modules</button>
+            <a class="btn secondary" id="bureauAccountingLink" href="https://docs.google.com/spreadsheets/d/1TrHORJaW0mznVEPNIz0_dAJE_RVWv3HWm3TdgODd-R8/edit" target="_blank" rel="noopener noreferrer" aria-label="Ouvrir le classeur de comptabilité de la Cayenne">Comptabilité — ouvrir le classeur</a>
+            <a class="btn secondary" id="bureauCashCompanionLink" href="https://script.google.com/macros/s/AKfycbzTS0RWNH3Ll1eLxMFjhZMk6Yh6L9E7hc5CteleoSzptLvojRG0u0k7vkbdLYOUv3Dk/exec?page=compagnons" target="_blank" rel="noopener noreferrer">Caisse des compagnons</a>
+            <a class="btn secondary" id="bureauQuittancesLink" href="https://script.google.com/macros/s/AKfycbzVb4kWAjBTGmeYbHpZbSHn53sGkZZuMjMOrivvOTKhrJQx0iGGXngAd22o_Z0jJqX-Ow/exec" target="_blank" rel="noopener noreferrer">Quittances de loyer</a>
+            <button type="button" class="btn secondary" data-go="integrations">Contrôle des autres applications</button>
             <a class="btn secondary" href="https://davidtranchaud79-svg.github.io/UC-cayenne-paris/outils-compagnons.html" target="_blank" rel="noopener noreferrer">Mes anciens raccourcis chiffrés</a>
           </div>
           <p class="small">Les raccourcis locaux chiffrés restent conservés dans le navigateur où ils avaient été enregistrés. Leur page ne remplace pas l’authentification de chaque application.</p>
