@@ -183,8 +183,8 @@ test('forgotten password recovery is email-based, rate-limited and changes the p
   assert.equal(sent.length,1);
   assert.equal(sent[0].subject,'Réinitialisation de votre mot de passe — Cayenne de Paris');
   assert.match(sent[0].body,/mot de passe actuel reste valable/);
-  const recovery=(sent[0].body.match(/[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}/)||[])[0];
-  assert.ok(recovery);
+  const recovery=(sent[0].body.match(/(?:[A-F0-9]{4}-){3}[A-F0-9]{4}/)||[])[0];
+  assert.ok(recovery);assert.equal(recovery.replace(/-/g,'').length,16,'new recovery codes have 64 bits of randomness');
   assert.equal(c.loginMember('AncienMotDePasse2026').profile.prenom,'Camille','request alone must not invalidate the current password');
   const again=c.requestMemberPasswordReset('camille@example.test');
   assert.equal(again.message,requested.message);
@@ -383,7 +383,7 @@ test('member can replace a temporary code with a personal password while legacy 
   assert.throws(()=>c.loginMember(temporary),/incorrect|désactivé/);
   const login=c.loginMember('MonMotDePasse2026',false);assert.equal(login.mustChoosePassword,false);
   assert.equal(c.assertMember_(login.token).Prenom,'Camille');
-  assert.throws(()=>c.setMemberPassword('court','court',login.token),/entre 8 et 80/);
+  assert.throws(()=>c.setMemberPassword('court','court',login.token),/entre 12 et 80/);
   assert.throws(()=>c.setMemberPassword('AutreMotDePasse','different',login.token),/correspondent pas/);
 });
 
@@ -452,4 +452,23 @@ test('member creation still rejects formula-like inputs, invalid fields and dupl
     assert.deepEqual([...props],beforeProps);
     assert.equal(sent.length,0);
   }
+});
+
+test('nouveaux mots de passe : douze caractères minimum, rejet des valeurs banales et compatibilité des anciens accès',()=>{
+  const {c,issue}=fixture();
+  const temp=issue(),token=c.loginMember(temp).token;
+  assert.throws(()=>c.setMemberPassword('Court2026','Court2026',token),/entre 12 et 80/);
+  assert.throws(()=>c.setMemberPassword('123456789012','123456789012',token),/prévisible/);
+  assert.throws(()=>c.setMemberPassword('motdepasse1234','motdepasse1234',token),/prévisible/);
+
+  const ok=c.setMemberPassword('Phrase Secret 2027','Phrase Secret 2027',token);
+  assert.equal(ok.ok,true);
+  assert.equal(c.loginMember('Phrase Secret 2027').profile.prenom,'Camille');
+});
+
+test('la normalisation des codes accepte les demandes précédentes non expirées, mais rejette les formats inattendus',()=>{
+  const {c}=fixture();
+  assert.equal(c.normalizePasswordResetCode_('AAAA-BBBB-CCCC'),'AAAABBBBCCCC');
+  assert.equal(c.normalizePasswordResetCode_('AAAA-BBBB-CCCC-DDDD'),'AAAABBBBCCCCDDDD');
+  assert.equal(c.normalizePasswordResetCode_('AAAA-BBBB-CCCC-DDD'),'');
 });
