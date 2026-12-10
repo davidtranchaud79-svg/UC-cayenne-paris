@@ -202,3 +202,19 @@ Le déclencheur demande un passage toutes les cinq minutes : rappel la veille en
 Le journal conserve les états `ATTENTE`, `SANS_EMAIL`, `EN_COURS`, `ENVOYE`, `A_VERIFIER` et `ANNULE`. `ENVOYE` signifie que Google a accepté le message, pas une preuve de réception. Les entrées `EN_COURS` ou `A_VERIFIER` ne sont jamais renvoyées automatiquement après une erreur ambiguë : vérifier les exécutions et la remise du mail avant toute relance manuelle. Une erreur d’envoi ne supprime pas les réponses enregistrées.
 
 Pour arrêter les mails, le propriétaire exécute `desactiverMails`. Le journal reste conservé. Les tests utilisent un service mail simulé : aucun message n’est envoyé à des membres réels.
+
+
+## Améliorations accès membres — décembre 2026
+
+L’accès membre utilise un code temporaire individuel envoyé par le Bureau, puis un mot de passe choisi par le membre. Les sessions mémorisées sont facultatives (90 jours, révocables) et le lien « Mot de passe oublié ? » envoie un code à usage unique et à durée limitée à l’adresse de la fiche membre.
+
+**Dernières améliorations sans changement des mots de passe existants :**
+
+- Les **nouveaux** mots de passe (création, remplacement, réinitialisation) demandent au moins **12 caractères** (maximum 80). Certains mots de passe manifestement prévisibles sont refusés. Les anciens mots de passe de 8 caractères continuent d’ouvrir leur session.
+- Les formulaires proposent « Afficher / masquer » le mot de passe et une aide de longueur. La visibilité est automatiquement rétablie en mode masqué après enregistrement et déconnexion.
+- Les nouveaux codes de récupération ont **16 caractères hexadécimaux** (4 groupes), restent valables **30 minutes** et sont utilisables **une seule fois**. Les anciens codes de 12 caractères encore valides restent acceptés jusqu’à expiration.
+- Dans **Bureau des compagnons → Ajouter / supprimer**, les indicateurs calculés à partir des membres affichent séparément : mot de passe personnel, code temporaire, accès non créé, adresse email à corriger, envoi échoué ou quota atteint, compte inactif. Les filtres aident à retrouver les dossiers concernés sans renvoyer les codes à tout le monde.
+- Le bouton « Envoyer tous les codes d’accès » conserve ses contrôles existants de quota, reprise de campagne et non-remplacement des mots de passe personnels déjà choisis.
+
+**Limites à ne pas masquer :** le statut de Gmail « envoyé » ne démontre pas la réception du message ; le tableau indique uniquement des états techniques et non une preuve que chaque membre s’est connecté. La solution actuelle gère ses identifiants par hashes dans les propriétés du script ; une évolution vers une authentification Google/OAuth ou un schéma de vérification de mot de passe plus résistant à une attaque hors ligne, avec migration des identifiants, reste souhaitable et devra être testée avant déploiement.
+
