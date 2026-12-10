@@ -9,9 +9,9 @@ test('Comptabilité ouvre directement le vrai classeur sans passer par Pilotage'
   const html=read('src/Admin.html');
   assert.match(html,/id="bureauAccountingLink"/);
   assert.ok(html.includes('href="'+book+'"'));
-  assert.match(html,/Comptabilité — ouvrir le classeur/);
+  assert.match(html,/Comptabilité générale/);
   assert.doesNotMatch(html,/data-go="integrations">Comptabilité,/);
-  assert.match(html,/data-go="integrations">Contrôle des autres applications/);
+  assert.match(html,/Pilotage des applications/);
   assert.match(html,/id="integrationOpenAccounting"/);
   assert.match(html,/Ouvrir directement la comptabilité/);
 });
@@ -24,7 +24,7 @@ test('Le lien comptable n’apparaît que dans le hub après connexion',()=>{
   assert.ok(!gate.includes(book));
 });
 
-test('Un ancien favori #finance ouvre le tableau de bord, pas le diagnostic',()=>{
+test('Un ancien favori #finance ouvre les applications, pas le diagnostic',()=>{
   const gate=read('bureau.html');
   assert.match(gate,/legacySections=\['#finance','#locatif','#premier-en-ville'\]/);
   assert.match(gate,/location\.hash==='#integrations'\?'#integrations':''/);
