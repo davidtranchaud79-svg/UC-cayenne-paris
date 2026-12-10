@@ -15,7 +15,9 @@
       const destination="https://script.google.com/macros/s/AKfycbwRbj-nFZWsktiKDQoc_l1dey_IKIe_QVi1ptfQtnHKlCZ3DxuF3EMTNdZbntT_3lTH2w/exec?page=admin";
       try{
         if(location.hash==='#bureau-jeunes'){location.replace('bureau-jeunes.html');return;}
-        const suffix=['#finance','#locatif','#premier-en-ville','#integrations'].includes(location.hash)?'#integrations':'';
+        const legacySections=['#finance','#locatif','#premier-en-ville'];
+        // Les anciens favoris « Comptabilité » retrouvent le tableau de bord et ses liens directs.
+        const suffix=location.hash==='#integrations'?'#integrations':'';
         location.replace(destination+suffix);
       }catch(_){ /* Le lien de secours reste disponible sans script. */ }
     })();
