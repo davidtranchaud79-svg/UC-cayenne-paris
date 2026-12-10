@@ -14,13 +14,13 @@ test('le Bureau propose les applications en première page après identification
   assert.match(html,/renderEmptyState\(\);showScreen\('applications'\)/);
   assert.match(html,/id="bureauModuleSearch"/);
   assert.equal((html.match(/data-hub-group/g)||[]).filter(Boolean).length>=5,true);
-  assert.equal((html.match(/data-hub-card/g)||[]).length,23);
+  assert.equal((html.match(/data-hub-card/g)||[]).length,24);
 });
 
 test('la gestion couvre les principaux modules réels sans confondre comptabilité et diagnostic',()=>{
   const html=read('src/Admin.html');
   const required=[
-    ['bureauAccountingLink','1TrHORJaW0mznVEPNIz0_dAJE_RVWv3HWm3TdgODd-R8'],
+    ['bureauAccountingLink','AKfycby_CbMAz1K0LCpPdtHny881HhFRsLHxqpQUcgadNL-pI1BY15TaVVYwMbenXomfL1KnNQ'],
     ['bureauCashCompanionLink','AKfycbzTS0RWNH3Ll1eLxMFjhZMk6Yh6L9E7hc5CteleoSzptLvojRG0u0k7vkbdLYOUv3Dk'],
     ['bureauQuittancesLink','AKfycbzVb4kWAjBTGmeYbHpZbSHn53sGkZZuMjMOrivvOTKhrJQx0iGGXngAd22o_Z0jJqX-Ow']
   ];
