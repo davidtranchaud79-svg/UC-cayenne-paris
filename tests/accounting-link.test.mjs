@@ -12,6 +12,8 @@ test('Comptabilité ouvre directement le vrai classeur sans passer par Pilotage'
   assert.match(html,/Comptabilité — ouvrir le classeur/);
   assert.doesNotMatch(html,/data-go="integrations">Comptabilité,/);
   assert.match(html,/data-go="integrations">Contrôle des autres applications/);
+  assert.match(html,/id="integrationOpenAccounting"/);
+  assert.match(html,/Ouvrir directement la comptabilité/);
 });
 
 test('Le lien comptable n’apparaît que dans le hub après connexion',()=>{
