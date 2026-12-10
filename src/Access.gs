@@ -48,8 +48,13 @@ function credentialCandidates_(value) {
 }
 function validateMemberPassword_(value) {
   const password = String(value == null ? '' : value);
-  if (password.length < 8 || password.length > 80) throw new Error('Le mot de passe doit contenir entre 8 et 80 caractères.');
+  if (password.length < 12 || password.length > 80) throw new Error('Le nouveau mot de passe doit contenir entre 12 et 80 caractères.');
   if (/^\s|\s$/.test(password)) throw new Error('Le mot de passe ne doit pas commencer ou finir par un espace.');
+  if (/\p{Cc}/u.test(password)) throw new Error('Le mot de passe contient un caractère interdit.');
+  if (/^(.)\1{11,}$/u.test(password) || /^(?:0123456789|1234567890|abcdefghij|azertyuiop|qwertyuiop)/i.test(password) ||
+      /^(?:motdepasse|password|password123|bienvenue|cayenne|compagnon)(?:[\W_\d]*)$/i.test(password)) {
+    throw new Error('Ce mot de passe est trop prévisible. Choisissez une phrase personnelle d’au moins 12 caractères.');
+  }
   return password;
 }
 function memberProfile_(member) {
@@ -104,7 +109,8 @@ function passwordResetMessage_() {
 function normalizePasswordResetEmail_(value) { return clean_(value).toLowerCase(); }
 function normalizePasswordResetCode_(value) {
   const code = String(value == null ? '' : value).toUpperCase().replace(/[\s-]/g, '');
-  return /^[A-F0-9]{12}$/.test(code) ? code : '';
+  // Maintien temporaire des anciens codes de 12 caractères jusqu’à leur expiration.
+  return /^(?:[A-F0-9]{12}|[A-F0-9]{16})$/.test(code) ? code : '';
 }
 function passwordResetTokenKey_(hash) { return 'uc.password.reset.token.' + hash; }
 function passwordResetRateKey_(key) { return 'uc.password.reset.rate.' + accessHash_(clean_(key)); }
@@ -158,7 +164,7 @@ function requestMemberPasswordReset(email) {
     if ((rate.lastAt && now - rate.lastAt < 15 * 60 * 1000) || rate.count >= 5) return {throttled:true};
     if (MailApp.getRemainingDailyQuota && MailApp.getRemainingDailyQuota() < 1) return {unavailable:true};
     prunePasswordResetTokens_(key);
-    const raw = Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
+    const raw = Utilities.getUuid().replace(/-/g, '').slice(0, 16).toUpperCase();
     const hash = accessHash_('RESET:' + raw), tokenKey = passwordResetTokenKey_(hash);
     props.setProperty(tokenKey, JSON.stringify({key:key, address:address, expires:now + 30 * 60 * 1000}));
     return {key:key, address:address, code:raw.match(/.{4}/g).join('-'), tokenKey:tokenKey, rateKey:rateKey, rate:rate};
