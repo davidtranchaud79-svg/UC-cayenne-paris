@@ -242,4 +242,66 @@ input,select,textarea{min-width:0}
 .integration-card p{font-size:13px;line-height:1.55;margin:0;overflow-wrap:anywhere}
 .integration-card a{margin-top:auto;max-width:100%;white-space:normal}
 @media(max-width:600px){.integrations-grid{grid-template-columns:1fr}.integration-card{padding:16px}}
+
+/* Applications du Bureau des compagnons — lancement mobile et ordinateur */
+#screen-applications{max-width:1280px;margin:0 auto}
+.hub-welcome{background:radial-gradient(circle at 93% 20%,rgba(208,169,105,.26) 0%,transparent 42%),linear-gradient(115deg,#4a1b2b 0%,#762337 61%,#8d3948 100%);border-radius:24px;padding:35px 40px;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:26px;position:relative;overflow:hidden;isolation:isolate;box-shadow:0 12px 30px rgba(67,28,40,.12)}
+.hub-welcome:after{content:"";position:absolute;right:-75px;bottom:-155px;width:330px;height:330px;border:1px solid rgba(255,255,255,.2);border-radius:50%;pointer-events:none}
+.hub-welcome-copy{position:relative;z-index:1;min-width:0}
+.hub-kicker{display:inline-flex;align-items:center;gap:7px;letter-spacing:1.55px;font-weight:750;text-transform:uppercase;font-size:10px;color:#f6dbaa}
+.hub-kicker .icon{width:15px;height:15px}
+.hub-welcome h2{color:#fff;font:normal clamp(27px,3vw,39px)/1.13 Georgia,"Times New Roman",serif;margin:13px 0 11px;letter-spacing:-.7px}
+.hub-welcome p{font-size:13px;color:#f2dfe5;max-width:555px;line-height:1.7}
+.hub-emblem{display:grid;place-items:center;flex:none;width:110px;height:110px;border:1px solid #ffffff3a;border-radius:26px;background:#ffffff13;transform:rotate(-8deg)}
+.hub-emblem .icon{width:52px;height:52px;transform:rotate(8deg);color:#e6c187}
+.hub-shortcuts{display:flex;gap:10px;flex-wrap:wrap;margin-top:23px}
+.hub-shortcuts a,.hub-shortcuts button{min-height:44px;border-radius:9px;padding:10px 15px;display:inline-flex;align-items:center;justify-content:center;gap:9px;font-size:13px;font-weight:700;text-decoration:none}
+.hub-shortcuts .icon{width:16px;height:16px}
+.hub-hero-link{background:#fff;color:#5c2434;border:1px solid #fff}
+.hub-hero-link:hover{background:#f8eae8;text-decoration:none}
+.hub-hero-ghost{background:transparent;color:#fff;border:1px solid #ffffff80}
+.hub-hero-ghost:hover{background:#ffffff1a}
+.hub-toolbar{display:flex;justify-content:space-between;gap:18px;align-items:center;margin:25px 0 12px}
+.hub-toolbar p{font-size:12px;white-space:nowrap}
+.hub-search-wrap{position:relative;flex:1;min-width:0;max-width:570px}
+.hub-search-wrap>[data-icon]{position:absolute;left:15px;top:15px;display:flex;color:#8a7b83}
+.hub-search-wrap .icon{width:18px;height:18px}
+.hub-search-wrap input{height:50px;border-radius:12px;background:#fff;padding-left:44px;border-color:#e4d9d7;box-shadow:0 3px 15px #27152104;font-size:14px}
+.hub-groups{display:grid;gap:22px;margin-top:19px}
+.hub-group{background:#fff;border:1px solid #e6dfdc;border-radius:19px;padding:25px;box-shadow:0 5px 16px #2b161606}
+.hub-group-head{display:flex;align-items:center;gap:13px;margin-bottom:19px}
+.hub-group-icon{width:44px;height:44px;display:grid;place-items:center;flex:none;border-radius:12px;background:#f6ecef;color:var(--wine)}
+.hub-group-icon .icon{width:22px;height:22px}
+.hub-group-eyebrow{display:block;color:#9f7d66;font-weight:750;letter-spacing:1.1px;font-size:10px;text-transform:uppercase}
+.hub-group-head h3{margin:4px 0;font:normal 23px/1.2 Georgia,"Times New Roman",serif;color:#3b3038}
+.hub-group-head p{font-size:12px}
+.hub-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.hub-app-card{appearance:none;display:flex;align-items:flex-start;gap:11px;width:100%;min-height:142px;padding:19px 15px;border:1px solid #e8e2df;background:#fcfbfa;border-radius:14px;text-decoration:none;text-align:left;color:#343139;cursor:pointer;transition:box-shadow .16s,border-color .16s,background .16s,transform .16s}
+.hub-app-card:hover{border-color:#c49ca9;background:#fff;box-shadow:0 10px 20px #5c27351a;transform:translateY(-2px);text-decoration:none}
+.hub-app-card:active{transform:translateY(0)}
+.hub-app-card:focus-visible{outline:3px solid #b68b49;outline-offset:3px}
+.hub-app-icon{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:11px;background:#f4e7ec;color:var(--wine)}
+.hub-app-icon .icon{width:20px;height:20px}
+.hub-app-text{min-width:0;display:grid;gap:6px;flex:1}
+.hub-app-text strong{font-size:14px;line-height:1.4;color:#332c32;letter-spacing:-.1px}
+.hub-app-text>span{display:block;font-size:11.5px;line-height:1.55;color:#777179}
+.hub-app-status{display:inline-block;width:fit-content;font-size:10px;padding:3px 7px;border-radius:5px;background:#f6efdb;color:#815f23;font-weight:700;line-height:1.4}
+.hub-app-go{color:#a68e96;margin-top:8px;flex:none}
+.hub-app-go .icon{width:15px;height:15px}
+.hub-app-featured{background:#fffaf0;border-color:#dac18c}
+.hub-app-featured .hub-app-icon{background:#f3e5c4;color:#7e542b}
+.hub-app-pending{border-style:dashed;background:#faf9f7}
+.hub-empty{text-align:center;border:1px dashed #dcc9cf;border-radius:14px;padding:25px;color:#695a62;margin-top:16px}
+.hub-footer-note{display:flex;align-items:flex-start;gap:8px;margin:23px 4px 5px;font-size:11px;line-height:1.7}
+.hub-footer-note .icon{width:16px;height:16px;margin-top:1px;flex:none;color:#916875}
+#accessPanel{border:1px solid #e7d4d7;border-top:4px solid var(--wine);background:linear-gradient(125deg,#fff,#fbf3f4);box-shadow:0 12px 30px #4f24340c}
+#accessPanel .access-icon{background:#f0dce4}
+#accessPanel .access-copy h2{font-size:clamp(23px,2.3vw,29px)}
+#accessPanel .access-form>.field>input{border-color:#bdadb3}
+@media(min-width:1450px){.hub-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1180px){.hub-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.hub-welcome{padding:27px 29px}}
+@media(max-width:700px){.hub-welcome{padding:26px 22px;border-radius:18px}.hub-emblem{display:none}.hub-welcome h2{font-size:30px}.hub-groups{gap:16px}.hub-group{padding:20px 16px}.hub-group-head h3{font-size:21px}.hub-cards{grid-template-columns:1fr;gap:9px}.hub-app-card{min-height:92px;padding:15px 13px}.hub-toolbar{display:block;margin:20px 0 10px}.hub-toolbar p{margin:7px 3px}.hub-search-wrap{max-width:none}.hub-group-head{align-items:flex-start}}
+@media(max-width:390px){.hub-welcome h2{font-size:26px}.hub-shortcuts{display:grid}.hub-shortcuts a,.hub-shortcuts button{width:100%}.hub-app-text strong{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.hub-app-card{transition:none}.hub-app-card:hover{transform:none}}
+
 </style>
