@@ -231,3 +231,21 @@ Les cartes sont recherchables, adaptées aux écrans mobiles et accessibles au c
 Les permissions propres à chaque Google Sheet/App Script restent applicables : le code du Bureau n’accorde pas automatiquement le droit de consulter la comptabilité ou les entretiens. Sur iPhone, utiliser Safari/Chrome avec le compte Google habilité pour l’outil visé ; l’ouverture depuis le navigateur intégré à une autre application peut utiliser un autre compte.
 
 La modification ne touche ni aux fichiers financiers, ni aux codes et mots de passe, ni aux autorisations de partage. Les validations GitHub Actions contrôlent la navigation, la présence des principaux liens et la recherche, mais **pas** le comportement métier ni les accès sur un téléphone réel.
+
+
+## Interface HTML uniquement — portail Bureau, 10 décembre 2026
+
+À la demande de la Cayenne, la page **Mes applications** n'envoie plus sur des onglets Google Sheets. L'utilisateur ouvre les applications HTML existantes, ou les répertoires HTML créés dans l'espace authentifié du Bureau principal ; les tableurs demeurent les bases de données internes.
+
+Raccordements établis à partir des liens déjà enregistrés dans les classeurs sources :
+- Comptabilité générale : application Apps Script `/exec` citée dans `ACCUEIL!B12` du classeur comptable.
+- SumUp : route HTML `/exec?module=sumup` citée dans `ACCUEIL!B27` du même classeur.
+- Publipostage : répertoire Contacts HTML interne et interface de mouvements Apps Script `/exec` citée dans `Instructions!B26`.
+- Listing DG 2027 : nouveau répertoire HTML **en lecture seule**, adossé à `listing 2027 dg` (sans mutation des données).
+- Suivi 1er en ville, progression et entretiens : l'application Apps Script d'origine déjà enregistrée dans `Accueil!B5`, sans lien vers le tableur. Les boutons Progressions/Entretiens de **cette application externe** restent à vérifier/corriger ; leur affichage fonctionnel n'est pas garanti.
+- Caisses des compagnons, inventaire, quittances, baux, réservations : URLs d'applications HTML existantes conservées.
+- Caisse/Jour J et son gestionnaire : les liens de production ne sont pas publiés dans le dépôt. Le portail oriente vers les raccourcis chiffrés historiques propres au navigateur ; ce n'est pas un déploiement autonome validé de bout en bout.
+
+Les appels `getBureauDirectory(kind,token)` pour `dg` et `contacts` imposent d'abord la **session Bureau principal**, lisent uniquement les données des registres sources, exposent une sélection limitée des champs et ne réalisent aucune écriture. Les résultats HTML sont affichés avec `textContent`, la recherche ne modifie pas les données et le contenu du navigateur est vidé au verrouillage. Le registre privé `INTEGRATIONS_CAYENNE` conserve les identifiants Sheets pour les vérifications, mais ses trois URLs d'application (publipostage, DG 2027, comptabilité) pointent désormais sur les interfaces HTML. Le diagnostic ne propose plus « Ouvrir le module » pour les URLs `docs.google.com`.
+
+Les versions et les tests automatiques du portail ne prouvent pas la capacité des autres projets Apps Script à authentifier le compte Google actuel. Les programmes Comptabilité, SumUp, Mouvements et Suivi des jeunes doivent encore être essayés avec des comptes réellement habilités sur iPhone/Android. Pour les deux listings, la fonction de consultation HTML est opérationnelle en code et testée ; l'édition par HTML sera un chantier distinct. Aucune saisie comptable, fiche de membre ou permission Google n'a été modifiée pendant ce raccordement.
