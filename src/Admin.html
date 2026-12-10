@@ -52,7 +52,7 @@
           </div>
           <div class="hub-toolbar">
             <div class="hub-search-wrap"><span data-icon="search" aria-hidden="true"></span><label class="sr-only" for="bureauModuleSearch">Rechercher une application</label><input id="bureauModuleSearch" type="search" autocomplete="off" placeholder="Rechercher une application, une caisse, un document…" aria-controls="hubGroups"></div>
-            <p id="bureauModuleCount" role="status" aria-live="polite">21 accès répertoriés</p>
+            <p id="bureauModuleCount" role="status" aria-live="polite">22 accès répertoriés</p>
           </div>
           <div id="hubGroups" class="hub-groups">
             <section class="hub-group" data-hub-group aria-labelledby="hub-quotidien-title">
@@ -88,6 +88,7 @@
               <div class="hub-group-head"><div class="hub-group-icon" aria-hidden="true"><span data-icon="settings"></span></div><div><span class="hub-group-eyebrow">05 · Configuration</span><h3 id="hub-outils-title">Outils et accès</h3><p>Administration des applications et raccourcis personnels.</p></div></div>
               <div class="hub-cards"><button type="button" class="hub-app-card" data-hub-card data-hub-search="Pilotage des applications Vérifier les raccordements et les anomalies techniques. pilotage administration test module technique" data-go="integrations"><span class="hub-app-icon" aria-hidden="true"><span data-icon="settings"></span></span><span class="hub-app-text"><strong>Pilotage des applications</strong><span>Vérifier les raccordements et les anomalies techniques.</span></span><span class="hub-app-go" aria-hidden="true"><span data-icon="arrow"></span></span></button>
               <button type="button" class="hub-app-card" data-hub-card data-hub-search="Sécurité et accès Codes des bureaux et droits des membres. code mot de passe sécurité accès droits membres" data-go="settings"><span class="hub-app-icon" aria-hidden="true"><span data-icon="lock"></span></span><span class="hub-app-text"><strong>Sécurité et accès</strong><span>Codes des bureaux et droits des membres.</span></span><span class="hub-app-go" aria-hidden="true"><span data-icon="arrow"></span></span></button>
+              <a class="hub-app-card hub-app-pending" data-hub-card data-hub-search="Gestion des accès Caisse Jour J autorisations responsables comptes Google accès utilisateurs" href="https://davidtranchaud79-svg.github.io/UC-cayenne-paris/outils-compagnons.html#finance" target="_blank" rel="noopener noreferrer" aria-label="Retrouver le raccourci privé de gestion des accès Caisse Jour J"><span class="hub-app-icon" aria-hidden="true"><span data-icon="lock"></span></span><span class="hub-app-text"><strong>Accès Caisse / Jour J</strong><span>Gérer les autorisations de ce module depuis le raccourci privé existant.</span><small class="hub-app-status">Raccourci à retrouver</small></span><span class="hub-app-go" aria-hidden="true"><span data-icon="external"></span></span></a>
               <a class="hub-app-card" data-hub-card data-hub-search="Mes anciens raccourcis Retrouver les liens chiffrés enregistrés sur cet appareil. raccourcis coffre local finance accès" href="https://davidtranchaud79-svg.github.io/UC-cayenne-paris/outils-compagnons.html" target="_blank" rel="noopener noreferrer" aria-label="Ouvrir Mes anciens raccourcis"><span class="hub-app-icon" aria-hidden="true"><span data-icon="lock"></span></span><span class="hub-app-text"><strong>Mes anciens raccourcis chiffrés</strong><span>Retrouver les liens chiffrés enregistrés sur cet appareil.</span><small class="hub-app-status">Selon l’appareil</small></span><span class="hub-app-go" aria-hidden="true"><span data-icon="external"></span></span></a>
               <a class="hub-app-card" data-hub-card data-hub-search="Bureau des jeunes Ouvrir l’autre bureau avec son propre code. bureau jeunes compte" href="https://davidtranchaud79-svg.github.io/UC-cayenne-paris/bureau-jeunes.html" target="_blank" rel="noopener noreferrer" aria-label="Ouvrir Bureau des jeunes"><span class="hub-app-icon" aria-hidden="true"><span data-icon="users"></span></span><span class="hub-app-text"><strong>Bureau des jeunes</strong><span>Ouvrir l’autre bureau avec son propre code.</span><small class="hub-app-status">Code distinct</small></span><span class="hub-app-go" aria-hidden="true"><span data-icon="external"></span></span></a></div>
             </section>
@@ -451,7 +452,7 @@
       });
       group.hidden=matching===0;
     });
-    document.getElementById('bureauModuleCount').textContent=shown+' accès'+(shown>1?'':'')+' affiché'+(shown>1?'s':'')+' sur 21';
+    document.getElementById('bureauModuleCount').textContent=shown+' accès'+(shown>1?'':'')+' affiché'+(shown>1?'s':'')+' sur 22';
     document.getElementById('hubNoMatches').hidden=shown!==0;
   }
   document.getElementById('bureauModuleSearch').addEventListener('input',filterBureauModules);
