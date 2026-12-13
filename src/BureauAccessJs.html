@@ -1,5 +1,5 @@
 <script>
-const bureauAccessState={profiles:[],catalog:[],policy:null,selected:'',request:0,busy:false,loaded:false};
+const bureauAccessState={profiles:[],catalog:[],policy:null,selected:'',request:0,busy:false,loaded:false,invitationChoiceTouched:false};
 function isBureauAdministrator(){return !!state.token&&state.bureauAuth?.administrator===true;}
 function bureauCan(module,mode='read'){
   if(!state.token)return false;
@@ -51,11 +51,13 @@ function applyBureauPermissions(){
 }
 function clearBureauAccessCode(){const field=document.getElementById('bureauAccessCode');if(field)field.value='';const panel=document.getElementById('bureauAccessCodePanel');if(panel)panel.hidden=true;}
 function clearBureauAccessAdmin(){
-  bureauAccessState.request++;bureauAccessState.profiles=[];bureauAccessState.catalog=[];bureauAccessState.policy=null;bureauAccessState.selected='';bureauAccessState.busy=false;bureauAccessState.loaded=false;clearBureauAccessCode();
+  bureauAccessState.request++;bureauAccessState.profiles=[];bureauAccessState.catalog=[];bureauAccessState.policy=null;bureauAccessState.selected='';bureauAccessState.busy=false;bureauAccessState.loaded=false;bureauAccessState.invitationChoiceTouched=false;clearBureauAccessCode();
   document.getElementById('bureauAccessPeople').replaceChildren();document.getElementById('bureauAccessModules').replaceChildren();
   document.getElementById('bureauAccessSearch').value='';document.getElementById('bureauAccessCount').textContent='';
   document.getElementById('bureauAccessWorkspace').hidden=true;document.getElementById('bureauAccessEditor').hidden=true;document.getElementById('bureauAccessCredentials').hidden=true;document.getElementById('bureauAccessEmpty').hidden=false;
-  document.getElementById('bureauAccessNotice').hidden=true;document.getElementById('bureauAccessIntro').textContent='Ouvrez une session administrateur pour consulter les profils.';
+  document.getElementById('bureauAccessNotice').hidden=true;document.getElementById('bureauAccessNotice').textContent='';document.getElementById('bureauAccessIntro').textContent='Ouvrez une session administrateur pour consulter les profils.';
+  ['bureauAccessName','bureauAccessIdentity','bureauAccessCredentialStatus','bureauAccessInvitationAddress','bureauAccessInvitationStatus','bureauAccessInvitationDetail','bureauAccessInvitationHint'].forEach(id=>{document.getElementById(id).textContent='';});
+  document.getElementById('bureauAccessSendInvitation').checked=false;document.getElementById('bureauAccessCodeOptions').open=false;
   document.getElementById('bureauAccessRefresh').disabled=true;
 }
 function bureauAccessFailure(error){
@@ -90,16 +92,56 @@ function renderBureauAccessPeople(){
   if(!profiles.length){const empty=document.createElement('p');empty.className='small';empty.textContent='Aucune personne ne correspond à la recherche.';root.appendChild(empty);}
 }
 function selectedBureauAccessProfile(){return bureauAccessState.profiles.find(profile=>profile.key===bureauAccessState.selected)||null;}
+function bureauAccessDraft(){
+  const enabled=document.getElementById('bureauAccessEnabled').checked,administrator=enabled&&document.getElementById('bureauAccessAdministrator').checked,modules={};
+  if(enabled&&!administrator)document.querySelectorAll('[data-access-module-choice]').forEach(select=>{if(select.value)modules[select.dataset.accessModuleChoice]=select.value;});
+  const youthEnabled=document.getElementById('bureauAccessYouthEnabled').checked,rights=youthEnabled?Array.from(document.querySelectorAll('[data-access-youth-right]:checked'),input=>input.dataset.accessYouthRight):[];
+  return {bureau:{enabled,administrator,modules},youth:{enabled:youthEnabled,rights}};
+}
+function bureauAccessRightsChanged(profile){
+  const normalized=value=>{
+    const bureau=value.bureau||{},youth=value.youth||{},modules={};
+    if(bureau.enabled&&!bureau.administrator)Object.keys(bureau.modules||{}).sort().forEach(key=>{if(bureau.modules[key])modules[key]=bureau.modules[key];});
+    return JSON.stringify({bureau:{enabled:bureau.enabled===true,administrator:bureau.enabled===true&&bureau.administrator===true,modules},youth:{enabled:youth.enabled===true,rights:youth.enabled===true?(youth.rights||[]).slice().sort():[]}});
+  };
+  return !!profile&&normalized(profile)!==normalized(bureauAccessDraft());
+}
+function bureauAccessInvitationState(profile){
+  const invitation=profile?.invitation||{},status=invitation.state||'none',expires=Date.parse(invitation.expiresAt||'');
+  return ['pending','sending','sent'].includes(status)&&Number.isFinite(expires)&&expires<=Date.now()?'expired':status;
+}
+function bureauAccessInvitationPending(profile){return ['pending','sending','sent'].includes(bureauAccessInvitationState(profile));}
+function bureauAccessDate(value){const date=new Date(value||'');return Number.isNaN(date.getTime())?'':date.toLocaleString('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});}
+function renderBureauAccessInvitation(profile){
+  const invitation=profile.invitation||{},status=bureauAccessInvitationState(profile),pending=bureauAccessInvitationPending(profile),address=String(profile.email||'').trim();
+  document.getElementById('bureauAccessInvitationAddress').textContent=address||'Aucune adresse e-mail enregistrée';
+  const labels={none:'Aucune invitation envoyée',pending:'Invitation en attente d’envoi',sending:'Envoi de l’invitation en cours',sent:'Invitation envoyée — en attente',failed:'Envoi de l’invitation non confirmé',cancelled:'Invitation annulée',expired:'Invitation expirée',used:'Invitation utilisée'};
+  const badge=document.getElementById('bureauAccessInvitationStatus');badge.textContent=profile.hasBureauPassword?'Accès créé':labels[status]||'Aucune invitation envoyée';badge.className='pill '+(profile.hasBureauPassword?'green':pending?'blue':['expired','cancelled','failed'].includes(status)?'amber':'neutral');
+  const details=[];
+  if(profile.hasBureauPassword)details.push('La personne dispose de son mot de passe Bureau.');
+  if(profile.hasBureauPassword&&status!=='none'&&status!=='used')details.push((labels[status]||'Invitation')+' pour le remplacement de ce mot de passe.');
+  if(invitation.address)details.push('Dernière invitation : '+invitation.address+'.');
+  const at=bureauAccessDate(invitation.at),expires=bureauAccessDate(invitation.expiresAt);
+  if(at)details.push('Demandée le '+at+'.');
+  if(expires&&pending)details.push('Lien valable jusqu’au '+expires+' (heure de Paris).');
+  if(status==='expired')details.push('Le lien ne fonctionne plus. Vous pouvez envoyer une nouvelle invitation.');
+  if(status==='cancelled')details.push('L’ancien lien ne fonctionne plus.');
+  if(status==='failed')details.push('Les droits enregistrés sont conservés. Une nouvelle tentative doit être demandée ci-dessous.');
+  document.getElementById('bureauAccessInvitationDetail').textContent=details.join(' ');
+  document.getElementById('bureauAccessResendInvitation').textContent=profile.hasBureauPassword?'Nouvelle invitation pour remplacer le mot de passe':status==='none'?'Envoyer l’invitation':'Renvoyer l’invitation';
+  document.getElementById('bureauAccessCancelInvitation').hidden=!pending;
+}
 function selectBureauAccessPerson(key){
   if(!isBureauAdministrator()||bureauAccessState.busy)return;
-  clearBureauAccessCode();bureauAccessState.selected=key;
+  clearBureauAccessCode();bureauAccessState.selected=key;bureauAccessState.invitationChoiceTouched=false;document.getElementById('bureauAccessCodeOptions').open=false;document.getElementById('bureauAccessNotice').hidden=true;document.getElementById('bureauAccessNotice').textContent='';
   const profile=selectedBureauAccessProfile();renderBureauAccessPeople();
   const editor=document.getElementById('bureauAccessEditor');editor.hidden=!profile;document.getElementById('bureauAccessCredentials').hidden=!profile;document.getElementById('bureauAccessEmpty').hidden=!!profile;
   if(!profile)return;
   document.getElementById('bureauAccessName').textContent=[profile.prenom,profile.nom].filter(Boolean).join(' ');
   document.getElementById('bureauAccessIdentity').textContent=[profile.statut,profile.cayenne,profile.email].filter(Boolean).join(' · ');
   document.getElementById('bureauAccessMemberState').textContent=profile.active===false?'Membre inactif':'Membre actif';
-  document.getElementById('bureauAccessCredentialStatus').textContent=(profile.hasBureauCode?'Code personnel Bureau créé.':'Aucun code personnel Bureau créé.')+(profile.hasMemberAccess?' Son '+(profile.memberAccessType==='password'?'mot de passe membre':'code membre temporaire')+' peut aussi être utilisé pour les accès attribués.':'');
+  const memberForBureau=profile.memberAccessForBureau===true||(profile.memberAccessForBureau===undefined&&!profile.hasBureauPassword);
+  document.getElementById('bureauAccessCredentialStatus').textContent=(profile.hasBureauPassword?'Mot de passe Bureau créé.':'Aucun mot de passe Bureau créé.')+(profile.hasBureauCode?' Un code personnel Bureau existe aussi.':'')+(profile.hasMemberAccess?(memberForBureau?' Son accès membre existant peut aussi être utilisé pour les Bureaux autorisés, sans renseigner d’e-mail.':' Son accès à l’espace membres est distinct et ne permet pas de se connecter aux Bureaux.'):'');
   document.getElementById('bureauAccessEnabled').checked=profile.bureau?.enabled===true;
   document.getElementById('bureauAccessAdministrator').checked=profile.bureau?.administrator===true;
   document.getElementById('bureauAccessYouthEnabled').checked=profile.youth?.enabled===true;
@@ -116,7 +158,8 @@ function selectBureauAccessPerson(key){
     if(item.external){const note=document.createElement('small');note.textContent='Application séparée · autorisation propre à vérifier';row.appendChild(note);}modules.appendChild(row);
   });
   document.getElementById('bureauAccessIssueCode').textContent=profile.hasBureauCode?'Remplacer le code personnel':'Créer un code personnel';
-  document.getElementById('bureauAccessRevokeCode').hidden=!profile.hasBureauCode;
+  document.getElementById('bureauAccessRevokeCode').hidden=!profile.hasBureauCode&&!profile.hasBureauPassword;
+  renderBureauAccessInvitation(profile);
   applyBureauAccessEditorState();
 }
 function applyBureauAccessEditorState(){
@@ -127,9 +170,25 @@ function applyBureauAccessEditorState(){
   document.querySelectorAll('[data-access-module-choice]').forEach(input=>{input.disabled=blocked||!enabled||administrator;});
   document.getElementById('bureauAccessYouthEnabled').disabled=blocked;
   document.querySelectorAll('[data-access-youth-right]').forEach(input=>{input.disabled=blocked||!document.getElementById('bureauAccessYouthEnabled').checked;});
-  document.getElementById('bureauAccessSave').disabled=blocked;
+  const draft=bureauAccessDraft(),hasBureau=draft.bureau.enabled||draft.youth.enabled,changed=bureauAccessRightsChanged(p),address=String(p?.email||'').trim(),invitation=document.getElementById('bureauAccessSendInvitation'),pending=bureauAccessInvitationPending(p);
+  if(!bureauAccessState.invitationChoiceTouched)invitation.checked=!!p&&!p.hasBureauPassword&&hasBureau&&!!address&&(bureauAccessInvitationState(p)==='none'||(pending&&changed));
+  invitation.disabled=blocked||!hasBureau||!address;
+  const invite=invitation.checked&&!invitation.disabled;
+  document.getElementById('bureauAccessSave').disabled=blocked;document.getElementById('bureauAccessSave').textContent=invite?'Enregistrer les droits et inviter':'Enregistrer les droits';
+  document.getElementById('bureauAccessResendInvitation').disabled=blocked||!address||changed||(!p?.bureau?.enabled&&!p?.youth?.enabled);
+  document.getElementById('bureauAccessCancelInvitation').disabled=blocked||!pending||changed;
+  document.getElementById('bureauAccessCorrectEmail').disabled=bureauAccessState.busy||!p;
+  let hint='Le bouton d’enregistrement envoie une invitation uniquement si cette case est cochée.';
+  if(!address)hint='Ajoutez ou corrigez l’adresse e-mail dans la fiche membre pour envoyer une invitation. Vous pouvez déjà enregistrer les droits.';
+  else if(!hasBureau)hint='Activez au moins un Bureau avant d’envoyer une invitation.';
+  else if(pending&&changed&&!invite)hint='Les droits ont changé : l’ancien lien d’invitation sera annulé à l’enregistrement. Cochez la case pour envoyer un nouveau lien, ou invitez la personne plus tard.';
+  else if(pending&&changed&&invite)hint='Les droits ont changé : l’enregistrement annulera l’ancien lien et enverra une nouvelle invitation à '+address+'.';
+  else if(p?.hasBureauPassword&&invite)hint='Cette invitation permettra de remplacer le mot de passe Bureau. Le mot de passe actuel restera utilisable jusqu’à la création du nouveau.';
+  else if(changed)hint='Enregistrez vos changements avant d’utiliser le bouton de renvoi. La case cochée permet d’enregistrer et d’inviter en une seule action.';
+  else if(pending&&!invite)hint='Une invitation est déjà en cours. Un simple enregistrement des mêmes droits n’envoie pas de nouvel e-mail.';
+  document.getElementById('bureauAccessInvitationHint').textContent=hint;
   document.getElementById('bureauAccessIssueCode').disabled=blocked||(!p?.bureau?.enabled&&!p?.youth?.enabled);
-  document.getElementById('bureauAccessRevokeCode').disabled=blocked||!p?.hasBureauCode;
+  document.getElementById('bureauAccessRevokeCode').disabled=blocked||(!p?.hasBureauCode&&!p?.hasBureauPassword);
   document.getElementById('bureauAccessRefresh').disabled=bureauAccessState.busy||!isBureauAdministrator();
   document.querySelectorAll('[data-access-person]').forEach(button=>{button.disabled=bureauAccessState.busy;});
 }
@@ -147,6 +206,19 @@ function bureauAccessRequest(method,args,onSuccess){
   if(method==='save')runner.saveBureauAccessProfile(args[0],token);
   else if(method==='issue')runner.issueBureauPersonalCode(key,profile.version,token);
   else if(method==='revoke')runner.revokeBureauPersonalCode(key,profile.version,token);
+  else if(method==='invite')runner.sendBureauAccessInvitation(key,profile.version,token);
+  else if(method==='cancelInvitation')runner.cancelBureauAccessInvitation(key,profile.version,token);
+}
+function confirmBureauPasswordInvitation(profile){
+  return !profile.hasBureauPassword||confirm('Envoyer à '+String(profile.email||'').trim()+' un lien pour remplacer le mot de passe Bureau de '+[profile.prenom,profile.nom].filter(Boolean).join(' ')+' ? Son mot de passe actuel restera utilisable jusqu’à la création du nouveau.');
+}
+function showBureauInvitationResult(result,saved=false,requested=false){
+  bureauAccessState.invitationChoiceTouched=true;document.getElementById('bureauAccessSendInvitation').checked=false;applyBureauAccessEditorState();
+  const outcome=result.invitation?.state,warning=requested&&['failed','skipped'].includes(outcome);
+  let message=result.message||(saved?'Droits enregistrés.':'Action enregistrée.');
+  if(requested&&outcome==='sent')message=(saved?'Droits enregistrés. ':'')+(result.invitation.message||'Invitation acceptée par le service de messagerie. Sa réception reste à vérifier avec la personne.');
+  else if(warning)message=(saved?'Droits enregistrés. ':'')+(result.invitation.message||(outcome==='failed'?'L’envoi n’a pas pu être confirmé. Actualisez le profil avant de demander une nouvelle invitation.':'Aucune nouvelle invitation n’a été envoyée. Actualisez le profil avant de réessayer.'));
+  Ui.notice('bureauAccessNotice',message,warning?'warning':'ok');
 }
 function renderBureauAccessPolicy(){
   const policy=bureauAccessState.policy;if(!policy)return;
@@ -160,21 +232,38 @@ document.getElementById('bureauAccessRefresh').addEventListener('click',loadBure
 document.getElementById('bureauAccessSearch').addEventListener('input',renderBureauAccessPeople);
 document.getElementById('bureauAccessPeople').addEventListener('click',event=>{const button=event.target.closest('[data-access-person]');if(button)selectBureauAccessPerson(button.dataset.accessPerson);});
 ['bureauAccessEnabled','bureauAccessAdministrator','bureauAccessYouthEnabled'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{if(id==='bureauAccessEnabled'&&!document.getElementById(id).checked)document.getElementById('bureauAccessAdministrator').checked=false;clearBureauAccessCode();applyBureauAccessEditorState();}));
+document.getElementById('bureauAccessModules').addEventListener('change',applyBureauAccessEditorState);
+document.getElementById('bureauAccessYouthRights').addEventListener('change',applyBureauAccessEditorState);
+document.getElementById('bureauAccessSendInvitation').addEventListener('change',()=>{bureauAccessState.invitationChoiceTouched=true;clearBureauAccessCode();applyBureauAccessEditorState();});
 document.getElementById('bureauAccessEditor').addEventListener('submit',event=>{
-  event.preventDefault();const p=selectedBureauAccessProfile();if(!p)return;
-  const enabled=document.getElementById('bureauAccessEnabled').checked,administrator=enabled&&document.getElementById('bureauAccessAdministrator').checked,modules={};
-  if(enabled&&!administrator)document.querySelectorAll('[data-access-module-choice]').forEach(select=>{if(select.value)modules[select.dataset.accessModuleChoice]=select.value;});
-  const youthEnabled=document.getElementById('bureauAccessYouthEnabled').checked,rights=youthEnabled?Array.from(document.querySelectorAll('[data-access-youth-right]:checked'),input=>input.dataset.accessYouthRight):[];
-  const payload={key:p.key,version:p.version,bureau:{enabled,administrator,modules},youth:{enabled:youthEnabled,rights}};
-  bureauAccessRequest('save',[payload],result=>{Ui.notice('bureauAccessNotice',result.message||'Droits enregistrés.','ok');if(state.bureauAuth?.personal&&state.bureauAuth.key===p.key){state.bureauAuth={...state.bureauAuth,administrator:result.profile?.bureau?.administrator===true,modules:result.profile?.bureau?.modules||{}};if(!isBureauAdministrator()){lockSession();Ui.notice('adminNotice','Vos droits ont changé. Reconnectez-vous avec votre accès personnel.','ok');}}});
+  event.preventDefault();const p=selectedBureauAccessProfile();if(!p||p.active===false||bureauAccessState.busy||!isBureauAdministrator())return;
+  const choice=document.getElementById('bureauAccessSendInvitation'),sendInvitation=choice.checked&&!choice.disabled;
+  if(sendInvitation&&!confirmBureauPasswordInvitation(p))return;
+  const payload={key:p.key,version:p.version,...bureauAccessDraft(),sendInvitation};
+  bureauAccessRequest('save',[payload],result=>{showBureauInvitationResult(result,true,sendInvitation);if(state.bureauAuth?.personal&&state.bureauAuth.key===p.key){state.bureauAuth={...state.bureauAuth,administrator:result.profile?.bureau?.administrator===true,modules:result.profile?.bureau?.modules||{},youthEnabled:result.profile?.youth?.enabled===true};if(!isBureauAdministrator()){lockSession();Ui.notice('adminNotice','Vos droits ont changé. Reconnectez-vous avec votre accès personnel.','ok');}}});
+});
+document.getElementById('bureauAccessResendInvitation').addEventListener('click',()=>{
+  const profile=selectedBureauAccessProfile();if(!profile||document.getElementById('bureauAccessResendInvitation').disabled||!confirmBureauPasswordInvitation(profile))return;
+  bureauAccessRequest('invite',[],result=>showBureauInvitationResult(result,false,true));
+});
+document.getElementById('bureauAccessCancelInvitation').addEventListener('click',()=>{
+  const profile=selectedBureauAccessProfile();if(!profile||document.getElementById('bureauAccessCancelInvitation').disabled||!confirm('Annuler l’invitation de '+[profile.prenom,profile.nom].filter(Boolean).join(' ')+' adressée à '+(profile.invitation?.address||profile.email)+' ? Son lien ne fonctionnera plus. Un accès déjà créé reste utilisable.'))return;
+  bureauAccessRequest('cancelInvitation',[],result=>{showBureauInvitationResult(result);});
+});
+document.getElementById('bureauAccessCorrectEmail').addEventListener('click',()=>{
+  const profile=selectedBureauAccessProfile();if(!profile||bureauAccessState.busy||!isBureauAdministrator())return;
+  const key=profile.key,name=[profile.prenom,profile.nom].filter(Boolean).join(' ');
+  if(state.accessMembers.some(member=>member.key===key)&&!state.accessBusy){editMemberEmail(key);document.getElementById('memberEmailValue').focus({preventScroll:true});}
+  else{showScreen('member-management');document.getElementById('accessMemberSearch').value=name;renderMemberAccess();}
+  Ui.notice('accessNotice','Corrigez l’adresse e-mail de '+name+' et enregistrez sa fiche. Revenez ensuite dans Administration des accès pour vérifier l’adresse et envoyer l’invitation. Aucun e-mail n’est envoyé par cette correction.','ok');
 });
 document.getElementById('bureauAccessIssueCode').addEventListener('click',()=>{
   const profile=selectedBureauAccessProfile();if(!profile)return;if(profile.hasBureauCode&&!confirm('Remplacer le code personnel de '+[profile.prenom,profile.nom].join(' ')+' ? Son ancien code ne fonctionnera plus.'))return;
-  bureauAccessRequest('issue',[],result=>{if(!result.code){bureauAccessFailure('Le code n’a pas été retourné. Actualisez le profil avant de recommencer.');return;}document.getElementById('bureauAccessCode').value=String(result.code);document.getElementById('bureauAccessCodePanel').hidden=false;Ui.notice('bureauAccessNotice','Code personnel créé. Conservez-le dans l’encadré ci-dessous. Aucun e-mail n’a été envoyé.'+(state.bureauAuth?.personal&&state.bureauAuth.key===profile.key?' Si votre session utilisait l’ancien code Bureau, reconnectez-vous avec ce nouveau code après l’avoir conservé.':''),'ok');});
+  bureauAccessRequest('issue',[],result=>{if(!result.code){bureauAccessFailure('Le code n’a pas été retourné. Actualisez le profil avant de recommencer.');return;}document.getElementById('bureauAccessCode').value=String(result.code);document.getElementById('bureauAccessCodePanel').hidden=false;document.getElementById('bureauAccessCodeOptions').open=true;Ui.notice('bureauAccessNotice','Code personnel créé. Conservez-le dans l’encadré ci-dessous. Aucun e-mail n’a été envoyé.'+(state.bureauAuth?.personal&&state.bureauAuth.key===profile.key?' Si votre session utilisait l’ancien code Bureau, reconnectez-vous avec ce nouveau code après l’avoir conservé.':''),'ok');});
 });
 document.getElementById('bureauAccessRevokeCode').addEventListener('click',()=>{
-  const profile=selectedBureauAccessProfile();if(!profile||!confirm('Révoquer le code personnel de '+[profile.prenom,profile.nom].join(' ')+' ? Les droits et le mot de passe membre seront conservés.'))return;
-  bureauAccessRequest('revoke',[],result=>Ui.notice('bureauAccessNotice',result.message||'Code personnel révoqué.','ok'));
+  const profile=selectedBureauAccessProfile();if(!profile||document.getElementById('bureauAccessRevokeCode').disabled||!confirm('Révoquer l’accès personnel Bureau de '+[profile.prenom,profile.nom].join(' ')+' ? Son code personnel et son mot de passe Bureau seront désactivés et toute invitation en cours annulée. Les droits attribués et l’accès à l’espace membres seront conservés.'))return;
+  bureauAccessRequest('revoke',[],result=>Ui.notice('bureauAccessNotice',result.message||'Accès personnel Bureau révoqué.','ok'));
 });
 document.getElementById('bureauAccessCopyCode').addEventListener('click',async()=>{
   const code=document.getElementById('bureauAccessCode').value;if(!code||!isBureauAdministrator())return;

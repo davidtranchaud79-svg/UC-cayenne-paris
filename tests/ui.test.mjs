@@ -387,7 +387,7 @@ test('member and bureau login forms expose standard password-manager metadata',(
   assert.equal(memberPassword.getAttribute('name'),'password');assert.equal(memberPassword.getAttribute('autocomplete'),'current-password');
   assert.equal(member.doc.querySelector('#memberLoginForm [name="username"]').value,'membre-cayenne-paris');
   assert.equal(bureauPassword.getAttribute('name'),'password');assert.equal(bureauPassword.getAttribute('autocomplete'),'current-password');
-  assert.equal(bureau.doc.querySelector('#accessForm [name="username"]').value,'bureau-cayenne-paris');
+  const bureauEmail=bureau.doc.querySelector('#accessForm [name="username"]');assert.equal(bureauEmail.type,'email');assert.equal(bureauEmail.autocomplete,'username');assert.equal(bureauEmail.required,false);assert.equal(bureauEmail.value,'');
   member.dom.window.close();bureau.dom.window.close();
 });
 test('bureau shows no fabricated figures before authentication and clears data when locked',()=>{

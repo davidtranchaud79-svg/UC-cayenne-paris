@@ -13,7 +13,7 @@ function fixture(){
     REPONSES:[], CALENDRIER:[{ID_Evenement:'evt1',Annee:2026,Date:new Date('2026-09-19'),Titre:'JEP',Type_Evenement:'JEP',Actif:'Oui'}]};
   const settings={admin_pin:'bureau-test-code',jeunes_pin:'jeunes-test-code',annee_active:2026};
   const context=vm.createContext({console,Date,Set,JSON,
-    PropertiesService:{getScriptProperties:()=>({getProperties:()=>Object.fromEntries(props),getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k)})},
+    PropertiesService:{getScriptProperties:()=>({getProperties:()=>Object.fromEntries(props),getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,v),setProperties:values=>{Object.entries(values).forEach(([k,v])=>props.set(k,String(v)));},deleteProperty:k=>props.delete(k)})},
     CacheService:{getScriptCache:()=>({get:k=>cache.get(k)||null,put:(k,v)=>cache.set(k,v),remove:k=>cache.delete(k)})},
     LockService:{getScriptLock:()=>({waitLock:()=>{assert.ok(!locked,'No nested lock');locked=true;},releaseLock:()=>{locked=false;}})},
     Utilities:{getUuid:randomUUID,computeDigest:(_,text)=>Array.from(createHash('sha256').update(text).digest()),DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},formatDate:d=>d.toISOString().slice(0,10)},
@@ -21,7 +21,7 @@ function fixture(){
     ScriptApp:{getService:()=>({getUrl:()=> 'https://script.google.com/macros/s/TEST/exec'})},
     MailApp:{getRemainingDailyQuota:()=>100,sendEmail:message=>sent.push(message)}
   });
-  vm.runInContext(code+'\n'+access+'\n'+['Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),context);
+  vm.runInContext(code+'\n'+access+'\n'+['Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs','BureauInvitations.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),context);
   const headers=vm.runInContext('UC_APP.headers.reponses',context);
   context.getSettings_=()=>settings;
   // Cette suite teste les autres flux métier ; la migration salée est testée séparément.

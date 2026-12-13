@@ -1,10 +1,10 @@
 <section id="screen-access-admin" class="screen" aria-label="Administration des accès">
   <div class="panel panel-pad">
-    <div class="section-head"><div><h2>Administration des accès</h2><p>Une personne, un code personnel, les droits que vous choisissez.</p></div><button id="bureauAccessRefresh" type="button" class="btn secondary" disabled><span data-icon="refresh"></span>Actualiser</button></div>
+    <div class="section-head"><div><h2>Administration des accès</h2><p>Une personne, son accès personnel, les droits que vous choisissez.</p></div><button id="bureauAccessRefresh" type="button" class="btn secondary" disabled><span data-icon="refresh"></span>Actualiser</button></div>
     <p id="bureauAccessIntro" class="small">Ouvrez une session administrateur pour consulter les profils.</p>
     <div id="bureauAccessNotice" class="notice" role="status" aria-live="polite" hidden></div>
     <div id="bureauAccessWorkspace" hidden>
-      <div class="access-admin-guide"><strong>Créer votre premier accès administrateur personnel</strong><p>Sélectionnez votre fiche, activez le Bureau principal et le rôle administrateur, puis enregistrez. Créez ensuite votre code personnel ci-dessous. Vous pourrez l’utiliser à la prochaine connexion. Pour ouvrir aussi le Bureau des jeunes, activez cet accès et choisissez ses droits.</p></div>
+      <div class="access-admin-guide"><strong>Créer votre premier accès administrateur personnel</strong><p>Sélectionnez votre fiche, activez le Bureau principal et le rôle administrateur, puis vérifiez votre adresse e-mail. Enregistrez les droits et envoyez l’invitation : le lien reçu vous permettra de choisir votre mot de passe Bureau. Pour ouvrir aussi le Bureau des jeunes, activez cet accès et choisissez ses droits.</p></div>
       <div class="access-admin-layout">
         <aside class="access-admin-people" aria-label="Choisir une personne">
           <label for="bureauAccessSearch">Rechercher une personne</label>
@@ -36,18 +36,28 @@
               </div>
               <p class="small">Le Bureau des jeunes reste limité aux données des Sociétaires et Aspirants. La gestion des codes et des autorisations est réservée aux administrateurs.</p>
             </fieldset>
+            <fieldset class="access-admin-invitation"><legend>Invitation par e-mail</legend>
+              <p class="access-invitation-recipient">Destinataire : <strong id="bureauAccessInvitationAddress"></strong></p>
+              <div class="access-invitation-status" role="status" aria-live="polite"><span id="bureauAccessInvitationStatus" class="pill neutral"></span><p id="bureauAccessInvitationDetail" class="small"></p></div>
+              <label class="remember-choice"><input id="bureauAccessSendInvitation" type="checkbox"><span>Envoyer une invitation pour créer son accès Bureau<small>La personne choisit elle-même son mot de passe. Le lien est valable 72 heures et utilisable une seule fois.</small></span></label>
+              <p id="bureauAccessInvitationHint" class="small"></p>
+              <p class="small">Un e-mail envoyé n’en garantit pas la réception. Si besoin, demandez à la personne de vérifier ses courriers indésirables.</p>
+              <div class="button-row access-invitation-actions"><button id="bureauAccessResendInvitation" type="button" class="btn secondary">Envoyer l’invitation</button><button id="bureauAccessCancelInvitation" type="button" class="text-button danger" hidden>Annuler l’invitation</button><button id="bureauAccessCorrectEmail" type="button" class="text-button">Corriger l’adresse e-mail</button></div>
+            </fieldset>
             <div class="button-row"><button id="bureauAccessSave" type="submit" class="btn">Enregistrer les droits</button></div>
           </form>
           <section id="bureauAccessCredentials" class="access-admin-credentials" hidden aria-label="Code personnel de la personne sélectionnée">
+            <details id="bureauAccessCodeOptions"><summary>Autre option : code personnel et révocation</summary>
             <h3>Code personnel pour les Bureaux</h3>
-            <p class="small">Le même code ouvre les Bureaux autorisés sur cette fiche. Il ne remplace pas le mot de passe de l’espace membres. Aucun e-mail n’est envoyé automatiquement.</p>
-            <div class="button-row"><button id="bureauAccessIssueCode" type="button" class="btn secondary">Créer un code personnel</button><button id="bureauAccessRevokeCode" type="button" class="text-button danger">Révoquer le code personnel</button></div>
+            <p class="small">Vous pouvez aussi créer un code à transmettre personnellement. Le même code ouvre les Bureaux autorisés sur cette fiche. Il ne remplace pas le mot de passe de l’espace membres. La création de ce code n’envoie aucun e-mail.</p>
+            <div class="button-row"><button id="bureauAccessIssueCode" type="button" class="btn secondary">Créer un code personnel</button><button id="bureauAccessRevokeCode" type="button" class="text-button danger">Révoquer l’accès personnel Bureau</button></div>
             <div id="bureauAccessCodePanel" class="issued-code" hidden>
               <label for="bureauAccessCode">Code personnel à conserver maintenant</label>
               <input id="bureauAccessCode" type="text" readonly autocomplete="off" spellcheck="false">
               <p class="small">Ce code est affiché une seule fois. Il disparaît lorsque vous changez de fiche ou quittez cet écran.</p>
               <button id="bureauAccessCopyCode" type="button" class="btn secondary">Copier le code</button>
             </div>
+            </details>
           </section>
         </div>
       </div>

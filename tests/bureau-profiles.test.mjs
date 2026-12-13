@@ -22,7 +22,7 @@ function fixture(){
     ensureAuditSchema_:()=>{},
     getRowsAsObjects_:()=>members,
     sortMemberObjects_:rows=>rows,
-    PropertiesService:{getScriptProperties:()=>({getProperties:()=>Object.fromEntries(props),getProperty:key=>props.get(key)??null,setProperty:(key,value)=>props.set(key,value),deleteProperty:key=>props.delete(key)})},
+    PropertiesService:{getScriptProperties:()=>({getProperties:()=>Object.fromEntries(props),getProperty:key=>props.get(key)??null,setProperty:(key,value)=>props.set(key,value),setProperties:values=>{Object.entries(values).forEach(([key,value])=>props.set(key,String(value)));},deleteProperty:key=>props.delete(key)})},
     CacheService:{getScriptCache:()=>({get:key=>cache.get(key)??null,put:(key,value)=>cache.set(key,value),remove:key=>cache.delete(key)})},
     LockService:{getScriptLock:()=>({waitLock:()=>{assert.equal(locked,false);locked=true;},releaseLock:()=>{locked=false;}})},
     Utilities:{getUuid:randomUUID,DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},computeDigest:(_type,text)=>Array.from(createHash('sha256').update(text).digest())},
@@ -30,7 +30,7 @@ function fixture(){
     bureauSecretCheck_:(kind,code)=>String(code)===({bureau:'COMMON-BUREAU-TEST',jeunes:'COMMON-YOUTH-TEST'})[kind]?'shared-'+kind:'',
     bureauSecretVersion_:kind=>'shared-'+kind
   });
-  vm.runInContext(read('Access.gs')+'\n'+read('BureauProfiles.gs'),ctx);
+  vm.runInContext(read('Access.gs')+'\n'+read('BureauProfiles.gs')+'\n'+read('BureauInvitations.gs'),ctx);
   ctx.memberAliases_=member=>[member.ID_Membre,member.Email].filter(Boolean);
   ctx.memberCodeHash_=member=>ctx.memberAliases_(member).map(key=>props.get(ctx.memberAccessKey_(key))).find(Boolean)||'';
   ctx.assertAdmin_=token=>{

@@ -434,10 +434,12 @@ function listYouthMemberAccess(token) {
 
 function listYouthProfiles(token) {
   assertAdmin_(token);ensureAuditSchema_();
-  return sortMemberObjects_(getRowsAsObjects_(UC_APP.sheets.membres).filter(function(m){return m.Nom&&m.Prenom&&isActive_(m.Actif)&&youthMemberAllowed_(m);}))
+  const members=getRowsAsObjects_(UC_APP.sheets.membres);
+  return sortMemberObjects_(members.filter(function(m){return m.Nom&&m.Prenom&&isActive_(m.Actif)&&youthMemberAllowed_(m);}))
     .map(function(m){
-      const key=memberKey_(m),grant=youthGrant_(key),dedicated=!!bureauPersonalCodeRecord_(key),kind=memberCredentialKind_(m);
-      return Object.assign(memberProfile_(m),{key:key,enabled:grant.enabled,rights:grant.rights,hasAccess:!!memberCodeHash_(m)||dedicated,accessType:kind||(dedicated?'bureau':'')});
+      const key=memberKey_(m),grant=youthGrant_(key),dedicated=!!bureauPersonalCodeRecord_(key),password=bureauPasswordUsable_(m,members),legacy=bureauMemberAccessForBureau_(m);
+      return Object.assign(memberProfile_(m),{key:key,enabled:grant.enabled,rights:grant.rights,hasAccess:dedicated||password||legacy,
+        accessType:password?'bureau-password':dedicated?'bureau':legacy?memberCredentialKind_(m):''});
     });
 }
 function saveYouthProfile(payload, token) {
@@ -445,8 +447,9 @@ function saveYouthProfile(payload, token) {
     assertAdmin_(token);ensureAuditSchema_();payload=payload||{};
     const key=clean_(payload.key),member=getRowsAsObjects_(UC_APP.sheets.membres).find(function(m){return memberKey_(m)===key;});
     if(!member||!isActive_(member.Actif)||!youthMemberAllowed_(member))throw new Error('Profil jeune introuvable ou non éligible.');
-    const grant=saveYouthGrant_(key,payload.enabled===true,Array.isArray(payload.rights)?payload.rights:[]);
-    return {ok:true,profile:Object.assign(memberProfile_(member),{key:key,enabled:grant.enabled,rights:grant.rights,hasAccess:!!memberCodeHash_(member)||!!bureauPersonalCodeRecord_(key)}),
+    const previousGrants=bureauGrantFingerprint_(key),grant=saveYouthGrant_(key,payload.enabled===true,Array.isArray(payload.rights)?payload.rights:[]);
+    if(previousGrants!==bureauGrantFingerprint_(key))bureauCancelInvitationForMember_(key);
+    return {ok:true,profile:Object.assign(memberProfile_(member),{key:key,enabled:grant.enabled,rights:grant.rights,hasAccess:bureauMemberAccessForBureau_(member)||!!bureauPersonalCodeRecord_(key)||bureauPasswordUsable_(member)}),
       message:grant.enabled?'Profil Bureau des jeunes activé pour '+clean_(member.Prenom+' '+member.Nom)+'.':'Profil Bureau des jeunes désactivé.'};
   });
 }
@@ -599,6 +602,7 @@ function manageMemberCode(key, action, token) {
     const member = getRowsAsObjects_(UC_APP.sheets.membres).find(function(m) { return memberAliases_(m).includes(String(key)); });
     if (!member) throw new Error('Membre introuvable.');
     assertBureauAdministratorRetained_(memberKey_(member),'revoke-member');
+    bureauCancelInvitationForMember_(memberKey_(member));
     const old = memberCodeHash_(member);
     memberAliases_(member).forEach(function(alias) { props.deleteProperty(memberAccessKey_(alias)); props.deleteProperty(memberCredentialKindKey_(alias)); pruneRememberedSessions_(alias, true); });
     if (old) props.deleteProperty('uc.code.' + old);

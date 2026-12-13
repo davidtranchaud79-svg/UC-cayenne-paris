@@ -91,6 +91,7 @@ function bureauResolvePersonalCredential_(code) {
     const candidate=candidates[i];if(!candidate.key)continue;
     let member;try{member=memberByKey_(candidate.key);}catch(_){continue;}
     const key=memberKey_(member),record=candidate.kind==='bureau'?bureauPersonalCodeRecord_(key):null;
+    if(candidate.kind==='member'&&bureauIsEnrolled_(key))continue;
     if(candidate.kind==='bureau' ? !record||record.h!==candidate.hash : memberCodeHash_(member)!==candidate.hash)continue;
     return {member:member,key:key,version:candidate.hash,credentialKind:candidate.kind};
   }
@@ -98,6 +99,12 @@ function bureauResolvePersonalCredential_(code) {
 }
 function bureauValidatePersonalCredential_(session) {
   const member=memberByKey_(session.key),key=memberKey_(member);
+  if(session.credentialKind==='bureau-password'){
+    const password=bureauPasswordRecord_(key);
+    if(!password||!bureauPasswordUsable_(member)||password.revision!==session.version)throw new Error('SESSION_EXPIRED: Votre accès personnel a changé. Reconnectez-vous.');
+    return member;
+  }
+  if(session.credentialKind!=='bureau'&&bureauIsEnrolled_(key))throw new Error('SESSION_EXPIRED: Utilisez votre adresse e-mail et votre mot de passe personnel Bureau.');
   const record=session.credentialKind==='bureau'?bureauPersonalCodeRecord_(key):null;
   const current=session.credentialKind==='bureau'?(record&&record.h):memberCodeHash_(member);
   if(!current||current!==session.version)throw new Error('SESSION_EXPIRED: Votre accès personnel a changé. Reconnectez-vous.');
@@ -134,14 +141,16 @@ function assertBureauAccess_(token,module,mode) {
 }
 function getBureauSessionInfo(token){return bureauPublicSession_(assertBureauSession_(token));}
 function bureauProfileVersion_(member) {
-  const key=memberKey_(member),props=PropertiesService.getScriptProperties(),grant=bureauProfileGrant_(key),code=bureauPersonalCodeRecord_(key);
+  const key=memberKey_(member),props=PropertiesService.getScriptProperties(),grant=bureauProfileGrant_(key),code=bureauPersonalCodeRecord_(key),password=bureauPasswordRecord_(key),invitation=bureauInvitationRecord_(key);
   return accessHash_(JSON.stringify([key,grant.revision,props.getProperty(youthGrantKey_(key))||'',code?code.revision:'',
-    isActive_(member.Actif),bureauMemberCredentialAvailable_(member),memberCredentialKind_(member)]));
+    isActive_(member.Actif),bureauMemberCredentialAvailable_(member),memberCredentialKind_(member),bureauNormalizeEmail_(member.Email),
+    password?password.revision:'',invitation?invitation.revision:'',bureauIsEnrolled_(key)]));
 }
-function bureauProfileView_(member) {
+function bureauProfileView_(member,members) {
   const key=memberKey_(member),grant=bureauProfileGrant_(key),youth=youthGrant_(key);
   return Object.assign(memberProfile_(member),{key:key,active:isActive_(member.Actif),hasBureauCode:!!bureauPersonalCodeRecord_(key),
-    hasMemberAccess:bureauMemberCredentialAvailable_(member),memberAccessType:memberCredentialKind_(member),
+    hasMemberAccess:bureauMemberCredentialAvailable_(member),memberAccessForBureau:bureauMemberAccessForBureau_(member),memberAccessType:memberCredentialKind_(member),
+    hasBureauPassword:bureauPasswordUsable_(member,members),invitation:bureauInvitationView_(member,members),
     bureau:{enabled:grant.enabled,administrator:grant.administrator,modules:grant.modules},
     youth:{enabled:youth.enabled,rights:youth.rights},version:bureauProfileVersion_(member)});
 }
@@ -154,18 +163,20 @@ function bureauRequireProfileVersion_(member,version) {
   if(typeof version!=='string'||version!==bureauProfileVersion_(member))throw new Error('Ce profil a changé. Actualisez la liste avant de réessayer.');
 }
 function bureauUsableAdministrators_() {
-  return getRowsAsObjects_(UC_APP.sheets.membres).filter(function(member){
+  const members=getRowsAsObjects_(UC_APP.sheets.membres);
+  return members.filter(function(member){
     if(!member.Nom||!member.Prenom||!isActive_(member.Actif))return false;
     const key=memberKey_(member),grant=bureauProfileGrant_(key);
-    return grant.enabled&&grant.administrator&&(!!bureauPersonalCodeRecord_(key)||bureauMemberCredentialAvailable_(member));
+    return grant.enabled&&grant.administrator&&(!!bureauPersonalCodeRecord_(key)||bureauPasswordUsable_(member,members)||bureauMemberAccessForBureau_(member));
   });
 }
 function assertBureauAdministratorRetained_(key,action) {
-  if(!['remove','deactivate','revoke-member','revoke-bureau','demote'].includes(action))throw new Error('Action de contrôle administrateur invalide.');
+  if(!['remove','deactivate','revoke-member','revoke-bureau','demote','change-email'].includes(action))throw new Error('Action de contrôle administrateur invalide.');
   const admins=bureauUsableAdministrators_(),member=admins.find(function(item){return memberKey_(item)===key;});
   if(!member)return;
-  if(action==='revoke-member'&&bureauPersonalCodeRecord_(key))return;
-  if(action==='revoke-bureau'&&bureauMemberCredentialAvailable_(member))return;
+  if(action==='revoke-member'&&(bureauPersonalCodeRecord_(key)||bureauPasswordUsable_(member)))return;
+  if(action==='revoke-bureau'&&bureauMemberAccessForBureau_(member))return;
+  if(action==='change-email'&&(bureauPersonalCodeRecord_(key)||bureauMemberAccessForBureau_(member)))return;
   if(admins.length<2)throw new Error('Conservez au moins un administrateur personnel actif disposant d’un code utilisable.');
 }
 function bureauMemberHasPrivilegedAccess_(key) {
@@ -173,6 +184,9 @@ function bureauMemberHasPrivilegedAccess_(key) {
 }
 function deleteBureauAccessForMember_(key) {
   const props=PropertiesService.getScriptProperties(),code=bureauPersonalCodeRecord_(key);
+  if(bureauIsEnrolled_(key))props.setProperty(bureauEnrollmentProperty_(key),'1');
+  bureauCancelInvitationForMember_(key);
+  props.deleteProperty(bureauPasswordProperty_(key));
   if(code)props.deleteProperty(bureauPersonalCodeIndex_(code.h));
   props.deleteProperty(bureauPersonalCodeProperty_(key));
   props.deleteProperty(bureauProfileProperty_(key));
@@ -181,13 +195,16 @@ function deleteBureauAccessForMember_(key) {
 function clearBureauPersonalAccess_(key){deleteBureauAccessForMember_(key);}
 function listBureauAccessProfiles(token) {
   const session=assertAdmin_(token);ensureAuditSchema_();
-  return {profiles:sortMemberObjects_(getRowsAsObjects_(UC_APP.sheets.membres).filter(function(member){return member.Nom&&member.Prenom;})).map(bureauProfileView_),
+  const members=getRowsAsObjects_(UC_APP.sheets.membres);
+  return {profiles:sortMemberObjects_(members.filter(function(member){return member.Nom&&member.Prenom;})).map(function(member){return bureauProfileView_(member,members);}),
     catalog:bureauModuleCatalog_(),policy:bureauAccessPolicy_(),session:bureauPublicSession_(session)};
 }
 function saveBureauAccessProfile(payload,token) {
-  return accessLocked_(function(){
+  const work=accessLocked_(function(){
     assertAdmin_(token);ensureAuditSchema_();payload=payload||{};
     const key=clean_(payload.key),member=bureauFindMember_(key);bureauRequireProfileVersion_(member,payload.version);
+    if(payload.sendInvitation!=null&&typeof payload.sendInvitation!=='boolean')throw new Error('Choix d’invitation invalide.');
+    const previousGrants=bureauGrantFingerprint_(key);
     const bureau=payload.bureau,youth=payload.youth;
     if(!bureau||typeof bureau.enabled!=='boolean'||typeof bureau.administrator!=='boolean'||!youth||typeof youth.enabled!=='boolean'||!Array.isArray(youth.rights))
       throw new Error('Profil d’accès invalide.');
@@ -199,8 +216,16 @@ function saveBureauAccessProfile(payload,token) {
       modules:bureau.enabled?modules:{},revision:Utilities.getUuid()};
     PropertiesService.getScriptProperties().setProperty(bureauProfileProperty_(key),JSON.stringify(record));
     saveYouthGrant_(key,youth.enabled,youth.enabled?youth.rights:[]);
-    return {ok:true,profile:bureauProfileView_(member),message:'Les droits de '+clean_(member.Prenom+' '+member.Nom)+' sont enregistrés.'};
+    if(previousGrants!==bureauGrantFingerprint_(key))bureauCancelInvitationForMember_(key);
+    let prepared=null;
+    if(payload.sendInvitation===true){
+      try{prepared=bureauPrepareInvitation_(member);}catch(_){prepared={outcome:{state:'failed',message:'Les droits sont enregistrés, mais l’invitation n’a pas pu être préparée. Actualisez le profil puis réessayez.'}};}
+    }
+    return {key:key,prepared:prepared,message:'Les droits de '+clean_(member.Prenom+' '+member.Nom)+' sont enregistrés.'};
   });
+  let invitation;
+  try{invitation=bureauDeliverInvitation_(work.prepared);}catch(_){invitation={state:'failed',message:'Les droits sont enregistrés, mais l’envoi n’a pas pu être confirmé. Actualisez le profil avant de réessayer.'};}
+  return accessLocked_(function(){return {ok:true,profile:bureauProfileView_(bureauFindMember_(work.key)),message:work.message,invitation:invitation};});
 }
 function issueBureauPersonalCode(key,version,token) {
   return accessLocked_(function(){
@@ -220,6 +245,7 @@ function issueBureauPersonalCode(key,version,token) {
     // Publier le nouvel index avant le code ; les anciennes sessions sont invalidées par h.
     props.setProperty(bureauPersonalCodeIndex_(hash),key);
     props.setProperty(bureauPersonalCodeProperty_(key),JSON.stringify(record));
+    bureauCancelInvitationForMember_(key);
     // Un ancien index seul ne permet plus aucune connexion (le code courant a changé).
     // Son nettoyage ne doit pas faire perdre le nouveau code à l'administrateur.
     if(previous){try{props.deleteProperty(bureauPersonalCodeIndex_(previous.h));}catch(_){}}
@@ -233,9 +259,12 @@ function revokeBureauPersonalCode(key,version,token) {
     const member=bureauFindMember_(key);bureauRequireProfileVersion_(member,version);
     assertBureauAdministratorRetained_(key,'revoke-bureau');
     const props=PropertiesService.getScriptProperties(),record=bureauPersonalCodeRecord_(key);
+    if(bureauIsEnrolled_(key))props.setProperty(bureauEnrollmentProperty_(key),'1');
+    bureauCancelInvitationForMember_(key);
     if(record)props.deleteProperty(bureauPersonalCodeIndex_(record.h));
     props.deleteProperty(bureauPersonalCodeProperty_(key));
-    return {ok:true,profile:bureauProfileView_(member),message:'Code personnel Bureau révoqué. Les droits et l’éventuel mot de passe membre restent inchangés.'};
+    props.deleteProperty(bureauPasswordProperty_(key));
+    return {ok:true,profile:bureauProfileView_(member),message:'Code et mot de passe personnels Bureau révoqués. Les droits et le mot de passe de l’espace membres restent inchangés.'};
   });
 }
 function setBureauAccessPolicy(payload,token) {

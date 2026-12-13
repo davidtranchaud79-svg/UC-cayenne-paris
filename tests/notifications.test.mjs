@@ -12,13 +12,13 @@ function fixture(){
   const props=new Map([['uc.mail.enabled','true'],['uc.mail.since',String(Date.parse('2026-09-01'))]]),db={REPONSES:[],MEMBRES:[],CALENDRIER:[]},sent=[],triggers=[];
   let quota=100,failSend=false,failLog=false,locked=false;
   const c=vm.createContext({Date,Set,console,Utilities:{getUuid:randomUUID,formatDate,computeDigest:(_,s)=>Array.from(createHash('sha256').update(s).digest()),DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'}},Session:{getScriptTimeZone:()=> 'Europe/Paris'},
-    PropertiesService:{getScriptProperties:()=>({getProperties:()=>Object.fromEntries(props),getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k)})},
+    PropertiesService:{getScriptProperties:()=>({getProperties:()=>Object.fromEntries(props),getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,v),setProperties:values=>{Object.entries(values).forEach(([k,v])=>props.set(k,String(v)));},deleteProperty:k=>props.delete(k)})},
     LockService:{getScriptLock:()=>({waitLock(){assert.equal(locked,false);locked=true;},releaseLock(){locked=false;}})},
     SpreadsheetApp:{flush(){}},
     MailApp:{getRemainingDailyQuota:()=>quota,sendEmail(message){assert.equal(locked,false,'Slow send must not hold write lock');if(failSend)throw Error('Timeout');sent.push(message);}},
     ScriptApp:{getProjectTriggers:()=>triggers.slice(),deleteTrigger:t=>triggers.splice(triggers.indexOf(t),1),newTrigger:name=>({timeBased(){return this;},everyMinutes(n){assert.equal(n,5);return this;},create(){triggers.push({getHandlerFunction:()=>name});}})}
   });
-  vm.runInContext(['Code.gs','Access.gs','Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),c);
+  vm.runInContext(['Code.gs','Access.gs','Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs','BureauInvitations.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),c);
   const headers=vm.runInContext('UC_APP.headers',c);
   const sheet=name=>({getLastRow:()=>db[name]?db[name].length+1:0,setFrozenRows(){},getRange(row){return {setValues(values){
     if(name==='JOURNAL_MAILS'&&failLog&&values.some(r=>r[6]==='ENVOYE'||r[6]==='A_VERIFIER'))throw Error('Storage unavailable');

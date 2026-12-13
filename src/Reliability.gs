@@ -405,8 +405,15 @@ function updateOwnEmail(email, token) {
   const member = assertMember_(token), key = memberKey_(member), value = clean_(email);
   if (value && !mailAddressValid_(value)) throw new Error('Adresse email invalide.');
   return accessLocked_(function() {
+    assertMember_(token);
     const table = getTableData_(UC_APP.sheets.membres), index = table.rows.findIndex(function(m) { return memberKey_(m) === key; });
     if (index < 0) throw new Error('Membre introuvable.');
+    if (value.toLowerCase() !== clean_(table.rows[index].Email).toLowerCase() && bureauMemberHasPrivilegedAccess_(key)) {
+      throw new Error('Votre adresse sert également à un accès Bureau. Demandez à un administrateur du Bureau principal de la modifier et de vous inviter à nouveau si nécessaire.');
+    }
+    if (value && value.toLowerCase() !== clean_(table.rows[index].Email).toLowerCase() && table.rows.some(function(other,otherIndex){
+      return otherIndex !== index && clean_(other.Email).toLowerCase() === value.toLowerCase();
+    })) throw new Error('Cette adresse email est déjà utilisée par une autre fiche membre.');
     writeRecord_(UC_APP.sheets.membres, table.rowNumbers[index], {Email:value});
     return {ok:true,email:value,message:value?'Adresse email mise à jour. Les prochaines confirmations utiliseront cette adresse.':'Adresse email retirée. Vous ne recevrez plus de confirmation par mail tant qu’une nouvelle adresse ne sera pas renseignée.'};
   });
@@ -458,6 +465,7 @@ function assertMemberTelephone_(value) {
 function updateMemberProfile(payload, token) {
   assertAdmin_(token); ensureAuditSchema_();
   return accessLocked_(function() {
+    assertAdmin_(token);
     payload = payload || {};
     const table = getTableData_(UC_APP.sheets.membres), index = table.rows.findIndex(function(m) { return memberKey_(m) === clean_(payload.key); });
     if (index < 0) throw new Error('Membre introuvable.');
@@ -482,9 +490,12 @@ function updateMemberProfile(payload, token) {
     if ((identity !== legacyMemberKey_(m) || (!wasActive && changes.Actif === 'Oui')) && table.rows.some(function(other, otherIndex) {
       return otherIndex !== index && legacyMemberKey_(other) === identity;
     })) throw new Error('Une autre fiche utilise déjà cette adresse email ou cette identité, y compris parmi les membres désactivés.');
+    const bureauEmailChanged = changes.Email.toLowerCase() !== clean_(m.Email).toLowerCase();
+    if (bureauEmailChanged) assertBureauAdministratorRetained_(memberKey_(m), 'change-email');
     if (changes.Actif === 'Non') assertBureauAdministratorRetained_(memberKey_(m), 'deactivate');
     queueFollowup_(calendarRows_().map(function(e) { return e.ID_Evenement; }));
     writeRecord_(UC_APP.sheets.membres, table.rowNumbers[index], changes);
+    if (bureauEmailChanged) bureauCancelInvitationForMember_(memberKey_(m), 'cancelled');
     sortMembersByRank_();
     if (changes.Actif === 'Non') {
       deleteBureauAccessForMember_(memberKey_(m));
@@ -499,6 +510,7 @@ function updateMemberProfile(payload, token) {
 function updateYouthMemberProfile(payload, token) {
   assertYouthRight_(token, 'members');ensureAuditSchema_();
   return accessLocked_(function(){
+    assertYouthRight_(token, 'members');
     payload=payload||{};const table=getTableData_(UC_APP.sheets.membres),index=table.rows.findIndex(function(m){return memberKey_(m)===clean_(payload.key);});
     if(index<0)throw new Error('Membre introuvable.');
     const current=table.rows[index];if(!youthMemberAllowed_(current))throw new Error('Ce membre n’est pas accessible au Bureau des jeunes.');
@@ -510,6 +522,9 @@ function updateYouthMemberProfile(payload, token) {
     if(!changes.Nom||!changes.Prenom)throw new Error('Nom et prénom obligatoires.');
     if(!getOptionList_('E',UC_APP.defaults.cayennes).includes(changes.Cayenne))throw new Error('Cayenne invalide.');
     if(changes.Email&&!mailAddressValid_(changes.Email))throw new Error('Adresse email invalide.');
+    if(changes.Email&&changes.Email.toLowerCase()!==clean_(current.Email).toLowerCase()&&table.rows.some(function(other,otherIndex){
+      return otherIndex!==index&&clean_(other.Email).toLowerCase()===changes.Email.toLowerCase();
+    }))throw new Error('Cette adresse email est déjà utilisée par une autre fiche membre.');
     writeRecord_(UC_APP.sheets.membres,table.rowNumbers[index],changes);sortMembersByRank_();
     queueFollowup_(calendarRows_().map(function(e){return e.ID_Evenement;}));
     return {ok:true,message:'Membre mis à jour dans l’espace Bureau des jeunes.'};
@@ -527,6 +542,7 @@ function deleteMemberRows_(sheetName, keys) {
 function deleteMember(key, token) {
   assertAdmin_(token); ensureAuditSchema_();
   return accessLocked_(function() {
+    assertAdmin_(token);
     const table = getTableData_(UC_APP.sheets.membres);
     const index = table.rows.findIndex(function(m) { return memberAliases_(m).includes(clean_(key)); });
     if (index < 0) throw new Error('Membre introuvable.');

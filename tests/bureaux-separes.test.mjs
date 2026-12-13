@@ -53,7 +53,7 @@ test('les codes des deux Bureaux ne sont pas interchangeables côté serveur',()
   });
   const a=fragment(code,'function assertAdmin_(pin) {','function getEventsForYear_(year)');
   const y=fragment(access,'function assertYouthAdmin_(token) {','function getYouthSessionInfo(token)');
-  vm.runInContext(a+'\n'+y+'\n'+read('src/BureauProfiles.gs'),ctx);
+  vm.runInContext(a+'\n'+y+'\n'+read('src/BureauProfiles.gs')+'\n'+read('src/BureauInvitations.gs'),ctx);
   assert.equal(ctx.assertAdmin_('companion-session').role,'bureau');
   assert.equal(ctx.assertYouthAdmin_('youth-session').role,'youth');
   assert.throws(()=>ctx.assertAdmin_('youth-session'),/rôle non autorisé/);

@@ -33,7 +33,7 @@ function fixture(){
   }
   const ss={getSheetByName:name=>sheets.get(name),getSheets:()=>Array.from(sheets.values()),insertSheet:makeSheet,getUrl:()=> 'https://docs.google.com/spreadsheets/d/TEST/edit'};
   const c=vm.createContext({console,Date,Set,Map,JSON,
-    PropertiesService:{getScriptProperties:()=>({getProperties:()=>Object.fromEntries(props),getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k)})},
+    PropertiesService:{getScriptProperties:()=>({getProperties:()=>Object.fromEntries(props),getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,v),setProperties:values=>{Object.entries(values).forEach(([k,v])=>props.set(k,String(v)));},deleteProperty:k=>props.delete(k)})},
     CacheService:{getScriptCache:()=>({get:k=>cache.get(k)||null,put:(k,v)=>cache.set(k,v),remove:k=>cache.delete(k)})},
     LockService:{getScriptLock:()=>({waitLock(){assert.equal(locked,false);locked=true;},releaseLock(){locked=false;}})},
     Utilities:{getUuid:randomUUID,computeDigest:(_,s)=>Array.from(createHash('sha256').update(s).digest()),DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},formatDate:(d,z,p)=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d).map(p=>[p.type,p.value]));return p.replace(/yyyy|MM|dd|HH|mm/g,k=>parts[{yyyy:'year',MM:'month',dd:'day',HH:'hour',mm:'minute'}[k]]);},base64Decode:s=>Array.from(Buffer.from(s,'base64')),base64Encode:b=>Buffer.from(Array.from(b)).toString('base64'),newBlob:(bytes,type,name)=>({getBytes:()=>Array.from(bytes),getContentType:()=>type,getName:()=>name})},
@@ -46,7 +46,7 @@ function fixture(){
       getFileById:id=>{const file=driveFiles.get(id);if(!file||file.trashed)throw Error('File not found');return file;}
     }
   });
-  vm.runInContext(['Code.gs','Access.gs','Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),c);
+  vm.runInContext(['Code.gs','Access.gs','Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs','BureauInvitations.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),c);
   const headers=vm.runInContext('UC_APP.headers',c),names=vm.runInContext('UC_APP.sheets',c);
   for(const [key,h] of Object.entries(headers))makeSheet(names[key],[['Titre conservé'],[],Array.from(h)]);
   const members=sheets.get('MEMBRES'),calendar=sheets.get('CALENDRIER'),responses=sheets.get('REPONSES');
@@ -79,6 +79,49 @@ function fixture(){
   const bureau=c.loginBureau('bureau-test-code').token,youth=c.loginYouthBureau('jeunes-test-code').token;
   return {c,props,cache,sheets,members,calendar,responses,headers,writes,formats,sent,driveFiles,bureau,youth,appendResponse,makeSheet,failWrite:fn=>failWrite=fn,locked:()=>locked};
 }
+
+test('un email lié à un Bureau se modifie uniquement depuis le Bureau principal',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();const member=f.c.getRowsAsObjects_('MEMBRES')[0],key=member.ID_Membre;
+  const code=f.c.issueMemberCode_(key,false).code,token=f.c.loginMember(code).token;
+  f.props.set(f.c.bureauProfileProperty_(key),JSON.stringify({v:1,enabled:true,administrator:false,modules:{contacts:'read'},revision:'test-grant'}));
+  const before=structuredClone(f.members.grid);
+  assert.throws(()=>f.c.updateOwnEmail('nouvelle@example.test',token),/administrateur du Bureau principal/);
+  assert.deepEqual(f.members.grid,before);assert.equal(f.sent.length,0);
+});
+
+test('changer l’email du dernier administrateur uniquement équipé d’un mot de passe Bureau est refusé',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();const member=f.c.getRowsAsObjects_('MEMBRES')[0],key=member.ID_Membre;
+  f.props.set(f.c.bureauProfileProperty_(key),JSON.stringify({v:1,enabled:true,administrator:true,modules:{},revision:'admin-grant'}));
+  f.props.set(f.c.bureauPasswordProperty_(key),JSON.stringify({v:1,algo:'PBKDF2-SHA256',iterations:600000,salt:'a'.repeat(64),hash:'b'.repeat(64),revision:'admin-password',email:member.Email}));
+  f.props.set(f.c.bureauEnrollmentProperty_(key),'1');
+  const before=structuredClone(f.members.grid);
+  assert.throws(()=>f.c.updateMemberProfile({key,email:'nouvelle@example.test'},f.bureau),/administrateur/);
+  assert.deepEqual(f.members.grid,before);assert.equal(f.sent.length,0);
+});
+
+test('corriger une adresse par le Bureau principal annule l’invitation envoyée à l’ancienne adresse',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();const member=f.c.getRowsAsObjects_('MEMBRES')[0],key=member.ID_Membre;
+  f.props.set(f.c.bureauProfileProperty_(key),JSON.stringify({v:1,enabled:true,administrator:false,modules:{contacts:'read'},revision:'operator-grant'}));
+  const record={v:1,key,id:'invite-test',revision:'invite-rev',state:'sent',at:Date.now(),expiresAt:Date.now()+3600000,address:member.Email,hash:'c'.repeat(64),grants:f.c.bureauGrantFingerprint_(key),credentials:f.c.bureauCredentialFingerprint_(member)};
+  f.props.set(f.c.bureauInvitationProperty_(key),JSON.stringify(record));f.props.set(f.c.bureauInvitationIndex_(record.hash),key);
+  f.c.updateMemberProfile({key,email:'nouvelle@example.test'},f.bureau);
+  assert.equal(f.c.bureauInvitationRecord_(key).state,'cancelled');assert.equal(f.props.has(f.c.bureauInvitationIndex_(record.hash)),false);assert.equal(f.sent.length,0);
+});
+
+test('un membre ou le Bureau des jeunes ne peut rendre ambiguë l’adresse d’un administrateur',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();const rows=f.c.getRowsAsObjects_('MEMBRES'),admin=rows[0],member=rows[1],key=member.ID_Membre;
+  const code=f.c.issueMemberCode_(key,false).code,token=f.c.loginMember(code).token;
+  const before=structuredClone(f.members.grid);
+  assert.throws(()=>f.c.updateOwnEmail(' CAMILLE@EXAMPLE.TEST ',token),/déjà utilisée/);
+  assert.throws(()=>f.c.updateYouthMemberProfile({key,email:' CAMILLE@EXAMPLE.TEST '},f.youth),/déjà utilisée/);
+  assert.deepEqual(f.members.grid,before);assert.equal(f.sent.length,0);
+});
+
+test('une suppression en attente du verrou revérifie l’autorisation administrateur avant toute mutation',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();const key=f.c.getRowsAsObjects_('MEMBRES')[1].ID_Membre,before=structuredClone(f.members.grid),original=f.c.accessLocked_;
+  f.c.accessLocked_=action=>original(()=>{f.c.logoutAccess(f.bureau);return action();});
+  assert.throws(()=>f.c.deleteMember(key,f.bureau),/SESSION_EXPIRED/);assert.deepEqual(f.members.grid,before);
+});
 
 test('additive migration keeps row-three validation headers, original cells and history; interrupted ID assignment is recoverable',()=>{
   const f=fixture(),before=structuredClone(f.responses.grid),original=structuredClone(f.members.grid);

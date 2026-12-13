@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.13.1',
+  version: '2026.12.13.2',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -107,7 +107,7 @@ function onOpen() {
 
 function doGet(e) {
   const page = String(e && e.parameter && e.parameter.page || 'public').toLowerCase();
-  const templateName = page === 'admin' ? 'Admin' : page === 'jeunes' ? 'Youth' : 'Public';
+  const templateName = page === 'admin' ? 'Admin' : page === 'jeunes' ? 'Youth' : page === 'activation-bureau' ? 'BureauActivation' : 'Public';
   const template = HtmlService.createTemplateFromFile(templateName);
   const urls = getAppUrls_();
   template.publicUrl = urls.publicUrl;
@@ -122,7 +122,7 @@ function doGet(e) {
   return template
     .evaluate()
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setTitle(page === 'admin' ? 'Dashboard admin - Présences Cayenne de Paris' : page === 'jeunes' ? 'Bureau des jeunes - Cayenne de Paris' : 'Présences Cayenne de Paris')
+    .setTitle(page === 'admin' ? 'Dashboard admin - Présences Cayenne de Paris' : page === 'jeunes' ? 'Bureau des jeunes - Cayenne de Paris' : page === 'activation-bureau' ? 'Créer mon accès Bureau - Cayenne de Paris' : 'Présences Cayenne de Paris')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
