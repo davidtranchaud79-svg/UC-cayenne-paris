@@ -181,7 +181,7 @@ function agendaPdfPayload_(meta) {
   return {name:clean_(meta.name) || file.getName() || 'ordre-du-jour.pdf', mimeType:'application/pdf', data:Utilities.base64Encode(bytes)};
 }
 function saveAgendaPdf(eventId, payload, token) {
-  assertAdmin_(token); setupSystemIfMissing_();
+  assertBureauAccess_(token, 'presences', 'manage'); setupSystemIfMissing_();
   const id = clean_(eventId), event = calendarRows_().find(function(e) { return clean_(e.ID_Evenement) === id; });
   if (!event) throw new Error('Événement introuvable.');
   const type = agendaMeetingType_(event);
@@ -218,7 +218,7 @@ function getAgendaPdf(eventId, token) {
   return agendaPdfPayload_(meta);
 }
 function getAgendaPdfAdmin(eventId, token) {
-  assertAdmin_(token);
+  assertBureauAccess_(token, 'presences', 'read');
   const id = clean_(eventId), event = calendarRows_().find(function(e) { return clean_(e.ID_Evenement) === id; });
   if (!event) throw new Error('Événement introuvable.');
   const meta = agendaMeta_(id);
@@ -234,7 +234,7 @@ function deleteAgendaForEvent_(eventId) {
   return !!meta;
 }
 function deleteAgendaPdf(eventId, token) {
-  assertAdmin_(token);
+  assertBureauAccess_(token, 'presences', 'manage');
   const id = clean_(eventId);
   if (!calendarRows_().some(function(e) { return clean_(e.ID_Evenement) === id; })) throw new Error('Événement introuvable.');
   const deleted = deleteAgendaForEvent_(id);
@@ -347,8 +347,10 @@ function deleteYouthReportPdf(eventId,token){
 }
 
 function updateEvent(payload, token) {
-  assertAdmin_(token); setupSystemIfMissing_();
+  assertBureauAccess_(token, 'presences', 'manage'); setupSystemIfMissing_();
   return accessLocked_(function() {
+    assertBureauAccess_(token, 'presences', 'manage');
+    if (payload && payload.agapes && payload.agapes.enabled === true) assertBureauAccess_(token, 'agapes', 'manage');
     const table = getTableData_(UC_APP.sheets.calendrier);
     const matches = table.rows.map(function(e, i) { return {e:e, i:i}; }).filter(function(x) { return x.e.ID_Evenement === payload.id; });
     if (matches.length !== 1) throw new Error('Événement introuvable ou en double.');
@@ -433,8 +435,8 @@ function deleteEventData_(eventId) {
     message:'Événement supprimé définitivement avec ' + deletedResponses + ' réponse(s) associée(s).' + (deletedAgenda ? ' L’ordre du jour PDF a également été supprimé.' : '') + (deletedReport ? ' Le compte rendu PDF a également été supprimé.' : '')};
 }
 function deleteEvent(eventId, token) {
-  assertAdmin_(token); setupSystemIfMissing_();
-  return accessLocked_(function() { return deleteEventData_(eventId); });
+  assertBureauAccess_(token, 'presences', 'manage'); setupSystemIfMissing_();
+  return accessLocked_(function() { assertBureauAccess_(token, 'presences', 'manage'); return deleteEventData_(eventId); });
 }
 function deleteYouthEvent(eventId, token) {
   assertYouthRight_(token, 'delete'); setupSystemIfMissing_();
@@ -480,10 +482,12 @@ function updateMemberProfile(payload, token) {
     if ((identity !== legacyMemberKey_(m) || (!wasActive && changes.Actif === 'Oui')) && table.rows.some(function(other, otherIndex) {
       return otherIndex !== index && legacyMemberKey_(other) === identity;
     })) throw new Error('Une autre fiche utilise déjà cette adresse email ou cette identité, y compris parmi les membres désactivés.');
+    if (changes.Actif === 'Non') assertBureauAdministratorRetained_(memberKey_(m), 'deactivate');
     queueFollowup_(calendarRows_().map(function(e) { return e.ID_Evenement; }));
     writeRecord_(UC_APP.sheets.membres, table.rowNumbers[index], changes);
     sortMembersByRank_();
     if (changes.Actif === 'Non') {
+      deleteBureauAccessForMember_(memberKey_(m));
       const props = PropertiesService.getScriptProperties(), old = memberCodeHash_(m);
       memberAliases_(m).forEach(function(alias) { props.deleteProperty(memberAccessKey_(alias)); props.deleteProperty(memberCredentialKindKey_(alias)); pruneRememberedSessions_(alias, true); prunePasswordResetTokens_(alias); });
       if (old) props.deleteProperty('uc.code.' + old);
@@ -502,6 +506,7 @@ function updateYouthMemberProfile(payload, token) {
     if(!['Sociétaire','Aspirant'].includes(targetStatus))throw new Error('Le Bureau des jeunes ne peut gérer que les Sociétaires et Aspirants.');
     const changes={Nom:clean_(payload.nom==null?current.Nom:payload.nom),Prenom:clean_(payload.prenom==null?current.Prenom:payload.prenom),Statut:targetStatus,
       Cayenne:clean_(payload.cayenne==null?current.Cayenne:payload.cayenne),Email:clean_(payload.email==null?current.Email:payload.email),Telephone:clean_(payload.telephone==null?current.Telephone:payload.telephone),Actif:clean_(current.Actif||'Oui')};
+    if (changes.Email !== clean_(current.Email) && bureauMemberHasPrivilegedAccess_(memberKey_(current))) throw new Error('Cette fiche dispose d’un accès Bureau. Son adresse email se modifie depuis le Bureau principal.');
     if(!changes.Nom||!changes.Prenom)throw new Error('Nom et prénom obligatoires.');
     if(!getOptionList_('E',UC_APP.defaults.cayennes).includes(changes.Cayenne))throw new Error('Cayenne invalide.');
     if(changes.Email&&!mailAddressValid_(changes.Email))throw new Error('Adresse email invalide.');
@@ -526,7 +531,9 @@ function deleteMember(key, token) {
     const index = table.rows.findIndex(function(m) { return memberAliases_(m).includes(clean_(key)); });
     if (index < 0) throw new Error('Membre introuvable.');
     const member = table.rows[index], aliases = memberAliases_(member), currentKey = memberKey_(member);
+    assertBureauAdministratorRetained_(currentKey, 'remove');
     if (aliases.indexOf(currentKey) < 0) aliases.push(currentKey);
+    deleteBureauAccessForMember_(currentKey);
     const responses = deleteMemberRows_(UC_APP.sheets.reponses, aliases);
     const attendance = deleteMemberRows_(UC_APP.sheets.pointages, aliases);
     const mails = deleteMemberRows_(UC_APP.sheets.mails, aliases);

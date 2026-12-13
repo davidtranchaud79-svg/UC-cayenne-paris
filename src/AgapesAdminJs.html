@@ -10,7 +10,8 @@
     area.textContent=String(text||'');
     area.className='notice'+(type==='error'?' error':'');
   };
-  const authorized=()=>!!state.token;
+  const authorized=(mode='read')=>!!state.token&&typeof window.bureauCan==='function'&&window.bureauCan('agapes',mode);
+  const canManage=()=>authorized('manage');
   const fields={
     preparationDate:'agapesBureauDate',start:'agapesBureauStart',end:'agapesBureauEnd',
     target:'agapesBureauTarget',entree:'agapesEntree',plat:'agapesPlat',
@@ -19,6 +20,8 @@
   function renderEvent(){
     const event=getEvent(),cfg=event?.config;
     $('agapesBureauForm').hidden=!event;
+    $('agapesBureauForm').querySelectorAll('input,textarea,button,select').forEach(el=>{el.disabled=!canManage();});
+    $('agapesTaskForm').hidden=!canManage();
     $('agapesPrint').disabled=!cfg;
     $('agapesBureauTeamPanel').hidden=!cfg;
     $('agapesBureauTasksPanel').hidden=!cfg;
@@ -69,6 +72,7 @@
         button.textContent=t.status==='Terminé'?'Rouvrir':'Passer « '+next+' »';
         button.dataset.agapesTaskStatus=t.id;
         button.dataset.nextStatus=next;
+        button.hidden=!canManage();
         li.append(left,button);ul.appendChild(li);
       });tasks.appendChild(ul);
     }
@@ -101,14 +105,14 @@
     }).getAgapesBureauData(Number($('adminYear').value),token);
   }
   function mutate(method,payload){
-    if(api.busy||!authorized())return;
+    if(api.busy||!authorized('manage'))return;
     api.busy=true;
     $('agapesBureauSave').disabled=true;
     $('agapesTaskAdd').disabled=true;
     $('agapesTaskTemplates').disabled=true;
     message('Enregistrement en cours…');
     const session=state.session,token=state.token;
-    const finish=()=>{api.busy=false;$('agapesBureauSave').disabled=false;$('agapesTaskAdd').disabled=false;$('agapesTaskTemplates').disabled=false;};
+    const finish=()=>{api.busy=false;$('agapesBureauSave').disabled=!canManage();$('agapesTaskAdd').disabled=!canManage();$('agapesTaskTemplates').disabled=!canManage();};
     const run=google.script.run.withSuccessHandler(r=>{
       if(session!==state.session||token!==state.token)return;
       finish();
@@ -123,7 +127,7 @@
     else run.saveAgapesTask(payload,token);
   }
   $('agapesTaskTemplates').addEventListener('click',()=>{
-    if(!getEvent()?.config||api.busy||!authorized())return;
+    if(!getEvent()?.config||api.busy||!authorized('manage'))return;
     if(!window.confirm('Ajouter les 6 tâches types à cet événement ? Les tâches existantes ne seront pas modifiées.'))return;
     api.busy=true;
     $('agapesTaskTemplates').disabled=true;
@@ -164,6 +168,14 @@
     if(!task)return;
     mutate('task',{id:task.id,eventId:api.selected,label:task.label,person:task.person,hour:task.hour,status:button.dataset.nextStatus});
   });
+  window.agapesAdminReset=()=>{
+    api.request++;api.busy=false;api.data=null;api.selected='';
+    $('agapesBureauForm').reset();$('agapesTaskForm').reset();
+    $('agapesBureauForm').hidden=true;$('agapesTaskForm').hidden=true;
+    $('agapesBureauTeamPanel').hidden=true;$('agapesBureauTasksPanel').hidden=true;
+    ['agapesBureauTeam','agapesBureauStats','agapesBureauTasks','agapesBureauEvent','agapesTaskPerson'].forEach(id=>$(id).replaceChildren());
+    $('agapesPrint').disabled=true;$('agapesRefresh').disabled=false;message('');
+  };
   window.agapesAdminLoad=load;
 })();
 </script>

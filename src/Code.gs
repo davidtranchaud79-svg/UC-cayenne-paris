@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.06.3',
+  version: '2026.12.13.1',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -337,7 +337,7 @@ function getBootstrapConfig() {
 }
 
 function getAdminConfig(adminPin) {
-  assertAdmin_(adminPin);
+  assertBureauAccess_(adminPin, 'presences', 'read');
   setupSystemIfMissing_();
   const settings = getSettings_();
   return {
@@ -352,10 +352,12 @@ function getAdminConfig(adminPin) {
 }
 
 function createEventFromTemplate(payload, adminPin) {
-  assertAdmin_(adminPin);
+  assertBureauAccess_(adminPin, 'presences', 'manage');
   setupSystemIfMissing_();
   return accessLocked_(function() {
+  assertBureauAccess_(adminPin, 'presences', 'manage');
   payload = payload || {};
+  if (payload.agapes && payload.agapes.enabled === true) assertBureauAccess_(adminPin, 'agapes', 'manage');
 
   const date = parseInputDate_(payload.date);
   if (!date) throw new Error('Date obligatoire pour créer l’événement.');
@@ -483,6 +485,9 @@ function eventImportId_(date, title, used) {
 }
 
 function importEventsFromSheet() {
+  // Cette entrée est réservée au menu/tableur ouvert par son propriétaire.
+  // Elle ne doit pas servir de détour public aux droits du portail.
+  assertMailOperator_();
   setupSystemIfMissing_();
   const result = accessLocked_(function() {
     const ss = getSpreadsheet_(), importSheet = ss.getSheetByName(UC_APP.sheets.importEvents);
@@ -719,11 +724,16 @@ function submitMemberResponses_(payload, member) {
 }
 
 function getDashboardData(year, adminPin) {
-  assertAdmin_(adminPin);
+  const access = assertBureauAccess_(adminPin, 'presences', 'read');
   setupSystemIfMissing_();
   const data = computeDashboard_(Number(year || getSettings_().annee_active || UC_APP.defaults.activeYear));
-  data.notifications = notificationStatus_();
-  data.background = backgroundStatus_();
+  if (access.administrator) {
+    data.notifications = notificationStatus_();
+    data.background = backgroundStatus_();
+  } else {
+    // Les motifs d'absence et le diagnostic système restent à l'administration.
+    delete data.causes;
+  }
   data.version = UC_APP.version;
   data.calendar = calendarRows_().filter(function(e) { return eventYear_(e) === data.year; }).sort(function(a,b) { return asDate_(a.Date) - asDate_(b.Date); }).map(function(e) { return Object.assign(formatEventForClient_(e), {agenda: agendaAdminInfo_(e)}); });
   return data;
@@ -920,7 +930,7 @@ function createYouthEvent(payload, token) {
 }
 
 function generateEventSheet(eventId, adminPin) {
-  assertAdmin_(adminPin);
+  assertBureauAccess_(adminPin, 'presences', 'manage');
   const result = withBackgroundLease_(function() { return generateEventSheet_(eventId); });
   if (result.busy) throw new Error('Les feuilles sont en cours de mise à jour. Réessayez dans quelques instants.');
   return result;
@@ -1003,7 +1013,7 @@ function generateEventSheet_(eventId) {
 }
 
 function generateAllEventSheets(year, adminPin) {
-  assertAdmin_(adminPin);
+  assertBureauAccess_(adminPin, 'presences', 'manage');
   return generateAllEventSheets_(year);
 }
 
@@ -1365,10 +1375,8 @@ function setLinkedText_(range, text, url) {
 }
 
 function assertAdmin_(pin) {
-  const session = accessSession_(pin, 'bureau'), expected = bureauSecretVersion_('bureau'), testHash = bureauTestHash_();
-  const mainOk = session.test !== true && expected && session.version === expected;
-  const testOk = session.test === true && testHash && session.version === testHash;
-  if (!mainOk && !testOk) throw new Error('SESSION_EXPIRED: Reconnectez-vous avec le code du bureau.');
+  const session = assertBureauSession_(pin);
+  if (!session.administrator) throw new Error('Accès réservé à un administrateur.');
   return session;
 }
 
@@ -1702,8 +1710,10 @@ function attendanceRoster_(eventId, eventAllowed, memberAllowed, defaultActual) 
     groupMembers:{present:groups['Présent'],absent:groups['Absent'],excused:groups['Excusé'],unmarked:groups['Non pointé']}};
 }
 function getAttendance(eventId, token) {
-  assertAdmin_(token);
-  return attendanceRoster_(eventId);
+  const access = assertBureauAccess_(token, 'presences', 'read');
+  const roster = attendanceRoster_(eventId);
+  if (!access.administrator && access.modules.presences !== 'manage') roster.canEdit = false;
+  return roster;
 }
 function getYouthAttendance(eventId, token) {
   assertYouthRight_(token, 'attendance');
@@ -1731,9 +1741,9 @@ function saveAttendanceRows_(payload, roster) {
   return {ok:true,warning:''};
 }
 function saveAttendance(payload, token) {
-  assertAdmin_(token);
+  assertBureauAccess_(token, 'presences', 'manage');
   if (!payload || !Array.isArray(payload.changes) || !payload.changes.length) throw new Error('Aucun pointage à enregistrer.');
-  return accessLocked_(function() { return saveAttendanceRows_(payload, attendanceRoster_(payload.eventId)); });
+  return accessLocked_(function() { assertBureauAccess_(token, 'presences', 'manage'); return saveAttendanceRows_(payload, attendanceRoster_(payload.eventId)); });
 }
 function saveYouthAttendance(payload, token) {
   assertYouthRight_(token, 'attendance');

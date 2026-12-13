@@ -18,7 +18,7 @@ function fixture(){
     MailApp:{getRemainingDailyQuota:()=>quota,sendEmail(message){assert.equal(locked,false,'Slow send must not hold write lock');if(failSend)throw Error('Timeout');sent.push(message);}},
     ScriptApp:{getProjectTriggers:()=>triggers.slice(),deleteTrigger:t=>triggers.splice(triggers.indexOf(t),1),newTrigger:name=>({timeBased(){return this;},everyMinutes(n){assert.equal(n,5);return this;},create(){triggers.push({getHandlerFunction:()=>name});}})}
   });
-  vm.runInContext(['Code.gs','Access.gs','Notifications.gs','Reliability.gs','Background.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),c);
+  vm.runInContext(['Code.gs','Access.gs','Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),c);
   const headers=vm.runInContext('UC_APP.headers',c);
   const sheet=name=>({getLastRow:()=>db[name]?db[name].length+1:0,setFrozenRows(){},getRange(row){return {setValues(values){
     if(name==='JOURNAL_MAILS'&&failLog&&values.some(r=>r[6]==='ENVOYE'||r[6]==='A_VERIFIER'))throw Error('Storage unavailable');

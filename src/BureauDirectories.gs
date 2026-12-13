@@ -4,7 +4,7 @@
  * Le Bureau principal doit présenter sa session serveur avant la moindre lecture.
  */
 function getBureauDirectory(kind,token) {
-  assertAdmin_(token);
+  assertBureauAccess_(token, kind === 'dg' ? 'listing_dg' : 'contacts', 'read');
   const defs={
     dg:{module:'Listing DG 2027',sheet:'listing 2027 dg',headers:6,start:7,columns:16},
     contacts:{module:'Listing et publipostage',sheet:'Contacts',headers:1,start:2,columns:22}

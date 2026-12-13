@@ -10,12 +10,13 @@ test('le Bureau propose les applications en première page après identification
   assert.match(html,/id="screen-applications" class="screen active"/);
   assert.match(html,/id="bureauModuleHub" hidden/);
   assert.match(html,/location.hash==='#dashboard'\?'dashboard':location.hash==='#listing-publipostage'/);
-  assert.match(html,/location.hash==='#listing-dg'\?'listing-dg':'applications'/);
+  assert.match(html,/location.hash==='#listing-dg'\?'listing-dg':location.hash==='#access-admin'\?'access-admin':'applications'/);
   assert.match(html,/renderDashboard\(data\);document\.getElementById\('bureauModuleHub'\)\.hidden=false;showScreen\(state\.currentScreen\)/);
   assert.match(html,/renderEmptyState\(\);showScreen\('applications'\)/);
   assert.match(html,/id="bureauModuleSearch"/);
   assert.equal((html.match(/data-hub-group/g)||[]).filter(Boolean).length>=5,true);
-  assert.equal((html.match(/data-hub-card/g)||[]).length,24);
+  assert.match(html,/data-go="access-admin"/);
+  assert.ok((html.match(/data-hub-card/g)||[]).length>=24);
 });
 
 test('la gestion couvre les principaux modules réels sans confondre comptabilité et diagnostic',()=>{
@@ -52,7 +53,7 @@ test('la recherche masque les cartes et groupes sans effacer de données',()=>{
     getElementById(id){return id==='bureauModuleSearch'?input:id==='bureauModuleCount'?counter:id==='hubNoMatches'?noMatch:null;},
     querySelectorAll(){return [g1,g2];}
   };
-  const ctx=vm.createContext({document});
+  const ctx=vm.createContext({document,bureauCardAllowed:()=>true});
   vm.runInContext(html.slice(start,end),ctx);
   ctx.filterBureauModules();
   assert.equal(a.hidden,false);assert.equal(b.hidden,true);

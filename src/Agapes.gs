@@ -208,7 +208,7 @@ function saveAgapesRegistration(payload,token){
   });
 }
 function getAgapesBureauData(year,adminPin){
-  assertAdmin_(adminPin);
+  assertBureauAccess_(adminPin, 'agapes', 'read');
   setupSystemIfMissing_();
   const target=Number(year||getSettings_().annee_active||UC_APP.defaults.activeYear);
   if(!Number.isInteger(target)||target<2020||target>2100)throw new Error('Année invalide.');
@@ -239,8 +239,9 @@ function getAgapesBureauData(year,adminPin){
   };
 }
 function saveAgapesConfig(payload,adminPin){
-  assertAdmin_(adminPin);
+  assertBureauAccess_(adminPin, 'agapes', 'manage');
   return accessLocked_(function(){
+    assertBureauAccess_(adminPin, 'agapes', 'manage');
     setupSystemIfMissing_();
     payload=payload||{};
     const event=agapesEvent_(payload.eventId);
@@ -250,8 +251,9 @@ function saveAgapesConfig(payload,adminPin){
   });
 }
 function saveAgapesTask(payload,adminPin){
-  assertAdmin_(adminPin);
+  assertBureauAccess_(adminPin, 'agapes', 'manage');
   return accessLocked_(function(){
+    assertBureauAccess_(adminPin, 'agapes', 'manage');
     setupSystemIfMissing_();
     payload=payload||{};
     const id=clean_(payload.eventId),event=agapesEvent_(id);
@@ -284,8 +286,9 @@ function saveAgapesTask(payload,adminPin){
  * Déclenchement manuel depuis le Bureau principal, opération idempotente.
  */
 function createAgapesStandardTasks(eventId,adminToken) {
-  assertAdmin_(adminToken);
+  assertBureauAccess_(adminToken, 'agapes', 'manage');
   return accessLocked_(function() {
+    assertBureauAccess_(adminToken, 'agapes', 'manage');
     setupSystemIfMissing_();
     const id=clean_(eventId),event=agapesEvent_(id),config=agapesConfig_(id);
     if (!event || !isActive_(event.Actif) || !config) {

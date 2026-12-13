@@ -24,9 +24,11 @@ function openAgendaWindow(){
   try{const popup=window.open('about:blank','_blank');if(popup&&popup.document)popup.document.body.textContent='Chargement de l’ordre du jour…';return popup;}catch(_){return null;}
 }
 function pickAgendaPdf(id){
+  if(!bureauCan('presences','manage'))return;
   if(!state.token||state.agendaBusy)return;state.agendaEventId=id;const input=document.getElementById('agendaFileInput');input.value='';input.click();
 }
 function uploadAgendaPdf(file){
+  if(!bureauCan('presences','manage'))return;
   const id=state.agendaEventId;if(!id||!file||state.agendaBusy)return;
   if(file.type!=='application/pdf'||!/\.pdf$/i.test(file.name)){Ui.notice('adminNotice','Choisissez un fichier PDF.');return;}
   if(file.size>4*1024*1024){Ui.notice('adminNotice','Le PDF est trop volumineux. Limite : 4 Mo.');return;}
@@ -39,16 +41,19 @@ function uploadAgendaPdf(file){
   reader.readAsDataURL(file);
 }
 function openAgendaPdfAdmin(id){
+  if(!bureauCan('presences'))return;
   if(!state.token)return;const session=state.session,popup=openAgendaWindow();
   google.script.run.withSuccessHandler(payload=>{if(session!==state.session){if(popup)popup.close();return;}agendaPdfToWindow(payload,popup);}).withFailureHandler(error=>{if(popup)try{popup.close();}catch(_){}if(session===state.session)Ui.notice('adminNotice',error.message||error);}).getAgendaPdfAdmin(id,pin());
 }
 function removeAgendaPdf(id){
+  if(!bureauCan('presences','manage'))return;
   if(!state.token||state.agendaBusy||!confirm('Supprimer l’ordre du jour PDF de cette réunion ?'))return;
   const session=state.session;state.agendaBusy=true;renderCalendar();
   google.script.run.withSuccessHandler(result=>{if(session!==state.session)return;state.agendaBusy=false;Ui.notice('adminNotice',result.message,'ok');loadDashboard();}).withFailureHandler(error=>{if(session!==state.session)return;state.agendaBusy=false;renderCalendar();Ui.notice('adminNotice',error.message||error);}).deleteAgendaPdf(id,pin());
 }
 
 function editCalendarEvent(id){
+  if(!bureauCan('presences','manage'))return;
   if(!state.token||state.eventBusy)return;const e=calendarEvent(id);if(!e)return;
   state.editingEvent=e;document.getElementById('eventFormTitle').textContent='Modifier le rendez-vous';
   document.getElementById('cancelEventEdit').hidden=false;document.getElementById('templateSelect').disabled=true;
@@ -58,19 +63,21 @@ function editCalendarEvent(id){
   document.getElementById('eventForm').scrollIntoView({block:'start'});document.getElementById('eventTitle').focus();
 }
 function toggleCalendarEvent(id){
+  if(!bureauCan('presences','manage'))return;
   if(!state.token||state.eventBusy)return;const e=calendarEvent(id);if(!e)return;
   if(!confirm((e.active===false?'Rétablir':'Annuler')+' « '+e.title+' » ? Les réponses déjà reçues seront conservées.'))return;
   const session=state.session;state.eventBusy=true;
   google.script.run.withSuccessHandler(result=>{if(session!==state.session)return;state.eventBusy=false;Ui.notice('adminNotice',result.message,'ok');loadDashboard();}).withFailureHandler(error=>{if(session!==state.session)return;state.eventBusy=false;Ui.notice('adminNotice',error.message||error);}).updateEvent({...e,active:e.active===false},pin());
 }
 function deleteCalendarEvent(id){
+  if(!bureauCan('presences','manage'))return;
   if(!state.token||state.eventBusy)return;const e=calendarEvent(id);if(!e)return;
   if(!confirm('Supprimer définitivement « '+e.title+' » ? Toutes les réponses, les pointages, le journal de mails et l’ordre du jour PDF liés à cet événement seront également supprimés. Cette action est irréversible.'))return;
   const session=state.session;state.eventBusy=true;
   google.script.run.withSuccessHandler(result=>{if(session!==state.session)return;state.eventBusy=false;Ui.notice('adminNotice',result.message,'ok');resetEventEdit();loadDashboard();}).withFailureHandler(error=>{if(session!==state.session)return;state.eventBusy=false;Ui.notice('adminNotice',error.message||error);}).deleteEvent(id,pin());
 }
 function syncMemberManagementControls(){
-  const busy=state.accessBusy||!state.token;
+  const busy=state.accessBusy||!state.token||!isBureauAdministrator();
   document.querySelectorAll('#memberAccessList button,#newMemberForm input,#newMemberForm select,#newMemberForm button,#memberEmailForm input,#memberEmailForm select,#memberEmailForm button').forEach(node=>node.disabled=busy);
   ['accessMemberSearch','accessMemberActivity','sendAllAccessCodes'].forEach(id=>document.getElementById(id).disabled=busy);
   document.getElementById('openNewMember').disabled=state.accessBusy;
@@ -83,6 +90,7 @@ function closeMemberDelete(){
   document.getElementById('deleteMemberBtn').disabled=true;
 }
 function editMemberEmail(key){
+  if(!isBureauAdministrator())return;
   const member=state.accessMembers.find(m=>m.key===key);if(!member||state.accessBusy||!state.token)return;
   showScreen('member-management');closeMemberDelete();
   state.emailMember=member;document.getElementById('memberEmailForm').hidden=false;
@@ -100,6 +108,7 @@ function editMemberEmail(key){
   document.getElementById('memberEditPrenom').focus({preventScroll:true});
 }
 function openMemberDelete(key){
+  if(!isBureauAdministrator())return;
   if(state.accessBusy||!state.token)return;
   editMemberEmail(key);const member=state.emailMember;if(!member||member.key!==key)return;
   document.getElementById('memberDeletePanel').hidden=false;
@@ -114,6 +123,7 @@ function closeMemberEmail(){
   Ui.loading('saveMemberEmail',false);Ui.loading('deleteMemberBtn',false);syncMemberManagementControls();
 }
 function changeMemberActivity(key){
+  if(!isBureauAdministrator())return;
   const member=state.accessMembers.find(m=>m.key===key);if(!member||state.accessBusy||!state.token)return;
   const active=member.active===false,name=member.prenom+' '+member.nom;
   const message=active?'Réactiver '+name+' ? Sa fiche revient dans les listes actives. Vous devrez créer un nouvel accès personnel pour lui permettre de se connecter.':'Désactiver '+name+' ? Son accès personnel sera révoqué et il sera retiré des listes et synthèses actives. Ses réponses et pointages seront conservés dans le classeur.';
@@ -132,6 +142,7 @@ function renderBackgroundStatus(data){
   ].filter(Boolean).join(' ');
 }
 function loadMailLog(){
+  if(!isBureauAdministrator())return;
   if(!state.token)return;const session=state.session;Ui.loading('loadMailLog',true,'Chargement…');
   google.script.run.withSuccessHandler(rows=>{if(session!==state.session)return;state.mailRows=rows;Ui.loading('loadMailLog',false);renderMailLog();}).withFailureHandler(error=>{if(session!==state.session)return;Ui.loading('loadMailLog',false);Ui.notice('adminNotice',error.message||error);}).listMailDeliveries(pin());
 }
@@ -143,6 +154,7 @@ function renderMailLog(){
 }
 function closeConfidential(){state.confidentialRequest++;document.getElementById('confidentialPanel').hidden=true;document.getElementById('confidentialDetails').textContent='';}
 function loadConfidential(id){
+  if(!isBureauAdministrator())return;
   if(!state.token)return;const session=state.session,request=++state.confidentialRequest;
   document.getElementById('confidentialPanel').hidden=false;document.getElementById('confidentialDetails').textContent='Chargement…';
   google.script.run.withSuccessHandler(rows=>{if(session!==state.session||request!==state.confidentialRequest)return;
@@ -165,7 +177,7 @@ document.getElementById('eventsRoot').addEventListener('click',event=>{
 document.getElementById('agendaFileInput').addEventListener('change',event=>uploadAgendaPdf(event.target.files&&event.target.files[0]));
 document.getElementById('cancelEventEdit').addEventListener('click',()=>{if(!state.eventBusy)resetEventEdit();});
 document.getElementById('memberAccessList').addEventListener('click',event=>{
-  if(state.accessBusy||!state.token)return;
+  if(state.accessBusy||!state.token||!isBureauAdministrator())return;
   const edit=event.target.closest('[data-email-member]'),toggle=event.target.closest('[data-toggle-member]'),remove=event.target.closest('[data-delete-member]');
   if(edit)editMemberEmail(edit.dataset.emailMember);else if(toggle)changeMemberActivity(toggle.dataset.toggleMember);else if(remove)openMemberDelete(remove.dataset.deleteMember);
 });
@@ -176,7 +188,7 @@ document.getElementById('memberDeleteConfirm').addEventListener('keydown',event=
 document.getElementById('memberDeactivateFromDelete').addEventListener('click',()=>{if(state.emailMember)changeMemberActivity(state.emailMember.key);});
 document.getElementById('cancelMemberEmail').addEventListener('click',closeMemberEmail);
 document.getElementById('memberEmailForm').addEventListener('submit',event=>{
-  event.preventDefault();if(!state.emailMember||!state.token||state.accessBusy)return;
+  event.preventDefault();if(!state.emailMember||!state.token||state.accessBusy||!isBureauAdministrator())return;
   const session=state.session,member=state.emailMember;
   const payload={key:member.key,previousEmail:member.email||'',prenom:document.getElementById('memberEditPrenom').value,nom:document.getElementById('memberEditNom').value,statut:document.getElementById('memberEditStatut').value,cayenne:document.getElementById('memberEditCayenne').value,email:document.getElementById('memberEmailValue').value,telephone:document.getElementById('memberEditTelephone').value,active:document.getElementById('memberEditActive').checked};
   if(payload.active===false&&member.active!==false&&!confirm('Désactiver '+member.prenom+' '+member.nom+' ? Son accès personnel sera révoqué. Ses réponses et pointages resteront dans le classeur, mais il sera retiré des listes et synthèses actives.'))return;
@@ -185,7 +197,7 @@ document.getElementById('memberEmailForm').addEventListener('submit',event=>{
 });
 document.getElementById('deleteMemberBtn').addEventListener('click',()=>{
   const member=state.emailMember;
-  if(!member||!state.token||state.accessBusy||document.getElementById('memberDeletePanel').hidden||document.getElementById('memberDeleteConfirm').value!=='SUPPRIMER')return;
+  if(!member||!state.token||state.accessBusy||!isBureauAdministrator()||document.getElementById('memberDeletePanel').hidden||document.getElementById('memberDeleteConfirm').value!=='SUPPRIMER')return;
   if(!confirm('Supprimer définitivement '+member.prenom+' '+member.nom+' ? Sa fiche, ses réponses, ses pointages et son journal d’envoi de mails seront effacés. Son accès personnel sera révoqué et les synthèses seront recalculées. Cette action est irréversible.'))return;
   const session=state.session;state.accessBusy=true;hideIssuedCode();Ui.loading('deleteMemberBtn',true,'Suppression…');renderMemberAccess();
   google.script.run.withSuccessHandler(result=>{if(session!==state.session)return;state.accessBusy=false;closeMemberEmail();Ui.notice('accessNotice',result.message,'ok');loadMemberAccess();loadDashboard();}).withFailureHandler(error=>{if(session!==state.session)return;state.accessBusy=false;Ui.loading('deleteMemberBtn',false);renderMemberAccess();Ui.notice('accessNotice',error.message||error);}).deleteMember(member.key,pin());

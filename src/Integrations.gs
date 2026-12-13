@@ -23,7 +23,7 @@ function integrationRegistry_() {
 }
 
 function getIntegrationsAudit(adminToken) {
-  assertAdmin_(adminToken);
+  const access = assertBureauAccess_(adminToken, 'integrations', 'read');
   const registry = integrationRegistry_();
   if (!registry) throw new Error('Registre INTEGRATIONS_CAYENNE introuvable. Contactez le trésorier.');
   const num = Math.min(Math.max(0, registry.getLastRow() - 1), 30);
@@ -39,7 +39,7 @@ function getIntegrationsAudit(adminToken) {
     const remaining=String(row[6]||'').trim();
     const observation=String(row[7]||'').trim();
     const result={name:name,category:category,priority:priority,remaining:remaining,observation:observation,
-      appUrl:integrationSafeUrl_(appUrl),state:'À raccorder',detail:'Classeur de référence non indiqué.',missingTabs:[]};
+      appUrl:access.administrator ? integrationSafeUrl_(appUrl) : '',state:'À raccorder',detail:'Classeur de référence non indiqué.',missingTabs:[]};
     if (!sheetId) return result;
     if (!/^[a-zA-Z0-9_-]{20,100}$/.test(sheetId)) {
       result.state='Configuration invalide';
@@ -53,7 +53,7 @@ function getIntegrationsAudit(adminToken) {
       result.missingTabs=missing;
       result.state=missing.length?'Onglets manquants':'Classeur accessible';
       result.detail=missing.length?missing.length+' onglet(s) à vérifier.':'Accès en lecture et onglets attendus confirmés.';
-      result.metrics=integrationMetrics_(connected,name);
+      if (access.administrator) result.metrics=integrationMetrics_(connected,name);
     } catch (error) {
       result.state='Accès à vérifier';
       result.detail='Le compte qui exécute les présences ne peut pas ouvrir ce classeur. Vérifier ses droits sans modifier le partage général.';
@@ -65,11 +65,11 @@ function getIntegrationsAudit(adminToken) {
     const sheet=book.getSheetByName(name);
     return sheet?book.getUrl()+'#gid='+sheet.getSheetId():'';
   };
-  return {modules:modules,registryUrl:book.getUrl(),
-    audit2027Url:linkToTab('AUDIT_MEMBRES_2027'),
-    movement2027Url:linkToTab('MOUVEMENTS_2027_AUDIT'),
-    accessAuditUrl:linkToTab('AUDIT_PARTAGES'),
-    rightsMatrixUrl:linkToTab('MATRICE_DROITS_CAYENNE'),
+  return {modules:modules,registryUrl:access.administrator ? book.getUrl() : '',
+    audit2027Url:access.administrator ? linkToTab('AUDIT_MEMBRES_2027') : '',
+    movement2027Url:access.administrator ? linkToTab('MOUVEMENTS_2027_AUDIT') : '',
+    accessAuditUrl:access.administrator ? linkToTab('AUDIT_PARTAGES') : '',
+    rightsMatrixUrl:access.administrator ? linkToTab('MATRICE_DROITS_CAYENNE') : '',
     checkedAt:new Date().toISOString(),
     notice:'Ce diagnostic confirme uniquement la lecture du classeur et ses onglets : il ne teste ni les opérations métier ni les autorisations propres aux autres applications.'};
 }
@@ -108,7 +108,7 @@ function integrationMetrics_(ss,moduleName) {
  * Les sorties/mutations et le passage en 2027 doivent être validés séparément.
  */
 function getMemberReconciliation(adminToken) {
-  assertAdmin_(adminToken);
+  const access = assertBureauAccess_(adminToken, 'integrations', 'read');
   const registry=integrationRegistry_();
   if(!registry)throw new Error('Registre des intégrations introuvable.');
   const length=Math.min(Math.max(0,registry.getLastRow()-1),30);

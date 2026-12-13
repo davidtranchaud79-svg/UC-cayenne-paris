@@ -13,7 +13,7 @@ function make() {
   let i=0,auth=false;
   const c={
     Date,Set,
-    assertAdmin_(token){if(token!=='ok')throw Error('Interdit');auth=true;},
+    assertBureauAccess_(token){if(token!=='ok')throw Error('Interdit');auth=true;},
     accessLocked_(run){assert.equal(auth,true);return run();},
     setupSystemIfMissing_(){},
     clean_:x=>String(x??'').trim(),

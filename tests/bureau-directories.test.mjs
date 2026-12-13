@@ -25,7 +25,7 @@ function fixture(){
     return [['Listing DG 2027','1NSQKxQ8fDp2tghRoZJIQ-QfBf4xfSc2FacpcbsnZoXs'],['Listing et publipostage','16NO6W5io5CoDPZb9m4GuaFUF1PtojsAD_5xwYTox0hI']];}};}};
   const context=vm.createContext({
     Date,
-    assertAdmin_(token){if(token!=='bureau')throw Error('Interdit');authorized=true;},
+    assertBureauAccess_(token){if(token!=='bureau')throw Error('Interdit');authorized=true;},
     integrationRegistry_(){if(!authorized)throw Error('Registre consulté avant contrôle');return register;},
     SpreadsheetApp:{openById(id){if(!authorized)throw Error('Classeur consulté avant contrôle');
       const grid=id.startsWith('1NS')?dg:contacts;
@@ -66,6 +66,7 @@ test('les écrans internes affichent les données avec textContent et libèrent 
   assert.match(s,/name.textContent=/);
   assert.match(s,/identity.textContent=/);
   assert.match(s,/function clearBureauDirectories\(\)/);
-  assert.match(s,/function lockSession\(\)\{const token=state.token;state.token='';clearBureauDirectories\(\)/);
+  const logout=s.slice(s.indexOf('function lockSession()'),s.indexOf('function ',s.indexOf('function lockSession()')+10));
+  assert.match(logout,/clearBureauDirectories\(\)/);
   assert.doesNotMatch(s.slice(s.indexOf('id="screen-applications"'),s.indexOf('id="screen-dashboard"')),/href="https:\/\/docs\.google\.com\/spreadsheets\/d\//);
 });

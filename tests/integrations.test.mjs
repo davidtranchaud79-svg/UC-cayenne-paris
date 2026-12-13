@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const source = read('src/Integrations.gs');
-function fixture() {
+function fixture(administrator=true) {
   let opened=0;
   let valid=false;
   const rows=[
@@ -15,7 +15,7 @@ function fixture() {
   ];
   const context={
     Date,
-    assertAdmin_(token){if(token!=='admin')throw Error('Interdit');valid=true;},
+    assertBureauAccess_(token){if(token!=='admin')throw Error('Interdit');valid=true;return {administrator};},
     getSpreadsheet_(){if(!valid)throw Error('Read before auth');return {getSheetByName(name){if(name!=='INTEGRATIONS_CAYENNE')return null;return {getParent(){return {getUrl(){return 'https://docs.google.com/spreadsheets/d/private-example/edit';},getSheetByName(name){const ids={AUDIT_MEMBRES_2027:872612091,MOUVEMENTS_2027_AUDIT:872612092,AUDIT_PARTAGES:872612093,MATRICE_DROITS_CAYENNE:872612094};return ids[name]?{getSheetId(){return ids[name];}}:null;}};},getLastRow(){return 4;},getRange(){return {getDisplayValues(){return rows;}};}};}};},
     SpreadsheetApp:{openById(id){opened++;return {getSheets(){return (id.endsWith('x')?['MEMBRES','CALENDRIER']:['PRESENT']).map(name=>({getName(){return name;}}));}};}}
   };
@@ -74,7 +74,7 @@ test('le rapprochement Listing vers Présences n’écrit rien et conserve les �
   ];
   const context={
     Date,Set,
-    assertAdmin_(token){if(token!=='admin')throw Error('Interdit');authorized=true;},
+    assertBureauAccess_(token){if(token!=='admin')throw Error('Interdit');authorized=true;return {administrator:true};},
     getSpreadsheet_(){assert.equal(authorized,true);return {getSheetByName(){return {getLastRow(){return 2;},getRange(){return {getDisplayValues(){return [['Listing et publipostage','abcdefghijklmnopqrstuvwx']];}};}};}};},
     SpreadsheetApp:{openById(){return {getSheetByName(){return {getLastRow(){return source.length;},getRange(){return {getDisplayValues(){return source;}};}};}};}},
     UC_APP:{sheets:{membres:'MEMBRES'}},
@@ -89,4 +89,13 @@ test('le rapprochement Listing vers Présences n’écrit rien et conserve les �
   assert.equal(x.statusDifferences.length,1);
   assert.equal(x.emailDifferences.length,1);
   assert.match(x.message,/lecture seule/);
+});
+
+
+test('un profil de pilotage limité ne reçoit ni lien privé, ni lien application, ni mesure financière',()=>{
+  const {context}=fixture(false);
+  const result=context.getIntegrationsAudit('admin');
+  assert.equal(result.modules.length,3);
+  assert.ok(result.modules.every(item=>item.appUrl===''&&!Object.hasOwn(item,'metrics')));
+  for(const field of ['registryUrl','audit2027Url','movement2027Url','accessAuditUrl','rightsMatrixUrl'])assert.equal(result[field],'');
 });

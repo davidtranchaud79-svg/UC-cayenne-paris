@@ -1,0 +1,201 @@
+<script>
+const bureauAccessState={profiles:[],catalog:[],policy:null,selected:'',request:0,busy:false,loaded:false};
+function isBureauAdministrator(){return !!state.token&&state.bureauAuth?.administrator===true;}
+function bureauCan(module,mode='read'){
+  if(!state.token)return false;
+  if(isBureauAdministrator())return true;
+  const granted=state.bureauAuth?.modules?.[module];
+  return mode==='manage'?granted==='manage':mode==='open'?granted==='open':granted==='read'||granted==='manage';
+}
+window.bureauCan=bureauCan;
+const bureauScreenModules={dashboard:'presences',events:'presences',members:'presences',reports:'presences',agapes:'agapes','listing-publipostage':'contacts','listing-dg':'listing_dg',integrations:'integrations'};
+function bureauScreenAllowed(screen){
+  if(!state.token)return screen!=='access-admin';
+  if(screen==='applications')return true;
+  if(['settings','member-management','access-admin'].includes(screen))return isBureauAdministrator();
+  return !!bureauScreenModules[screen]&&bureauCan(bureauScreenModules[screen]);
+}
+function bureauCardAllowed(card){
+  if(!state.token)return true;
+  if(card.hasAttribute('data-bureau-administrator'))return isBureauAdministrator();
+  if(card.hasAttribute('data-bureau-youth'))return !state.bureauAuth?.personal||state.bureauAuth?.youthEnabled===true;
+  if(card.dataset.accessModule)return bureauCan(card.dataset.accessModule,card.dataset.accessMode||'read');
+  return !card.dataset.go||bureauScreenAllowed(card.dataset.go);
+}
+function applyBureauPermissions(){
+  document.querySelectorAll('[data-screen]').forEach(node=>{node.hidden=!bureauScreenAllowed(node.dataset.screen);});
+  document.querySelectorAll('[data-go]').forEach(node=>{if(!node.hasAttribute('data-hub-card'))node.hidden=!bureauScreenAllowed(node.dataset.go);});
+  document.querySelectorAll('[data-bureau-administrator]').forEach(node=>{node.hidden=!!state.token&&!isBureauAdministrator();});
+  document.querySelectorAll('[data-access-module]:not([data-hub-card])').forEach(node=>{node.hidden=!!state.token&&!bureauCan(node.dataset.accessModule,node.dataset.accessMode||'read');});
+  const personalLimited=!!state.token&&!isBureauAdministrator();
+  document.getElementById('openNewMember').hidden=!['members','member-management'].includes(state.currentScreen)||personalLimited;
+  const canWrite=bureauCan('presences','manage');
+  const canAgapes=bureauCan('agapes','manage');
+  document.getElementById('eventAgapesEnabled').disabled=!!state.token&&!canAgapes;
+  document.querySelector('.agapes-event-creation').hidden=!!state.token&&!canAgapes;
+  if(state.token&&!canAgapes){document.getElementById('eventAgapesEnabled').checked=false;document.getElementById('eventAgapesMenu').hidden=true;}
+  document.querySelectorAll('[data-confidential-event]').forEach(node=>node.hidden=!!state.token&&!isBureauAdministrator());
+  document.querySelectorAll('[data-report-event]').forEach(node=>{if(state.token&&!isBureauAdministrator()){node.removeAttribute('role');node.removeAttribute('tabindex');}});
+  const causes=document.getElementById('dashboardCauses').closest('.panel');if(causes)causes.hidden=!!state.token&&!isBureauAdministrator();
+  document.getElementById('headerNewEvent').hidden=['applications','members','member-management','integrations','settings','access-admin','listing-publipostage','listing-dg'].includes(state.currentScreen)||(!!state.token&&!canWrite);
+  document.getElementById('eventForm').hidden=!!state.token&&!canWrite;
+  document.querySelectorAll('[data-edit-calendar],[data-toggle-calendar],[data-delete-calendar],[data-agenda-upload],[data-agenda-delete],[data-event-id]').forEach(node=>{node.hidden=!!state.token&&!canWrite;});
+  ['generateAll','saveAttendance'].forEach(id=>{const node=document.getElementById(id);node.hidden=!!state.token&&!canWrite;if(!canWrite)node.disabled=true;});
+  document.querySelectorAll('[data-attendance-index]').forEach(node=>{if(!canWrite)node.disabled=true;});
+  document.getElementById('bureauAccessRefresh').disabled=!isBureauAdministrator()||bureauAccessState.busy;
+  if(personalLimited){
+    document.getElementById('memberAccessPanel').hidden=true;
+    document.getElementById('refreshDashboard').disabled=!bureauCan('presences');
+  }
+  filterBureauModules();
+}
+function clearBureauAccessCode(){const field=document.getElementById('bureauAccessCode');if(field)field.value='';const panel=document.getElementById('bureauAccessCodePanel');if(panel)panel.hidden=true;}
+function clearBureauAccessAdmin(){
+  bureauAccessState.request++;bureauAccessState.profiles=[];bureauAccessState.catalog=[];bureauAccessState.policy=null;bureauAccessState.selected='';bureauAccessState.busy=false;bureauAccessState.loaded=false;clearBureauAccessCode();
+  document.getElementById('bureauAccessPeople').replaceChildren();document.getElementById('bureauAccessModules').replaceChildren();
+  document.getElementById('bureauAccessSearch').value='';document.getElementById('bureauAccessCount').textContent='';
+  document.getElementById('bureauAccessWorkspace').hidden=true;document.getElementById('bureauAccessEditor').hidden=true;document.getElementById('bureauAccessCredentials').hidden=true;document.getElementById('bureauAccessEmpty').hidden=false;
+  document.getElementById('bureauAccessNotice').hidden=true;document.getElementById('bureauAccessIntro').textContent='Ouvrez une session administrateur pour consulter les profils.';
+  document.getElementById('bureauAccessRefresh').disabled=true;
+}
+function bureauAccessFailure(error){
+  const message=String(error?.message||error||'Action impossible.');
+  if(message.includes('SESSION_EXPIRED')){lockSession();Ui.notice('adminNotice','Votre session a expiré. Reconnectez-vous pour gérer les accès.');return;}
+  Ui.notice('bureauAccessNotice',message);
+}
+function loadBureauAccessAdmin(){
+  if(!isBureauAdministrator()||bureauAccessState.busy)return;
+  const session=state.session,token=pin(),request=++bureauAccessState.request;
+  bureauAccessState.busy=true;document.getElementById('bureauAccessRefresh').disabled=true;
+  document.getElementById('bureauAccessIntro').textContent='Chargement des profils…';
+  google.script.run.withSuccessHandler(result=>{
+    if(session!==state.session||token!==pin()||request!==bureauAccessState.request||!isBureauAdministrator())return;
+    bureauAccessState.busy=false;bureauAccessState.loaded=true;bureauAccessState.profiles=Array.isArray(result?.profiles)?result.profiles:[];
+    bureauAccessState.catalog=Array.isArray(result?.catalog)?result.catalog:[];bureauAccessState.policy=result?.policy||null;
+    document.getElementById('bureauAccessWorkspace').hidden=false;document.getElementById('bureauAccessRefresh').disabled=false;
+    document.getElementById('bureauAccessIntro').textContent='Choisissez une personne, puis ses accès aux deux Bureaux. Les changements sont contrôlés à chaque nouvelle action.';
+    renderBureauAccessPeople();renderBureauAccessPolicy();
+    if(bureauAccessState.selected)selectBureauAccessPerson(bureauAccessState.selected);
+  }).withFailureHandler(error=>{if(session!==state.session||request!==bureauAccessState.request)return;bureauAccessState.busy=false;document.getElementById('bureauAccessRefresh').disabled=false;document.getElementById('bureauAccessIntro').textContent='Les profils n’ont pas pu être chargés. Vous pouvez réessayer.';bureauAccessFailure(error);}).listBureauAccessProfiles(token);
+}
+function renderBureauAccessPeople(){
+  const query=Ui.normalize(document.getElementById('bureauAccessSearch').value),root=document.getElementById('bureauAccessPeople');root.replaceChildren();
+  const profiles=bureauAccessState.profiles.filter(p=>Ui.normalize([p.prenom,p.nom,p.email,p.statut].join(' ')).includes(query));
+  document.getElementById('bureauAccessCount').textContent=profiles.length+' personne'+(profiles.length>1?'s':'');
+  profiles.forEach(profile=>{
+    const button=document.createElement('button');button.type='button';button.className='access-admin-person';button.dataset.accessPerson=profile.key;button.setAttribute('aria-pressed',String(profile.key===bureauAccessState.selected));
+    const name=document.createElement('strong');name.textContent=[profile.prenom,profile.nom].filter(Boolean).join(' ');button.appendChild(name);
+    const details=document.createElement('span');details.textContent=profile.active===false?'Membre inactif':profile.bureau?.administrator?'Administrateur':profile.bureau?.enabled||profile.youth?.enabled?'Accès attribué':'Aucun accès Bureau';button.appendChild(details);root.appendChild(button);
+  });
+  if(!profiles.length){const empty=document.createElement('p');empty.className='small';empty.textContent='Aucune personne ne correspond à la recherche.';root.appendChild(empty);}
+}
+function selectedBureauAccessProfile(){return bureauAccessState.profiles.find(profile=>profile.key===bureauAccessState.selected)||null;}
+function selectBureauAccessPerson(key){
+  if(!isBureauAdministrator()||bureauAccessState.busy)return;
+  clearBureauAccessCode();bureauAccessState.selected=key;
+  const profile=selectedBureauAccessProfile();renderBureauAccessPeople();
+  const editor=document.getElementById('bureauAccessEditor');editor.hidden=!profile;document.getElementById('bureauAccessCredentials').hidden=!profile;document.getElementById('bureauAccessEmpty').hidden=!!profile;
+  if(!profile)return;
+  document.getElementById('bureauAccessName').textContent=[profile.prenom,profile.nom].filter(Boolean).join(' ');
+  document.getElementById('bureauAccessIdentity').textContent=[profile.statut,profile.cayenne,profile.email].filter(Boolean).join(' · ');
+  document.getElementById('bureauAccessMemberState').textContent=profile.active===false?'Membre inactif':'Membre actif';
+  document.getElementById('bureauAccessCredentialStatus').textContent=(profile.hasBureauCode?'Code personnel Bureau créé.':'Aucun code personnel Bureau créé.')+(profile.hasMemberAccess?' Son '+(profile.memberAccessType==='password'?'mot de passe membre':'code membre temporaire')+' peut aussi être utilisé pour les accès attribués.':'');
+  document.getElementById('bureauAccessEnabled').checked=profile.bureau?.enabled===true;
+  document.getElementById('bureauAccessAdministrator').checked=profile.bureau?.administrator===true;
+  document.getElementById('bureauAccessYouthEnabled').checked=profile.youth?.enabled===true;
+  const rights=new Set(profile.youth?.rights||[]);document.querySelectorAll('[data-access-youth-right]').forEach(input=>{input.checked=rights.has(input.dataset.accessYouthRight);});
+  const modules=document.getElementById('bureauAccessModules');modules.replaceChildren();
+  bureauAccessState.catalog.forEach(item=>{
+    const row=document.createElement('div');row.className='access-admin-module';
+    const label=document.createElement('label');label.htmlFor='access-module-'+item.id;label.textContent=item.label||item.id;
+    const select=document.createElement('select');select.id=label.htmlFor;select.dataset.accessModuleChoice=item.id;
+    const none=document.createElement('option');none.value='';none.textContent='Aucun accès';select.appendChild(none);
+    const labels={read:'Consulter',manage:'Gérer',open:'Ouvrir le raccourci'};
+    (item.modes||[]).filter(mode=>Object.prototype.hasOwnProperty.call(labels,mode)).forEach(mode=>{const option=document.createElement('option');option.value=mode;option.textContent=labels[mode];select.appendChild(option);});
+    select.value=profile.bureau?.modules?.[item.id]||'';row.appendChild(label);row.appendChild(select);
+    if(item.external){const note=document.createElement('small');note.textContent='Application séparée · autorisation propre à vérifier';row.appendChild(note);}modules.appendChild(row);
+  });
+  document.getElementById('bureauAccessIssueCode').textContent=profile.hasBureauCode?'Remplacer le code personnel':'Créer un code personnel';
+  document.getElementById('bureauAccessRevokeCode').hidden=!profile.hasBureauCode;
+  applyBureauAccessEditorState();
+}
+function applyBureauAccessEditorState(){
+  const p=selectedBureauAccessProfile(),blocked=bureauAccessState.busy||!p||p.active===false;
+  const enabled=document.getElementById('bureauAccessEnabled').checked,administrator=document.getElementById('bureauAccessAdministrator').checked;
+  document.getElementById('bureauAccessEnabled').disabled=blocked;
+  document.getElementById('bureauAccessAdministrator').disabled=blocked||!enabled;
+  document.querySelectorAll('[data-access-module-choice]').forEach(input=>{input.disabled=blocked||!enabled||administrator;});
+  document.getElementById('bureauAccessYouthEnabled').disabled=blocked;
+  document.querySelectorAll('[data-access-youth-right]').forEach(input=>{input.disabled=blocked||!document.getElementById('bureauAccessYouthEnabled').checked;});
+  document.getElementById('bureauAccessSave').disabled=blocked;
+  document.getElementById('bureauAccessIssueCode').disabled=blocked||(!p?.bureau?.enabled&&!p?.youth?.enabled);
+  document.getElementById('bureauAccessRevokeCode').disabled=blocked||!p?.hasBureauCode;
+  document.getElementById('bureauAccessRefresh').disabled=bureauAccessState.busy||!isBureauAdministrator();
+  document.querySelectorAll('[data-access-person]').forEach(button=>{button.disabled=bureauAccessState.busy;});
+}
+function updateBureauAccessProfile(profile){
+  if(!profile)return;const index=bureauAccessState.profiles.findIndex(p=>p.key===profile.key);if(index>=0)bureauAccessState.profiles[index]=profile;
+  selectBureauAccessPerson(profile.key);
+}
+function bureauAccessRequest(method,args,onSuccess){
+  const profile=selectedBureauAccessProfile();if(!profile||!isBureauAdministrator()||bureauAccessState.busy)return;
+  const session=state.session,token=pin(),key=profile.key,request=++bureauAccessState.request;
+  bureauAccessState.busy=true;clearBureauAccessCode();applyBureauAccessEditorState();document.getElementById('bureauAccessNotice').hidden=true;
+  const valid=()=>session===state.session&&token===pin()&&request===bureauAccessState.request&&key===bureauAccessState.selected&&isBureauAdministrator();
+  const runner=google.script.run.withSuccessHandler(result=>{if(!valid())return;bureauAccessState.busy=false;updateBureauAccessProfile(result?.profile);applyBureauAccessEditorState();if(onSuccess)onSuccess(result||{});})
+    .withFailureHandler(error=>{if(!valid())return;bureauAccessState.busy=false;applyBureauAccessEditorState();bureauAccessFailure(error);});
+  if(method==='save')runner.saveBureauAccessProfile(args[0],token);
+  else if(method==='issue')runner.issueBureauPersonalCode(key,profile.version,token);
+  else if(method==='revoke')runner.revokeBureauPersonalCode(key,profile.version,token);
+}
+function renderBureauAccessPolicy(){
+  const policy=bureauAccessState.policy;if(!policy)return;
+  document.getElementById('bureauAccessSharedBureau').checked=policy.sharedBureau===true;
+  document.getElementById('bureauAccessSharedYouth').checked=policy.sharedYouth===true;
+  const personal=state.bureauAuth?.personal===true&&isBureauAdministrator();
+  ['bureauAccessSharedBureau','bureauAccessSharedYouth','bureauAccessPolicySave'].forEach(id=>{document.getElementById(id).disabled=!personal||bureauAccessState.busy;});
+  document.getElementById('bureauAccessPolicyHint').textContent=personal?'Votre session administrateur personnelle permet de modifier ce mode d’accès.':'Reconnectez-vous avec votre code ou mot de passe personnel d’administrateur avant de désactiver les codes communs.';
+}
+document.getElementById('bureauAccessRefresh').addEventListener('click',loadBureauAccessAdmin);
+document.getElementById('bureauAccessSearch').addEventListener('input',renderBureauAccessPeople);
+document.getElementById('bureauAccessPeople').addEventListener('click',event=>{const button=event.target.closest('[data-access-person]');if(button)selectBureauAccessPerson(button.dataset.accessPerson);});
+['bureauAccessEnabled','bureauAccessAdministrator','bureauAccessYouthEnabled'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{if(id==='bureauAccessEnabled'&&!document.getElementById(id).checked)document.getElementById('bureauAccessAdministrator').checked=false;clearBureauAccessCode();applyBureauAccessEditorState();}));
+document.getElementById('bureauAccessEditor').addEventListener('submit',event=>{
+  event.preventDefault();const p=selectedBureauAccessProfile();if(!p)return;
+  const enabled=document.getElementById('bureauAccessEnabled').checked,administrator=enabled&&document.getElementById('bureauAccessAdministrator').checked,modules={};
+  if(enabled&&!administrator)document.querySelectorAll('[data-access-module-choice]').forEach(select=>{if(select.value)modules[select.dataset.accessModuleChoice]=select.value;});
+  const youthEnabled=document.getElementById('bureauAccessYouthEnabled').checked,rights=youthEnabled?Array.from(document.querySelectorAll('[data-access-youth-right]:checked'),input=>input.dataset.accessYouthRight):[];
+  const payload={key:p.key,version:p.version,bureau:{enabled,administrator,modules},youth:{enabled:youthEnabled,rights}};
+  bureauAccessRequest('save',[payload],result=>{Ui.notice('bureauAccessNotice',result.message||'Droits enregistrés.','ok');if(state.bureauAuth?.personal&&state.bureauAuth.key===p.key){state.bureauAuth={...state.bureauAuth,administrator:result.profile?.bureau?.administrator===true,modules:result.profile?.bureau?.modules||{}};if(!isBureauAdministrator()){lockSession();Ui.notice('adminNotice','Vos droits ont changé. Reconnectez-vous avec votre accès personnel.','ok');}}});
+});
+document.getElementById('bureauAccessIssueCode').addEventListener('click',()=>{
+  const profile=selectedBureauAccessProfile();if(!profile)return;if(profile.hasBureauCode&&!confirm('Remplacer le code personnel de '+[profile.prenom,profile.nom].join(' ')+' ? Son ancien code ne fonctionnera plus.'))return;
+  bureauAccessRequest('issue',[],result=>{if(!result.code){bureauAccessFailure('Le code n’a pas été retourné. Actualisez le profil avant de recommencer.');return;}document.getElementById('bureauAccessCode').value=String(result.code);document.getElementById('bureauAccessCodePanel').hidden=false;Ui.notice('bureauAccessNotice','Code personnel créé. Conservez-le dans l’encadré ci-dessous. Aucun e-mail n’a été envoyé.'+(state.bureauAuth?.personal&&state.bureauAuth.key===profile.key?' Si votre session utilisait l’ancien code Bureau, reconnectez-vous avec ce nouveau code après l’avoir conservé.':''),'ok');});
+});
+document.getElementById('bureauAccessRevokeCode').addEventListener('click',()=>{
+  const profile=selectedBureauAccessProfile();if(!profile||!confirm('Révoquer le code personnel de '+[profile.prenom,profile.nom].join(' ')+' ? Les droits et le mot de passe membre seront conservés.'))return;
+  bureauAccessRequest('revoke',[],result=>Ui.notice('bureauAccessNotice',result.message||'Code personnel révoqué.','ok'));
+});
+document.getElementById('bureauAccessCopyCode').addEventListener('click',async()=>{
+  const code=document.getElementById('bureauAccessCode').value;if(!code||!isBureauAdministrator())return;
+  try{await navigator.clipboard.writeText(code);if(document.getElementById('bureauAccessCode').value===code)Ui.notice('bureauAccessNotice','Code copié.','ok');}catch(_){Ui.notice('bureauAccessNotice','La copie automatique est indisponible. Sélectionnez le code affiché pour le copier.');}
+});
+document.getElementById('bureauAccessPolicyForm').addEventListener('submit',event=>{
+  event.preventDefault();if(!isBureauAdministrator()||state.bureauAuth?.personal!==true||bureauAccessState.busy||!bureauAccessState.policy)return;
+  const payload={version:bureauAccessState.policy.version,sharedBureau:document.getElementById('bureauAccessSharedBureau').checked,sharedYouth:document.getElementById('bureauAccessSharedYouth').checked};
+  if((!payload.sharedBureau&&bureauAccessState.policy.sharedBureau)||(!payload.sharedYouth&&bureauAccessState.policy.sharedYouth)){if(!confirm('Désactiver les codes communs sélectionnés ? Les personnes concernées devront utiliser un accès personnel autorisé.'))return;}
+  const session=state.session,token=pin(),request=++bureauAccessState.request;bureauAccessState.busy=true;renderBureauAccessPolicy();applyBureauAccessEditorState();clearBureauAccessCode();
+  google.script.run.withSuccessHandler(result=>{if(session!==state.session||token!==pin()||request!==bureauAccessState.request)return;bureauAccessState.busy=false;bureauAccessState.policy=result.policy;renderBureauAccessPolicy();applyBureauAccessEditorState();Ui.notice('bureauAccessNotice',result.message||'Mode d’accès enregistré.','ok');})
+    .withFailureHandler(error=>{if(session!==state.session||request!==bureauAccessState.request)return;bureauAccessState.busy=false;renderBureauAccessPolicy();applyBureauAccessEditorState();bureauAccessFailure(error);}).setBureauAccessPolicy(payload,token);
+});
+document.body.addEventListener('click',event=>{
+  const link=event.target.closest('[data-bureau-launch]');if(!link)return;event.preventDefault();
+  const module=link.dataset.bureauLaunch;if(!bureauCan(module,'open')){Ui.notice('adminNotice','Cette application n’est pas autorisée pour votre profil.');return;}
+  const session=state.session,token=pin(),popup=window.open('about:blank','_blank');if(popup)popup.opener=null;
+  google.script.run.withSuccessHandler(result=>{
+    if(session!==state.session||token!==pin()){if(popup)popup.close();return;}
+    let url;try{url=new URL(result.url);if(url.protocol!=='https:'||!['script.google.com','davidtranchaud79-svg.github.io'].includes(url.hostname))throw Error();}catch(_){if(popup)popup.close();Ui.notice('adminNotice','Le lien de cette application n’est pas disponible.');return;}
+    if(popup)popup.location.href=url.href;else{const node=document.createElement('a');node.href=url.href;node.target='_blank';node.rel='noopener noreferrer';node.textContent='Ouvrir l’application autorisée';const notice=document.getElementById('adminNotice');notice.replaceChildren(node);notice.hidden=false;notice.className='notice';}
+  }).withFailureHandler(error=>{if(popup)popup.close();if(session===state.session){Ui.notice('adminNotice',error.message||error);if(String(error.message||error).includes('SESSION_EXPIRED'))lockSession();}}).getBureauLaunchTarget(module,token);
+});
+</script>

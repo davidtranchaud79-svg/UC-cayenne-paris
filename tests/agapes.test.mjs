@@ -65,7 +65,7 @@ function fixture(){
   c.memberKey_=m=>m.ID_Membre;
   c.memberCredentialKind_=()=> 'password';
   c.assertMember_=token=>{const m=members.find(x=>x.ID_Membre===token);if(!m)throw Error('SESSION_EXPIRED');return m;};
-  c.assertAdmin_=token=>{if(token!=='admin')throw Error('SESSION_EXPIRED');};
+  c.assertBureauAccess_=token=>{if(token!=='admin')throw Error('SESSION_EXPIRED');};
   c.accessLocked_=fn=>fn();
   c.UC_APP={sheets:{membres:'MEMBRES'}};
   return {c,event,members,sheets};

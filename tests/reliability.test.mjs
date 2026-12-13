@@ -46,7 +46,7 @@ function fixture(){
       getFileById:id=>{const file=driveFiles.get(id);if(!file||file.trashed)throw Error('File not found');return file;}
     }
   });
-  vm.runInContext(['Code.gs','Access.gs','Notifications.gs','Reliability.gs','Background.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),c);
+  vm.runInContext(['Code.gs','Access.gs','Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),c);
   const headers=vm.runInContext('UC_APP.headers',c),names=vm.runInContext('UC_APP.sheets',c);
   for(const [key,h] of Object.entries(headers))makeSheet(names[key],[['Titre conservé'],[],Array.from(h)]);
   const members=sheets.get('MEMBRES'),calendar=sheets.get('CALENDRIER'),responses=sheets.get('REPONSES');
@@ -475,6 +475,8 @@ test('Youth Bureau can attach agenda and report PDFs only to meetings',()=>{
 
 test('mass event import applies templates, audience and duplicate protection without sending mail',()=>{
   const f=fixture();
+  f.c.Session.getActiveUser=()=>({getEmail:()=> 'owner@example.test'});
+  f.c.Session.getEffectiveUser=()=>({getEmail:()=> 'owner@example.test'});
   const headers=f.c.eventImportHeaders_();
   const importSheet=f.makeSheet('IMPORT_EVENEMENTS',[
     ['IMPORT MASSIF DES ÉVÉNEMENTS'],[],[],[],[],headers,

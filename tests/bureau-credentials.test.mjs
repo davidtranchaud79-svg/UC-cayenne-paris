@@ -85,7 +85,8 @@ test('les fonctions de connexion sont câblées sur les propriétés privées',(
   assert.match(access,/bureauSecretCheck_\('jeunes',code\)/);
   assert.match(access,/bureauSecretSet_\('bureau',newCode\)/);
   assert.match(access,/bureauSecretSet_\('jeunes',newCode\)/);
-  assert.match(code,/bureauSecretVersion_\('bureau'\)/);
+  assert.match(code,/assertBureauSession_\(pin\)/);
+  assert.match(read('src/BureauProfiles.gs'),/bureauSecretVersion_\('bureau'\)/);
   assert.match(code,/bureauSecretRecord_\('bureau'\)/);
   assert.match(code,/bureauSecretRecord_\('jeunes'\)/);
   assert.match(code,/adminPin: ''/);

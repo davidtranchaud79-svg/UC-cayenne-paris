@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {JSDOM,VirtualConsole} from 'jsdom';
+
+const src=new URL('../src/',import.meta.url);
+const read=name=>readFileSync(new URL(name,src),'utf8');
+function render(){return read('Admin.html').replace(/<\?!= include\('([A-Za-z]+)'\); \?>/g,(_,name)=>read(name+'.html')).replaceAll('<?= appVersion ?>','2026.12.13.1').replaceAll('<?= publicUrl ?>','https://script.google.com/macros/s/TEST/exec').replaceAll('<?= adminUrl ?>','https://script.google.com/macros/s/TEST/exec?page=admin').replaceAll('<?= youthUrl ?>','https://script.google.com/macros/s/TEST/exec?page=jeunes').replaceAll('<?= homeUrl ?>','https://example.test/');}
+const profile=(key,prenom)=>({key,prenom,nom:'Exemple',statut:'Compagnon',cayenne:'Paris',email:key+'@example.test',active:true,hasBureauCode:false,hasMemberAccess:true,memberAccessType:'password',bureau:{enabled:false,administrator:false,modules:{}},youth:{enabled:false,rights:[]},version:'v1'});
+const catalog=[{id:'presences',label:'Présences',modes:['read','manage']},{id:'contacts',label:'Contacts',modes:['read']},{id:'comptabilite',label:'Comptabilité',modes:['open'],external:true}];
+function fixture(options={}){
+ const calls=[],queue=[],errors=[],popups=[];let profiles=[profile('MEM-ONE','Camille'),profile('MEM-TWO','Alex')];
+ if(options.profiles)profiles=structuredClone(options.profiles);
+ const policy={sharedBureau:true,sharedYouth:true,version:'policy1'};
+ const virtual=new VirtualConsole();virtual.on('jsdomError',e=>errors.push(e));
+ const info=options.login||{token:'BUREAU_SESSION',personal:false,administrator:true,actor:'Bureau principal',key:'',modules:{}};
+ const config={activeYear:2026,statuses:['Compagnon','Aspirant','Sociétaire'],cayennes:['Paris','Autre'],eventTypes:['JEP'],eventTemplates:[],urls:{}};
+ const dashboard={year:2026,kpis:{},events:[{id:'event-one',title:'Rendez-vous',date:'13/12/2026',type:'JEP',agenda:{eligible:true,available:true}}],calendar:[{id:'event-one',title:'Rendez-vous',date:'13/12/2026',type:'JEP',agenda:{eligible:true,available:true}}],members:[],monthly:[],causes:[]};
+ const dom=new JSDOM(render(),{url:'https://preview.invalid/',runScripts:'dangerously',virtualConsole:virtual,beforeParse(window){
+   window.HTMLElement.prototype.scrollIntoView=function(){};window.confirm=()=>true;
+   window.open=()=>{const popup={opener:null,location:{href:''},closed:false,close(){this.closed=true;}};popups.push(popup);return popup;};
+   window.google={script:{get run(){let success=()=>{},failure=()=>{};const runner=new Proxy({}, {get(_,method){
+     if(method==='withSuccessHandler')return callback=>{success=callback;return runner;};
+     if(method==='withFailureHandler')return callback=>{failure=callback;return runner;};
+     return (...args)=>{calls.push({method,args});queue.push({method,run(){try{
+       let result;
+       if(options[method])result=options[method](...args);
+       else if(method==='getBootstrapConfig')result=structuredClone(config);
+       else if(method==='loginBureau')result=structuredClone(info);
+       else if(method==='getDashboardData')result=structuredClone(dashboard);
+       else if(method==='listMemberAccess'||method==='listYouthProfiles')result=[];
+       else if(method==='getBureauCredentialSecurityStatus')result={codes:{compagnons:{safe:true},jeunes:{safe:true}}};
+       else if(method==='getBureauTestStatus')result={enabled:false};
+       else if(method==='logoutAccess')result={ok:true};
+       else if(method==='listBureauAccessProfiles')result={profiles:structuredClone(profiles),catalog:structuredClone(catalog),policy:structuredClone(policy),session:structuredClone(info)};
+       else if(method==='saveBureauAccessProfile'){
+         const index=profiles.findIndex(p=>p.key===args[0].key);profiles[index]={...profiles[index],...args[0],version:'v2'};result={ok:true,profile:structuredClone(profiles[index]),message:'Droits enregistrés.'};
+       }else if(method==='issueBureauPersonalCode'){
+         const index=profiles.findIndex(p=>p.key===args[0]);profiles[index]={...profiles[index],hasBureauCode:true,version:'v3'};result={ok:true,code:'LOCAL-TEST-SECRET-ONCE',profile:structuredClone(profiles[index])};
+       }else if(method==='revokeBureauPersonalCode'){
+         const index=profiles.findIndex(p=>p.key===args[0]);profiles[index]={...profiles[index],hasBureauCode:false,version:'v4'};result={ok:true,profile:structuredClone(profiles[index]),message:'Code révoqué.'};
+       }else if(method==='getBureauDirectory')result={rows:[],hasMore:false};
+       else if(method==='getBureauLaunchTarget')result={url:'https://script.google.com/macros/s/EXTERNAL/exec',external:true};
+       else if(method==='getAttendance')result={canEdit:false,members:[{name:'Personne',statut:'Aspirant',actual:'Non pointé'}],counts:{},groups:{},groupMembers:{}};
+       else if(method==='setBureauAccessPolicy')result={ok:true,policy:{...args[0],version:'policy2'}};
+       else throw Error('Unexpected API '+method);
+       success(result);
+     }catch(error){failure(error);}}});};
+   }});return runner;}}};
+ }});
+ const doc=dom.window.document;
+ function flush(n=Infinity){let i=0;while(queue.length&&i++<n)queue.shift().run();assert.equal(errors.length,0,errors.map(e=>e.message).join('\n'));}
+ function flushMethod(method){const i=queue.findIndex(q=>q.method===method);assert.ok(i>=0,'pending '+method);queue.splice(i,1)[0].run();assert.equal(errors.length,0,errors.map(e=>e.message).join('\n'));}
+ function fill(id,value){doc.getElementById(id).value=value;doc.getElementById(id).dispatchEvent(new dom.window.Event('input',{bubbles:true}));}
+ function change(id,checked){doc.getElementById(id).checked=checked;doc.getElementById(id).dispatchEvent(new dom.window.Event('change',{bubbles:true}));}
+ function submit(id){doc.getElementById(id).dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));}
+ function login(){fill('adminPin','LOCAL-CODE');submit('accessForm');flush();}
+ function openAdmin(){doc.querySelector('[data-screen="access-admin"]').click();flush();}
+ function select(key){doc.querySelector('[data-access-person="'+key+'"]').click();}
+ flush();return {dom,doc,calls,queue,flush,flushMethod,fill,change,submit,login,openAdmin,select,popups};
+}
+
+test('profil limité : aucun chargement admin ou présences, navigation et recherche restent dans les droits',()=>{
+ const a=fixture({login:{token:'LIMITED',personal:true,administrator:false,actor:'Camille',key:'MEM-ONE',modules:{contacts:'read'}}});
+ a.login();assert.equal(a.doc.getElementById('accessPanel').hidden,true);assert.equal(a.doc.getElementById('bureauModuleHub').hidden,false);
+ for(const method of ['getDashboardData','listMemberAccess','getBureauCredentialSecurityStatus','listYouthProfiles','listBureauAccessProfiles'])assert.equal(a.calls.some(c=>c.method===method),false,method);
+ assert.equal(a.doc.querySelector('[data-screen="access-admin"]').hidden,true);assert.equal(a.doc.querySelector('[data-screen="settings"]').hidden,true);
+ a.doc.querySelector('[data-screen="settings"]').click();a.doc.querySelector('[data-screen="access-admin"]').click();a.flush();
+ assert.equal(a.doc.getElementById('screen-applications').classList.contains('active'),true);
+ a.fill('bureauModuleSearch','comptabilité');assert.equal(a.doc.getElementById('bureauAccountingLink').hidden,true);
+ a.fill('bureauModuleSearch','');a.doc.querySelector('[data-go="listing-publipostage"]').click();a.flush();
+ assert.equal(a.calls.filter(c=>c.method==='getBureauDirectory').length,1);assert.equal(a.calls.some(c=>c.method==='getDashboardData'),false);
+ a.doc.getElementById('lockSession').click();a.flush();assert.equal(a.doc.getElementById('bureauContactsRows').textContent,'');a.dom.window.close();
+});
+
+test('présences en consultation : données autorisées, aucun formulaire de mutation ni accès confidentiel',()=>{
+ const a=fixture({login:{token:'READ',personal:true,administrator:false,actor:'Camille',key:'MEM-ONE',modules:{presences:'read'}}});a.login();
+ assert.equal(a.calls.filter(c=>c.method==='getDashboardData').length,1);
+ assert.equal(a.calls.some(c=>c.method==='listMemberAccess'),false);
+ a.doc.querySelector('[data-screen="events"]').click();assert.equal(a.doc.getElementById('eventForm').hidden,true);
+ assert.equal(a.doc.querySelector('[data-edit-calendar]').hidden,true);assert.equal(a.doc.querySelector('[data-agenda-upload]').hidden,true);
+ a.doc.querySelector('[data-screen="reports"]').click();assert.equal(a.doc.getElementById('generateAll').hidden,true);assert.equal(a.doc.querySelector('[data-confidential-event]').hidden,true);
+ a.doc.querySelector('[data-confidential-event]').click();a.doc.querySelector('[data-event-id]').click();a.submit('eventForm');a.flush();
+ assert.equal(a.calls.some(c=>['getEventConfidentialDetails','createEventFromTemplate','generateEventSheet'].includes(c.method)),false);
+ a.doc.getElementById('attendanceEvent').value='event-one';a.doc.getElementById('loadAttendance').click();a.flush();assert.match(a.doc.getElementById('attendanceNotice').textContent,/consultation.*sans modification/);assert.equal(a.doc.getElementById('saveAttendance').hidden,true);a.dom.window.close();
+});
+
+test('administrateur : sélection, droits optimistes, code affiché une fois et révocation sans e-mail',()=>{
+ const a=fixture();a.login();a.openAdmin();a.select('MEM-ONE');
+ a.change('bureauAccessEnabled',true);a.change('bureauAccessAdministrator',true);a.change('bureauAccessYouthEnabled',true);
+ a.doc.querySelector('[data-access-youth-right="attendance"]').checked=true;a.submit('bureauAccessEditor');a.flush();
+ const saved=a.calls.find(c=>c.method==='saveBureauAccessProfile');assert.equal(saved.args[0].key,'MEM-ONE');assert.equal(saved.args[0].version,'v1');assert.equal(saved.args[0].bureau.administrator,true);assert.deepEqual(Array.from(saved.args[0].youth.rights),['attendance']);
+ a.doc.getElementById('bureauAccessIssueCode').click();a.flush();assert.equal(a.doc.getElementById('bureauAccessCode').value,'LOCAL-TEST-SECRET-ONCE');assert.equal(a.doc.getElementById('bureauAccessCodePanel').hidden,false);
+ assert.equal(a.doc.getElementById('bureauAccessNotice').textContent.includes('LOCAL-TEST-SECRET-ONCE'),false);assert.equal(a.dom.window.localStorage.length,0);assert.equal(a.dom.window.sessionStorage.length,0);
+ const issued=a.calls.find(c=>c.method==='issueBureauPersonalCode');assert.equal(issued.args[1],'v2');
+ a.select('MEM-TWO');assert.equal(a.doc.getElementById('bureauAccessCode').value,'');a.select('MEM-ONE');a.doc.getElementById('bureauAccessRevokeCode').click();a.flush();
+ assert.equal(a.calls.find(c=>c.method==='revokeBureauPersonalCode').args[1],'v3');assert.equal(a.doc.getElementById('bureauAccessRevokeCode').hidden,true);
+ assert.equal(a.calls.some(c=>/mail|manageMemberCode|createMemberAccess/i.test(c.method)),false);a.dom.window.close();
+});
+
+test('sortie et verrouillage effacent les codes, une réponse tardive ne les réaffiche pas',()=>{
+ const own={...profile('MEM-ONE','Camille'),bureau:{enabled:true,administrator:true,modules:{}}};
+ const a=fixture({profiles:[own,profile('MEM-TWO','Alex')]});a.login();a.openAdmin();a.select('MEM-ONE');a.doc.getElementById('bureauAccessIssueCode').click();
+ a.doc.querySelector('[data-screen="applications"]').click();a.flushMethod('issueBureauPersonalCode');assert.equal(a.doc.getElementById('bureauAccessCode').value,'');assert.equal(a.doc.getElementById('bureauAccessCodePanel').hidden,true);
+ a.openAdmin();a.select('MEM-ONE');a.doc.getElementById('bureauAccessIssueCode').click();a.flush();assert.ok(a.doc.getElementById('bureauAccessCode').value);
+ a.doc.getElementById('lockSession').click();a.flush();assert.equal(a.doc.getElementById('bureauAccessCode').value,'');assert.equal(a.doc.getElementById('bureauAccessPeople').textContent,'');a.dom.window.close();
+});
+
+test('la désactivation des codes communs exige une session personnelle administrateur',()=>{
+ const shared=fixture();shared.login();shared.openAdmin();assert.equal(shared.doc.getElementById('bureauAccessPolicySave').disabled,true);shared.submit('bureauAccessPolicyForm');shared.flush();assert.equal(shared.calls.some(c=>c.method==='setBureauAccessPolicy'),false);shared.dom.window.close();
+ const personal=fixture({login:{token:'ADMIN-PERSONAL',personal:true,administrator:true,actor:'Camille',key:'MEM-ONE',modules:{}}});personal.login();personal.openAdmin();assert.equal(personal.doc.getElementById('bureauAccessPolicySave').disabled,false);personal.change('bureauAccessSharedBureau',false);personal.submit('bureauAccessPolicyForm');personal.flush();
+ const saved=personal.calls.find(c=>c.method==='setBureauAccessPolicy');assert.equal(saved.args[0].sharedBureau,false);assert.equal(saved.args[0].version,'policy1');personal.dom.window.close();
+});
+
+test('application séparée : lancement contrôlé serveur et aucune transmission de session dans le lien',()=>{
+ const a=fixture({login:{token:'PERSONAL-SESSION',personal:true,administrator:false,actor:'Camille',key:'MEM-ONE',modules:{comptabilite:'open'}}});a.login();
+ a.doc.getElementById('bureauAccountingLink').click();a.flush();assert.equal(a.calls.find(c=>c.method==='getBureauLaunchTarget').args[0],'comptabilite');assert.equal(a.popups[0].location.href,'https://script.google.com/macros/s/EXTERNAL/exec');assert.equal(a.popups[0].location.href.includes('PERSONAL-SESSION'),false);assert.equal(a.calls.some(c=>c.method==='getDashboardData'),false);a.dom.window.close();
+});

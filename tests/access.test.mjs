@@ -21,7 +21,7 @@ function fixture(){
     ScriptApp:{getService:()=>({getUrl:()=> 'https://script.google.com/macros/s/TEST/exec'})},
     MailApp:{getRemainingDailyQuota:()=>100,sendEmail:message=>sent.push(message)}
   });
-  vm.runInContext(code+'\n'+access+'\n'+['Notifications.gs','Reliability.gs','Background.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),context);
+  vm.runInContext(code+'\n'+access+'\n'+['Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),context);
   const headers=vm.runInContext('UC_APP.headers.reponses',context);
   context.getSettings_=()=>settings;
   // Cette suite teste les autres flux métier ; la migration salée est testée séparément.

@@ -308,29 +308,38 @@ function loginMember(code, remember) {
 
 function loginBureau(code) {
   return checkLogin_('bureau', function() {
-    const version=bureauSecretCheck_('bureau',code), hash=accessHash_(clean_(code)), testHash=bureauTestHash_();
-    if(version)return {token:createAccessSession_({role:'bureau',version:version,test:false}),test:false};
-    if(testHash && hash === testHash)return {token:createAccessSession_({role:'bureau',version:hash,test:true}),test:true};
+    const personal=bureauResolvePersonalCredential_(code);
+    if(personal){
+      const grant=bureauProfileGrant_(personal.key);
+      if(grant.enabled){
+        const token=createAccessSession_({role:'bureau',key:personal.key,version:personal.version,credentialKind:personal.credentialKind,personal:true,test:false});
+        return Object.assign({token:token},getBureauSessionInfo(token));
+      }
+    }
+    if(bureauAccessPolicy_().sharedBureau){
+      const version=bureauSecretCheck_('bureau',code),hash=accessHash_(clean_(code)),testHash=bureauTestHash_();
+      if(version){const token=createAccessSession_({role:'bureau',version:version,test:false});return Object.assign({token:token},getBureauSessionInfo(token));}
+      if(testHash&&hash===testHash){const token=createAccessSession_({role:'bureau',version:hash,test:true});return Object.assign({token:token},getBureauSessionInfo(token));}
+    }
     return null;
-  }, 'Code du bureau incorrect.');
+  }, 'Code du bureau incorrect ou profil personnel non autorisé.');
 }
 function loginYouthBureau(code) {
   return checkLogin_('youth', function() {
-    const sharedHash = bureauSecretCheck_('jeunes',code);
-    if (sharedHash) {
-      const token = createAccessSession_({role:'youth',version:sharedHash,shared:true});
-      return {token:token,shared:true,actor:'Code commun du Bureau des jeunes',rights:youthRightIds_(),profile:null};
+    const personal=bureauResolvePersonalCredential_(code);
+    if(personal){
+      const member=personal.member,grant=youthGrant_(personal.key);
+      if(grant.enabled){
+        const token=createAccessSession_({role:'youth',key:personal.key,version:personal.version,credentialKind:personal.credentialKind,shared:false});
+        return {token:token,shared:false,actor:clean_(member.Prenom+' '+member.Nom),rights:grant.rights,profile:memberProfile_(member)};
+      }
     }
-    const props = PropertiesService.getScriptProperties(), candidates = credentialCandidates_(code);
-    for (let i=0;i<candidates.length;i++) {
-      const hash=candidates[i],key=props.getProperty('uc.code.'+hash);
-      if(!key)continue;
-      let member;try{member=memberByKey_(key);}catch(_){continue;}
-      if(!youthMemberAllowed_(member)||memberCodeHash_(member)!==hash)continue;
-      const grant=youthGrant_(memberKey_(member));
-      if(!grant.enabled)continue;
-      const token=createAccessSession_({role:'youth',key:memberKey_(member),version:hash,shared:false});
-      return {token:token,shared:false,actor:clean_(member.Prenom+' '+member.Nom),rights:grant.rights,profile:memberProfile_(member)};
+    if(bureauAccessPolicy_().sharedYouth){
+      const sharedHash=bureauSecretCheck_('jeunes',code);
+      if(sharedHash){
+        const token=createAccessSession_({role:'youth',version:sharedHash,shared:true});
+        return {token:token,shared:true,actor:'Code commun du Bureau des jeunes',rights:youthRightIds_(),profile:null};
+      }
     }
     return null;
   }, 'Code Bureau des jeunes ou accès personnel incorrect, ou profil non autorisé.');
@@ -338,12 +347,13 @@ function loginYouthBureau(code) {
 function assertYouthAdmin_(token) {
   const session=accessSession_(token,'youth');
   if(session.shared){
+    if(!bureauAccessPolicy_().sharedYouth)throw new Error('SESSION_EXPIRED: Les accès au Bureau des jeunes sont désormais personnels.');
     const expected=bureauSecretVersion_('jeunes');
     if(!expected||session.version!==expected)throw new Error('SESSION_EXPIRED: Reconnectez-vous au Bureau des jeunes.');
     return session;
   }
-  const member=memberByKey_(session.key),hash=memberCodeHash_(member),grant=youthGrant_(memberKey_(member));
-  if(!youthMemberAllowed_(member)||!grant.enabled||!hash||hash!==session.version)throw new Error('SESSION_EXPIRED: Votre profil Bureau des jeunes a changé. Reconnectez-vous.');
+  const member=bureauValidatePersonalCredential_(session),grant=youthGrant_(memberKey_(member));
+  if(!grant.enabled)throw new Error('SESSION_EXPIRED: Votre profil Bureau des jeunes a changé. Reconnectez-vous.');
   return session;
 }
 function getYouthSessionInfo(token) {
@@ -426,20 +436,23 @@ function listYouthProfiles(token) {
   assertAdmin_(token);ensureAuditSchema_();
   return sortMemberObjects_(getRowsAsObjects_(UC_APP.sheets.membres).filter(function(m){return m.Nom&&m.Prenom&&isActive_(m.Actif)&&youthMemberAllowed_(m);}))
     .map(function(m){
-      const key=memberKey_(m),grant=youthGrant_(key);
-      return Object.assign(memberProfile_(m),{key:key,enabled:grant.enabled,rights:grant.rights,hasAccess:!!memberCodeHash_(m),accessType:memberCredentialKind_(m)});
+      const key=memberKey_(m),grant=youthGrant_(key),dedicated=!!bureauPersonalCodeRecord_(key),kind=memberCredentialKind_(m);
+      return Object.assign(memberProfile_(m),{key:key,enabled:grant.enabled,rights:grant.rights,hasAccess:!!memberCodeHash_(m)||dedicated,accessType:kind||(dedicated?'bureau':'')});
     });
 }
 function saveYouthProfile(payload, token) {
-  assertAdmin_(token);ensureAuditSchema_();payload=payload||{};
-  const key=clean_(payload.key),member=getRowsAsObjects_(UC_APP.sheets.membres).find(function(m){return memberKey_(m)===key;});
-  if(!member||!isActive_(member.Actif)||!youthMemberAllowed_(member))throw new Error('Profil jeune introuvable ou non éligible.');
-  const grant=saveYouthGrant_(key,payload.enabled===true,Array.isArray(payload.rights)?payload.rights:[]);
-  return {ok:true,profile:Object.assign(memberProfile_(member),{key:key,enabled:grant.enabled,rights:grant.rights,hasAccess:!!memberCodeHash_(member)}),
-    message:grant.enabled?'Profil Bureau des jeunes activé pour '+clean_(member.Prenom+' '+member.Nom)+'.':'Profil Bureau des jeunes désactivé.'};
+  return accessLocked_(function(){
+    assertAdmin_(token);ensureAuditSchema_();payload=payload||{};
+    const key=clean_(payload.key),member=getRowsAsObjects_(UC_APP.sheets.membres).find(function(m){return memberKey_(m)===key;});
+    if(!member||!isActive_(member.Actif)||!youthMemberAllowed_(member))throw new Error('Profil jeune introuvable ou non éligible.');
+    const grant=saveYouthGrant_(key,payload.enabled===true,Array.isArray(payload.rights)?payload.rights:[]);
+    return {ok:true,profile:Object.assign(memberProfile_(member),{key:key,enabled:grant.enabled,rights:grant.rights,hasAccess:!!memberCodeHash_(member)||!!bureauPersonalCodeRecord_(key)}),
+      message:grant.enabled?'Profil Bureau des jeunes activé pour '+clean_(member.Prenom+' '+member.Nom)+'.':'Profil Bureau des jeunes désactivé.'};
+  });
 }
 function createBureauTestAccess(token) {
   assertAdmin_(token);
+  if(!bureauAccessPolicy_().sharedBureau)throw new Error('Les accès sont personnels. Créez un profil dans Administration des accès.');
   const raw=(Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,'')).slice(0,16).toUpperCase();
   const code=raw.match(/.{4}/g).join('-'),hash=accessHash_(code);
   PropertiesService.getScriptProperties().setProperty('uc.bureau.test.hash',hash);
@@ -450,7 +463,8 @@ function revokeBureauTestAccess(token) {
   return {ok:true,message:'Profil de test administrateur révoqué.'};
 }
 function getBureauTestStatus(token) {
-  assertAdmin_(token);return {enabled:!!bureauTestHash_()};
+  assertAdmin_(token);const sharedEnabled=bureauAccessPolicy_().sharedBureau;
+  return {enabled:sharedEnabled&&!!bureauTestHash_(),sharedEnabled:sharedEnabled};
 }
 
 function prepareMemberCode_(member) {
@@ -584,6 +598,7 @@ function manageMemberCode(key, action, token) {
     const props = PropertiesService.getScriptProperties();
     const member = getRowsAsObjects_(UC_APP.sheets.membres).find(function(m) { return memberAliases_(m).includes(String(key)); });
     if (!member) throw new Error('Membre introuvable.');
+    assertBureauAdministratorRetained_(memberKey_(member),'revoke-member');
     const old = memberCodeHash_(member);
     memberAliases_(member).forEach(function(alias) { props.deleteProperty(memberAccessKey_(alias)); props.deleteProperty(memberCredentialKindKey_(alias)); pruneRememberedSessions_(alias, true); });
     if (old) props.deleteProperty('uc.code.' + old);
