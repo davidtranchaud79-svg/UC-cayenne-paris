@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.13.2',
+  version: '2026.12.13.3',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -107,13 +107,14 @@ function onOpen() {
 
 function doGet(e) {
   const page = String(e && e.parameter && e.parameter.page || 'public').toLowerCase();
-  const templateName = page === 'admin' ? 'Admin' : page === 'jeunes' ? 'Youth' : page === 'activation-bureau' ? 'BureauActivation' : 'Public';
+  const templateName = page === 'admin' ? 'Admin' : page === 'jeunes' ? 'Youth' : ['activation-bureau','mot-de-passe-bureau'].includes(page) ? 'BureauActivation' : 'Public';
   const template = HtmlService.createTemplateFromFile(templateName);
   const urls = getAppUrls_();
   template.publicUrl = urls.publicUrl;
   template.adminUrl = urls.adminUrl;
   template.youthUrl = urls.youthUrl;
   template.appVersion = UC_APP.version;
+  template.bureauCredentialFlow = page === 'mot-de-passe-bureau' ? 'reset' : 'activation';
   // L'accueil commun évite une boucle vers les portes d'entrée qui demandent leur code.
   template.homeUrl = UC_APP.defaults.landingPageUrl;
   const memberView = page === 'public' && e && e.parameter ? String(e.parameter.vue || '').toLowerCase() : '';
@@ -122,7 +123,7 @@ function doGet(e) {
   return template
     .evaluate()
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setTitle(page === 'admin' ? 'Dashboard admin - Présences Cayenne de Paris' : page === 'jeunes' ? 'Bureau des jeunes - Cayenne de Paris' : page === 'activation-bureau' ? 'Créer mon accès Bureau - Cayenne de Paris' : 'Présences Cayenne de Paris')
+    .setTitle(page === 'admin' ? 'Dashboard admin - Présences Cayenne de Paris' : page === 'jeunes' ? 'Bureau des jeunes - Cayenne de Paris' : page === 'activation-bureau' ? 'Créer mon accès Bureau - Cayenne de Paris' : page === 'mot-de-passe-bureau' ? 'Réinitialiser mon mot de passe Bureau - Cayenne de Paris' : 'Présences Cayenne de Paris')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 

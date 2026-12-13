@@ -23,13 +23,13 @@
     @media(max-width:480px){header{gap:12px;padding:20px 0}header .role-logo{width:74px}header strong{font-size:22px}main{padding:25px 20px}.button-row{flex-direction:column}.button-row .btn{width:100%}}
   </style>
 </head>
-<body>
+<body data-credential-flow="<?= bureauCredentialFlow ?>">
   <header>
     <?!= include('BrandBureau'); ?>
     <div><strong>Cayenne de Paris</strong><small>Union Compagnonnique</small></div>
   </header>
   <main>
-    <p class="eyebrow">Votre invitation personnelle</p>
+    <p class="eyebrow" id="bureauActivationEyebrow">Votre invitation personnelle</p>
     <h1 id="bureauActivationTitle">Créer mon accès Bureau</h1>
     <p id="bureauActivationIntro">Vérification de votre invitation…</p>
     <div id="bureauActivationStatus" class="notice" role="status" aria-live="polite" hidden></div>
@@ -43,7 +43,7 @@
           <small id="bureauActivationEmailHelp">Utilisez l’adresse à laquelle vous avez reçu cette invitation.</small>
         </div>
         <div class="field">
-          <label for="bureauActivationPassword">Choisissez votre mot de passe Bureau</label>
+          <label id="bureauActivationPasswordLabel" for="bureauActivationPassword">Choisissez votre mot de passe Bureau</label>
           <input id="bureauActivationPassword" name="new-password" type="password" autocomplete="new-password" minlength="15" maxlength="256" required aria-describedby="bureauActivationPasswordHelp">
           <small id="bureauActivationPasswordHelp">Entre 15 et 128 caractères. Une longue phrase personnelle est facile à retenir. Votre mot de passe membre reste inchangé.</small>
         </div>
@@ -67,58 +67,73 @@
     </section>
     <p id="bureauActivationSupport" class="small" hidden>Si le lien a expiré, a déjà été utilisé ou a été annulé, demandez à votre administrateur une nouvelle invitation. Ouvrir un email ne crée pas d’accès : seul l’enregistrement de votre mot de passe termine l’activation.</p>
   </main>
-  <footer><p><a href="<?= homeUrl ?>" rel="noreferrer">Accueil de la Cayenne</a></p><p>Cayenne de Paris · Version <?= appVersion ?></p></footer>
+  <footer><p id="bureauResetLoginLinks" hidden><a href="<?= adminUrl ?>" rel="noreferrer">Connexion au Bureau principal</a> · <a href="<?= youthUrl ?>" rel="noreferrer">Connexion au Bureau des jeunes</a></p><p><a href="<?= homeUrl ?>" rel="noreferrer">Accueil de la Cayenne</a></p><p>Cayenne de Paris · Version <?= appVersion ?></p></footer>
   <script>
   (function(){
     'use strict';
     const $=id=>document.getElementById(id);
+    const resetMode=document.body.dataset.credentialFlow==='reset';
+    const idleButton=resetMode?'Enregistrer mon nouveau mot de passe':'Activer mon accès Bureau';
+    if(resetMode){
+      $('bureauActivationEyebrow').textContent='Récupération de votre accès';
+      $('bureauActivationTitle').textContent='Réinitialiser mon mot de passe Bureau';
+      $('bureauActivationIntro').textContent='Vérification de votre lien de réinitialisation…';
+      $('bureauActivationPasswordLabel').textContent='Choisissez votre nouveau mot de passe Bureau';
+      $('bureauActivationEmailHelp').textContent='Utilisez l’adresse à laquelle vous avez reçu votre lien de réinitialisation.';
+      $('bureauActivationSuccessTitle').textContent='Votre mot de passe a été remplacé';
+      $('bureauActivationSupport').textContent='Si le lien a expiré, a déjà été utilisé ou a été annulé, revenez à la connexion et demandez un nouveau lien avec « Mot de passe oublié ? ». Pour un accès révoqué ou pas encore activé, contactez votre administrateur.';
+      $('bureauResetLoginLinks').hidden=false;
+      $('bureauActivationSubmit').textContent=idleButton;
+    }
     let invitation='',epoch=0,ready=false,busy=false;
     const form=$('bureauActivationForm'),fields=$('bureauActivationFields'),submit=$('bureauActivationSubmit');
     function notice(message,type){const node=$('bureauActivationStatus');node.textContent=String(message||'');node.className='notice '+(type||'error');node.hidden=!message;node.setAttribute('role',type==='ok'?'status':'alert');}
     function hidePasswords(){for(const id of ['bureauActivationPassword','bureauActivationConfirmation'])$(id).type='password';$('bureauActivationShowPassword').setAttribute('aria-pressed','false');$('bureauActivationShowPassword').textContent='Afficher les mots de passe';}
     function clearPasswords(){for(const id of ['bureauActivationPassword','bureauActivationConfirmation'])$(id).value='';hidePasswords();}
-    function setBusy(value){busy=value;fields.disabled=value;submit.disabled=value;submit.setAttribute('aria-busy',String(value));submit.textContent=value?'Création de votre accès…':'Activer mon accès Bureau';}
-    function invalid(message){invitation='';ready=false;form.hidden=true;clearPasswords();$('bureauActivationIntro').textContent='Cette invitation ne permet pas de créer votre accès.';$('bureauActivationSupport').hidden=false;notice(message||'Ouvrez le lien complet reçu dans votre email d’invitation.');}
+    function setBusy(value){busy=value;fields.disabled=value;submit.disabled=value;submit.setAttribute('aria-busy',String(value));submit.textContent=value?(resetMode?'Enregistrement du nouveau mot de passe…':'Création de votre accès…'):idleButton;}
+    function invalid(message){invitation='';ready=false;form.hidden=true;clearPasswords();$('bureauActivationIntro').textContent=resetMode?'Ce lien ne permet pas de réinitialiser votre mot de passe.':'Cette invitation ne permet pas de créer votre accès.';$('bureauActivationSupport').hidden=false;notice(message||(resetMode?'Ouvrez le lien complet reçu dans votre email de réinitialisation.':'Ouvrez le lien complet reçu dans votre email d’invitation.'));}
     $('bureauActivationShowPassword').addEventListener('click',function(){const show=$('bureauActivationPassword').type==='password';for(const id of ['bureauActivationPassword','bureauActivationConfirmation'])$(id).type=show?'text':'password';this.setAttribute('aria-pressed',String(show));this.textContent=show?'Masquer les mots de passe':'Afficher les mots de passe';});
     form.addEventListener('submit',function(event){
       event.preventDefault();if(!ready||busy||!invitation)return;
       const email=$('bureauActivationEmail').value.trim(),password=$('bureauActivationPassword').value,confirmation=$('bureauActivationConfirmation').value;
-      if(!email||!$('bureauActivationEmail').checkValidity()){notice('Saisissez l’adresse email qui a reçu votre invitation.');return;}
+      if(!email||!$('bureauActivationEmail').checkValidity()){notice('Saisissez l’adresse email qui a reçu votre lien personnel.');return;}
       if(Array.from(password).length<15||Array.from(password).length>128){notice('Choisissez un mot de passe de 15 à 128 caractères.');return;}
       if(password!==confirmation){notice('Les deux mots de passe ne correspondent pas.');return;}
       if(/^\s|\s$/.test(password)){notice('Le mot de passe ne doit pas commencer ou finir par un espace.');return;}
       const request=++epoch;setBusy(true);notice('');
-      google.script.run.withSuccessHandler(function(result){
+      const runner=google.script.run.withSuccessHandler(function(result){
         if(request!==epoch)return;
         setBusy(false);clearPasswords();
-        if(!result||result.ok!==true){notice('L’activation n’a pas été confirmée. Réessayez ou contactez votre administrateur.');return;}
-        invitation='';ready=false;form.reset();form.hidden=true;$('bureauActivationTitle').textContent='Bienvenue dans votre Bureau';$('bureauActivationIntro').textContent='Votre mot de passe personnel a été enregistré.';
+        if(!result||result.ok!==true){notice('L’enregistrement n’a pas été confirmé. Réessayez ou contactez votre administrateur.');return;}
+        invitation='';ready=false;form.reset();form.hidden=true;$('bureauActivationTitle').textContent=resetMode?'Votre mot de passe a été réinitialisé':'Bienvenue dans votre Bureau';$('bureauActivationIntro').textContent=resetMode?'Utilisez votre nouveau mot de passe pour vous reconnecter.':'Votre mot de passe personnel a été enregistré.';
         $('bureauActivationMainLink').hidden=result.bureauEnabled!==true;$('bureauActivationYouthLink').hidden=result.youthEnabled!==true;$('bureauActivationSuccess').hidden=false;$('bureauActivationSupport').hidden=true;
-        notice(result.message||'Votre accès Bureau est activé.','ok');
+        notice(result.message||(resetMode?'Votre nouveau mot de passe Bureau est enregistré.':'Votre accès Bureau est activé.'),'ok');
       }).withFailureHandler(function(error){
-        if(request!==epoch)return;setBusy(false);clearPasswords();notice(error&&error.message?error.message:'Impossible de terminer l’activation. Réessayez ou contactez votre administrateur.');$('bureauActivationSupport').hidden=false;
-      }).completeBureauInvitation(invitation,email,password,confirmation);
+        if(request!==epoch)return;setBusy(false);clearPasswords();notice(error&&error.message?error.message:'Impossible de terminer l’enregistrement. Réessayez ou contactez votre administrateur.');$('bureauActivationSupport').hidden=false;
+      });
+      if(resetMode)runner.completeBureauPasswordReset(invitation,email,password,confirmation);else runner.completeBureauInvitation(invitation,email,password,confirmation);
     });
     function readInvitation(location){
       const request=++epoch;
-      let raw='';try{const fragment=String(location&&location.hash||'').replace(/^#/,'');if(fragment.length>200)throw Error();const values=new URLSearchParams(fragment).getAll('invite');if(values.length===1)raw=values[0];}catch(_){}
+      let raw='';try{const fragment=String(location&&location.hash||'').replace(/^#/,'');if(fragment.length>200)throw Error();const values=new URLSearchParams(fragment).getAll(resetMode?'reset':'invite');if(values.length===1)raw=values[0];}catch(_){}
       // L’invitation reste seulement en mémoire pendant ce formulaire, jamais dans le stockage local.
-      try{if(google.script.history&&google.script.history.replace)google.script.history.replace({}, {page:'activation-bureau'}, '');}catch(_){}
+      try{if(google.script.history&&google.script.history.replace)google.script.history.replace({}, {page:resetMode?'mot-de-passe-bureau':'activation-bureau'}, '');}catch(_){}
       if(!/^[a-f0-9]{64}$/i.test(raw)){invalid();return;}
       invitation=raw;
-      google.script.run.withSuccessHandler(function(info){
+      const runner=google.script.run.withSuccessHandler(function(info){
         if(request!==epoch)return;
-        if(!info||info.ok!==true||(!info.bureauEnabled&&!info.youthEnabled)){invalid('Cette invitation n’est plus utilisable. Demandez un nouveau lien à votre administrateur.');return;}
-        ready=true;form.hidden=false;$('bureauActivationIntro').textContent=(info.prenom?'Bonjour '+info.prenom+'. ':'')+'Choisissez le mot de passe de votre accès Bureau.';
+        if(!info||info.ok!==true||(!info.bureauEnabled&&!info.youthEnabled)){invalid(resetMode?'Ce lien n’est plus utilisable. Demandez un nouveau lien depuis « Mot de passe oublié ? ».':'Cette invitation n’est plus utilisable. Demandez un nouveau lien à votre administrateur.');return;}
+        ready=true;form.hidden=false;$('bureauActivationIntro').textContent=(info.prenom?'Bonjour '+info.prenom+'. ':'')+(resetMode?'Choisissez votre nouveau mot de passe Bureau. Vos droits restent inchangés.':'Choisissez le mot de passe de votre accès Bureau.');
         const spaces=[];if(info.bureauEnabled)spaces.push('Bureau principal');if(info.youthEnabled)spaces.push('Bureau des jeunes');$('bureauActivationRights').textContent='Accès autorisé : '+spaces.join(' et ')+'.';
-        $('bureauActivationEmailHelp').textContent='Utilisez l’adresse qui a reçu l’invitation'+(info.emailHint?' : '+info.emailHint:'.');
+        $('bureauActivationEmailHelp').textContent='Utilisez l’adresse qui a reçu votre lien'+(info.emailHint?' : '+info.emailHint:'.');
         const expiry=new Date(info.expiresAt);$('bureauActivationExpiry').textContent=Number.isNaN(expiry.getTime())?'Ce lien est à usage unique.':'Lien à usage unique, valable jusqu’au '+expiry.toLocaleString('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})+' (heure de Paris).';
         $('bureauActivationEmail').focus();
-      }).withFailureHandler(function(error){if(request!==epoch)return;invalid(error&&error.message?error.message:'Invitation indisponible. Demandez un nouveau lien à votre administrateur.');}).getBureauInvitationInfo(invitation);
+      }).withFailureHandler(function(error){if(request!==epoch)return;invalid(error&&error.message?error.message:(resetMode?'Lien indisponible. Demandez un nouveau lien depuis « Mot de passe oublié ? ».':'Invitation indisponible. Demandez un nouveau lien à votre administrateur.'));});
+      if(resetMode)runner.getBureauPasswordResetInfo(invitation);else runner.getBureauInvitationInfo(invitation);
     }
     window.addEventListener('pagehide',function(){epoch++;invitation='';ready=false;clearPasswords();$('bureauActivationEmail').value='';});
     if(window.google&&google.script&&google.script.url&&google.script.url.getLocation)google.script.url.getLocation(readInvitation);
-    else invalid('Ouvrez cette page depuis le lien reçu dans votre email d’invitation.');
+    else invalid('Ouvrez cette page depuis le lien personnel reçu dans votre email.');
   })();
   </script>
 </body>

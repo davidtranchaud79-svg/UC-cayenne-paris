@@ -34,12 +34,26 @@
       <div id="adminNotice" class="notice" role="status" aria-live="polite" hidden></div>
       <section class="panel access-panel" id="accessPanel" aria-labelledby="accessTitle">
         <div class="access-copy"><div class="access-icon"><span data-icon="lock"></span></div><div><h2 id="accessTitle">Bienvenue dans le Bureau des compagnons</h2><p>Retrouvez les applications autorisées sur votre profil. Connectez-vous avec votre adresse e-mail et le mot de passe Bureau choisi après invitation, ou avec votre code d’accès existant.</p></div></div>
+        <div class="bureau-login-tools">
         <form class="access-form" id="accessForm">
           <div class="field"><label for="adminEmail">Adresse e-mail <span class="optional-field">(facultative)</span></label><input id="adminEmail" name="username" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" aria-describedby="bureauLoginHelp" placeholder="prenom@exemple.fr"></div>
           <div class="field"><label for="adminPin">Mot de passe Bureau ou code d’accès</label><input id="adminPin" name="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" aria-describedby="bureauLoginHelp" placeholder="Votre accès personnel" required></div>
           <p id="bureauLoginHelp" class="small">Accès créé par invitation : renseignez votre email. Avec un code existant, laissez l’email vide.</p>
           <button class="btn" id="loadDashboard" type="submit">Ouvrir l’espace bureau <span data-icon="arrow"></span></button>
         </form>
+        <button id="bureauResetOpen" class="text-button bureau-reset-open" type="button" aria-controls="bureauResetPanel" aria-expanded="false">Mot de passe oublié ?</button>
+        <section id="bureauResetPanel" class="bureau-password-reset" aria-labelledby="bureauResetTitle" hidden>
+          <h3 id="bureauResetTitle">Retrouver votre accès personnel</h3>
+          <p class="small" id="bureauResetHelp">Ce formulaire concerne votre mot de passe Bureau personnel. Le lien de récupération est valable 30 minutes et utilisable une seule fois. Votre mot de passe actuel reste utilisable jusqu’au choix du nouveau.</p>
+          <form id="bureauResetForm" class="access-form" novalidate>
+            <div class="field"><label for="bureauResetEmail">Votre adresse e-mail</label><input id="bureauResetEmail" name="email" type="email" maxlength="200" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="prenom@exemple.fr" aria-describedby="bureauResetHelp bureauResetCodeHelp" required></div>
+            <button id="bureauResetSubmit" class="btn" type="submit">Recevoir le lien de réinitialisation</button>
+          </form>
+          <div id="bureauResetNotice" class="notice" role="status" aria-live="polite" hidden></div>
+          <p id="bureauResetCodeHelp" class="small">Si vous utilisez un code commun ou si votre accès n’a pas encore été activé, contactez l’administrateur.</p>
+          <button id="bureauResetClose" class="text-button" type="button">Retour à la connexion</button>
+        </section>
+        </div>
       </section>
       <div class="session-bar" id="sessionBar" hidden><span class="dot"></span><span id="sessionStatus"></span><button class="text-button" type="button" id="lockSession"><span data-icon="logout"></span>Verrouiller l’espace</button></div>
       <section id="screen-applications" class="screen active" aria-label="Mes applications">
@@ -568,14 +582,42 @@
   document.getElementById('bureauModuleSearch').addEventListener('input',filterBureauModules);
   function applySelectedTemplate(){const tpl=(state.config?.eventTemplates || []).find(t=>t.id===document.getElementById('templateSelect').value) || {};const values={eventTitle:tpl.defaultTitle || tpl.name || '',eventType:tpl.type || 'Autre',eventCayenne:tpl.cayenne || 'Paris',eventStart:tpl.start || '',eventEnd:tpl.end || '',eventPlace:tpl.place || 'Cayenne de Paris',eventModalites:tpl.modalites || 'Standard',eventComment:tpl.comment || ''};Object.entries(values).forEach(([id,value])=>document.getElementById(id).value=value);if(!state.editingEvent){document.getElementById('eventAgapesEnabled').checked=(!state.token||bureauCan('agapes','manage'))&&['Réunion des jeunes','Réunion compagnon'].includes(values.eventType);document.getElementById('eventAgapesMenu').hidden=!document.getElementById('eventAgapesEnabled').checked;}}
   function pin(){return state.token;}
+  const bureauReset={request:0,busy:false};
+  const bureauResetGenericMessage='Demande prise en compte. Si cette adresse correspond à un accès Bureau actif et qu’un envoi est possible, vous recevrez un lien de récupération. Vérifiez votre boîte de réception et vos courriers indésirables.';
+  function closeBureauReset(refocus=false){
+    bureauReset.request++;bureauReset.busy=false;document.getElementById('bureauResetPanel').hidden=true;
+    document.getElementById('bureauResetForm').reset();document.getElementById('bureauResetEmail').value='';document.getElementById('bureauResetEmail').disabled=false;
+    const notice=document.getElementById('bureauResetNotice');notice.hidden=true;notice.textContent='';
+    Ui.loading('bureauResetSubmit',false);document.getElementById('bureauResetForm').setAttribute('aria-busy','false');
+    document.getElementById('accessForm').hidden=false;const open=document.getElementById('bureauResetOpen');open.hidden=false;open.setAttribute('aria-expanded','false');if(refocus&&!state.token)open.focus({preventScroll:true});
+  }
+  document.getElementById('bureauResetOpen').addEventListener('click',()=>{
+    if(state.token||document.getElementById('loadDashboard').getAttribute('aria-busy')==='true')return;
+    closeBureauReset();document.getElementById('bureauResetEmail').value=document.getElementById('adminEmail').value.trim();document.getElementById('adminPin').value='';
+    document.getElementById('accessForm').hidden=true;document.getElementById('bureauResetOpen').hidden=true;document.getElementById('bureauResetOpen').setAttribute('aria-expanded','true');document.getElementById('bureauResetPanel').hidden=false;document.getElementById('bureauResetEmail').focus({preventScroll:true});
+  });
+  document.getElementById('bureauResetClose').addEventListener('click',()=>closeBureauReset(true));
+  document.getElementById('bureauResetForm').addEventListener('submit',event=>{
+    event.preventDefault();if(bureauReset.busy||state.token||document.getElementById('bureauResetPanel').hidden)return;
+    const field=document.getElementById('bureauResetEmail'),email=field.value.trim();field.value=email;
+    if(!email||email.length>200||!field.checkValidity()){Ui.notice('bureauResetNotice','Renseignez une adresse e-mail valide, de 200 caractères au maximum.');field.focus({preventScroll:true});return;}
+    const request=++bureauReset.request,session=state.session;bureauReset.busy=true;field.disabled=true;
+    Ui.loading('bureauResetSubmit',true,'Demande en cours…');document.getElementById('bureauResetForm').setAttribute('aria-busy','true');Ui.notice('bureauResetNotice','Traitement de votre demande…','info');
+    const valid=()=>request===bureauReset.request&&session===state.session&&!state.token&&!document.getElementById('bureauResetPanel').hidden;
+    const finish=()=>{bureauReset.busy=false;field.disabled=false;Ui.loading('bureauResetSubmit',false);document.getElementById('bureauResetForm').setAttribute('aria-busy','false');};
+    google.script.run.withSuccessHandler(result=>{if(!valid())return;finish();Ui.notice('bureauResetNotice',typeof result?.message==='string'&&result.message.trim()?result.message:bureauResetGenericMessage,'info');})
+      .withFailureHandler(()=>{if(!valid())return;finish();Ui.notice('bureauResetNotice','La demande n’a pas pu être confirmée. Réessayez dans quelques instants.','warning');}).requestBureauPasswordReset(email);
+  });
   function loginBureau(){
     if(document.getElementById('loadDashboard').getAttribute('aria-busy')==='true')return;
+    closeBureauReset();
     const code=document.getElementById('adminPin').value,email=document.getElementById('adminEmail').value.trim();
     const session=++state.session;state.request++;state.token='';state.bureauAuth={personal:false,administrator:false,actor:'',key:'',modules:{}};
     clearBureauAccessAdmin();clearBureauDirectories();clearIntegrations();clearMemberAccess();if(window.agapesAdminReset)window.agapesAdminReset();renderEmptyState();
     Ui.loading('loadDashboard',true,'Connexion…');
     const runner=google.script.run.withSuccessHandler(result=>{
       if(session!==state.session)return;
+      closeBureauReset();
       state.token=result.token;state.testSession=result.test===true;
       state.bureauAuth={personal:result.personal===true,administrator:result.administrator===true||(result.personal!==true&&result.administrator===undefined),actor:result.actor||'Bureau principal',youthEnabled:result.youthEnabled===true,key:result.key||result.profile?.key||'',modules:result.modules||{}};
       document.getElementById('adminPin').value='';document.getElementById('adminEmail').value='';
@@ -815,7 +857,7 @@
     const request=++state.request;Ui.loading('loadDashboard',true,'Ouverture…');Ui.loading('refreshDashboard',true,'Actualisation…');
     google.script.run.withSuccessHandler(data=>{if(request!==state.request)return;state.dashboard=data;renderDashboard(data);document.getElementById('bureauModuleHub').hidden=false;showScreen(state.currentScreen);document.getElementById('accessPanel').hidden=true;document.getElementById('sessionBar').hidden=false;document.getElementById('sessionStatus').textContent='Année '+data.year+' · Mise à jour à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});document.querySelectorAll('[data-protected]').forEach(b=>b.disabled=b.getAttribute('aria-busy')==='true');if(document.getElementById('adminNotice').classList.contains('error'))document.getElementById('adminNotice').hidden=true;Ui.loading('loadDashboard',false);Ui.loading('refreshDashboard',false);syncMemberManagementControls();applyBureauPermissions();}).withFailureHandler(error=>{if(request!==state.request)return;state.token='';clearBureauAccessAdmin();clearBureauDirectories();clearIntegrations();if(window.agapesAdminReset)window.agapesAdminReset();state.bureauAuth={personal:false,administrator:false,actor:'',key:'',modules:{}};clearMemberAccess();state.session++;state.dashboard=null;state.reportUrls.clear();state.pending.clear();['generateAll','createEvent'].forEach(id=>Ui.loading(id,false));renderEmptyState();document.getElementById('accessPanel').hidden=false;document.getElementById('sessionBar').hidden=true;Ui.loading('loadDashboard',false);Ui.loading('refreshDashboard',false);document.getElementById('refreshDashboard').disabled=true;Ui.notice('adminNotice',error.message || error);}).getDashboardData(year(),pin());
   }
-  function lockSession(){const token=state.token;state.token='';state.bureauAuth={personal:false,administrator:false,actor:'',key:'',modules:{}};clearBureauAccessAdmin();if(window.agapesAdminReset)window.agapesAdminReset();clearBureauDirectories();document.getElementById('bureauModuleHub').hidden=true;document.getElementById('bureauModuleSearch').value='';filterBureauModules();clearIntegrations();clearMemberAccess();state.request++;state.session++;state.dashboard=null;state.reportUrls.clear();state.pending.clear();document.getElementById('adminPin').value='';document.getElementById('adminEmail').value='';document.getElementById('adminNotice').hidden=true;document.getElementById('accessPanel').hidden=false;document.getElementById('sessionBar').hidden=true;['loadDashboard','refreshDashboard','generateAll','createEvent'].forEach(id=>Ui.loading(id,false));renderEmptyState();showScreen('applications');document.getElementById('adminPin').focus();if(token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
+  function lockSession(){closeBureauReset();const token=state.token;state.token='';state.bureauAuth={personal:false,administrator:false,actor:'',key:'',modules:{}};clearBureauAccessAdmin();if(window.agapesAdminReset)window.agapesAdminReset();clearBureauDirectories();document.getElementById('bureauModuleHub').hidden=true;document.getElementById('bureauModuleSearch').value='';filterBureauModules();clearIntegrations();clearMemberAccess();state.request++;state.session++;state.dashboard=null;state.reportUrls.clear();state.pending.clear();document.getElementById('adminPin').value='';document.getElementById('adminEmail').value='';document.getElementById('adminNotice').hidden=true;document.getElementById('accessPanel').hidden=false;document.getElementById('sessionBar').hidden=true;['loadDashboard','refreshDashboard','generateAll','createEvent'].forEach(id=>Ui.loading(id,false));renderEmptyState();showScreen('applications');document.getElementById('adminPin').focus();if(token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
   function createEvent(){if(!bureauCan('presences','manage'))return;
     if(!state.dashboard || !pin() || state.eventBusy)return;
     const session=state.session;const payload={templateId:document.getElementById('templateSelect').value,date:document.getElementById('eventDate').value,title:document.getElementById('eventTitle').value,type:document.getElementById('eventType').value,cayenne:document.getElementById('eventCayenne').value,start:document.getElementById('eventStart').value,end:document.getElementById('eventEnd').value,place:document.getElementById('eventPlace').value,comment:document.getElementById('eventComment').value,modalites:document.getElementById('eventModalites').value,active:state.editingEvent?.active!==false,statuses:audienceValues('statuses'),cayennes:audienceValues('cayennes')};
