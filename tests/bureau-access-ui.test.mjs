@@ -112,7 +112,48 @@ test('la désactivation des codes communs exige une session personnelle administ
  const saved=personal.calls.find(c=>c.method==='setBureauAccessPolicy');assert.equal(saved.args[0].sharedBureau,false);assert.equal(saved.args[0].version,'policy1');personal.dom.window.close();
 });
 
-test('application séparée : lancement contrôlé serveur et aucune transmission de session dans le lien',()=>{
+test('administrateur : les HTML s’ouvrent avec le lien natif sans onglet vide ni session transmise',()=>{
+ const a=fixture({login:{token:'ADMIN-PERSONAL',personal:true,administrator:true,actor:'Camille',key:'MEM-ONE',modules:{}}});a.login();
+ const link=a.doc.getElementById('bureauAccountingLink');
+ const click=new a.dom.window.MouseEvent('click',{bubbles:true,cancelable:true});
+ const ok=link.dispatchEvent(click);a.flush();
+ assert.equal(ok,true,'le navigateur ne doit pas voir son clic annulé');
+ assert.equal(click.defaultPrevented,false);
+ assert.equal(link.target,'_blank');
+ assert.equal(link.rel,'noopener noreferrer');
+ assert.ok(link.href.startsWith('https://script.google.com/macros/s/'));
+ assert.equal(link.href.includes('ADMIN-PERSONAL'),false);
+ assert.equal(a.popups.length,0);
+ assert.equal(a.calls.some(c=>c.method==='getBureauLaunchTarget'),false);
+ a.dom.window.close();
+});
+
+test('profil limité : permission serveur confirmée, puis vrai lien HTML cliquable',()=>{
  const a=fixture({login:{token:'PERSONAL-SESSION',personal:true,administrator:false,actor:'Camille',key:'MEM-ONE',modules:{comptabilite:'open'}}});a.login();
- a.doc.getElementById('bureauAccountingLink').click();a.flush();assert.equal(a.calls.find(c=>c.method==='getBureauLaunchTarget').args[0],'comptabilite');assert.equal(a.popups[0].location.href,'https://script.google.com/macros/s/EXTERNAL/exec');assert.equal(a.popups[0].location.href.includes('PERSONAL-SESSION'),false);assert.equal(a.calls.some(c=>c.method==='getDashboardData'),false);a.dom.window.close();
+ const link=a.doc.getElementById('bureauAccountingLink');
+ const event=new a.dom.window.MouseEvent('click',{bubbles:true,cancelable:true});
+ link.dispatchEvent(event);a.flush();
+ assert.equal(event.defaultPrevented,true);
+ assert.equal(a.calls.find(c=>c.method==='getBureauLaunchTarget')?.args[0],'comptabilite');
+ assert.equal(a.popups.length,0);
+ const notice=a.doc.getElementById('adminNotice');
+ const approved=notice.querySelector('a');
+ assert.ok(approved);
+ assert.equal(approved.href,'https://script.google.com/macros/s/EXTERNAL/exec');
+ assert.equal(approved.target,'_blank');
+ assert.equal(approved.rel,'noopener noreferrer');
+ assert.equal(approved.href.includes('PERSONAL-SESSION'),false);
+ assert.equal(a.calls.some(c=>c.method==='getDashboardData'),false);
+ a.dom.window.close();
+});
+
+test('profil sans droit : le lien HTML est bloqué avant la navigation',()=>{
+ const a=fixture({login:{token:'NO-RIGHT',personal:true,administrator:false,actor:'Camille',key:'MEM-ONE',modules:{contacts:'read'}}});a.login();
+ const link=a.doc.getElementById('bureauAccountingLink');
+ const event=new a.dom.window.MouseEvent('click',{bubbles:true,cancelable:true});
+ link.dispatchEvent(event);a.flush();
+ assert.equal(event.defaultPrevented,true);
+ assert.equal(a.popups.length,0);
+ assert.equal(a.calls.some(c=>c.method==='getBureauLaunchTarget'),false);
+ a.dom.window.close();
 });
