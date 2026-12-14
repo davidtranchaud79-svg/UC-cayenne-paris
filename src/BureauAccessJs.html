@@ -277,14 +277,30 @@ document.getElementById('bureauAccessPolicyForm').addEventListener('submit',even
   google.script.run.withSuccessHandler(result=>{if(session!==state.session||token!==pin()||request!==bureauAccessState.request)return;bureauAccessState.busy=false;bureauAccessState.policy=result.policy;renderBureauAccessPolicy();applyBureauAccessEditorState();Ui.notice('bureauAccessNotice',result.message||'Mode d’accès enregistré.','ok');})
     .withFailureHandler(error=>{if(session!==state.session||request!==bureauAccessState.request)return;bureauAccessState.busy=false;renderBureauAccessPolicy();applyBureauAccessEditorState();bureauAccessFailure(error);}).setBureauAccessPolicy(payload,token);
 });
+// Les liens HTML ont déjà un href réel. Le chargement asynchrone d'une destination
+// dans un onglet about:blank pouvait laisser Safari/iPhone sur une page blanche.
+// Le portail filtre les droits accordés ; chaque application garde sa propre sécurité.
 document.body.addEventListener('click',event=>{
-  const link=event.target.closest('[data-bureau-launch]');if(!link)return;event.preventDefault();
-  const module=link.dataset.bureauLaunch;if(!bureauCan(module,'open')){Ui.notice('adminNotice','Cette application n’est pas autorisée pour votre profil.');return;}
-  const session=state.session,token=pin(),popup=window.open('about:blank','_blank');if(popup)popup.opener=null;
-  google.script.run.withSuccessHandler(result=>{
-    if(session!==state.session||token!==pin()){if(popup)popup.close();return;}
-    let url;try{url=new URL(result.url);if(url.protocol!=='https:'||!['script.google.com','davidtranchaud79-svg.github.io'].includes(url.hostname))throw Error();}catch(_){if(popup)popup.close();Ui.notice('adminNotice','Le lien de cette application n’est pas disponible.');return;}
-    if(popup)popup.location.href=url.href;else{const node=document.createElement('a');node.href=url.href;node.target='_blank';node.rel='noopener noreferrer';node.textContent='Ouvrir l’application autorisée';const notice=document.getElementById('adminNotice');notice.replaceChildren(node);notice.hidden=false;notice.className='notice';}
-  }).withFailureHandler(error=>{if(popup)popup.close();if(session===state.session){Ui.notice('adminNotice',error.message||error);if(String(error.message||error).includes('SESSION_EXPIRED'))lockSession();}}).getBureauLaunchTarget(module,token);
+  const link=event.target.closest('a[data-bureau-launch]');
+  if(!link)return;
+  const module=link.dataset.bureauLaunch;
+  if(!state.token||!bureauCan(module,'open')||link.hidden||link.closest('[hidden]')){
+    event.preventDefault();
+    Ui.notice('adminNotice','Cette application n’est pas autorisée pour votre profil. Reconnectez-vous si vos droits ont changé.');
+    return;
+  }
+  let url;
+  try{
+    url=new URL(link.href);
+    if(url.protocol!=='https:'||!['script.google.com','davidtranchaud79-svg.github.io'].includes(url.hostname))throw Error();
+  }catch(_){
+    event.preventDefault();
+    Ui.notice('adminNotice','Le lien HTML de cette application est invalide.');
+    return;
+  }
+  // Ne pas faire preventDefault ici : laisser Safari/Chrome ouvrir directement
+  // le vrai href dans le geste utilisateur, sans popup artificiel ni session dans l'URL.
+  link.target='_blank';
+  link.rel='noopener noreferrer';
 });
 </script>
