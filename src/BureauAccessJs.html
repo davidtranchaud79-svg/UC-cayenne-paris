@@ -277,9 +277,10 @@ document.getElementById('bureauAccessPolicyForm').addEventListener('submit',even
   google.script.run.withSuccessHandler(result=>{if(session!==state.session||token!==pin()||request!==bureauAccessState.request)return;bureauAccessState.busy=false;bureauAccessState.policy=result.policy;renderBureauAccessPolicy();applyBureauAccessEditorState();Ui.notice('bureauAccessNotice',result.message||'Mode d’accès enregistré.','ok');})
     .withFailureHandler(error=>{if(session!==state.session||request!==bureauAccessState.request)return;bureauAccessState.busy=false;renderBureauAccessPolicy();applyBureauAccessEditorState();bureauAccessFailure(error);}).setBureauAccessPolicy(payload,token);
 });
-// Les liens HTML ont déjà un href réel. Le chargement asynchrone d'une destination
-// dans un onglet about:blank pouvait laisser Safari/iPhone sur une page blanche.
-// Le portail filtre les droits accordés ; chaque application garde sa propre sécurité.
+// Les cartes HTML contiennent déjà leur URL officielle.
+// Safari/iPhone bloquait parfois l'onglet about:blank ouvert avant la réponse serveur.
+// Le profil administrateur ouvre immédiatement le lien natif ; pour un profil limité,
+// le serveur confirme encore le droit et propose un lien final à toucher.
 document.body.addEventListener('click',event=>{
   const link=event.target.closest('a[data-bureau-launch]');
   if(!link)return;
@@ -298,9 +299,39 @@ document.body.addEventListener('click',event=>{
     Ui.notice('adminNotice','Le lien HTML de cette application est invalide.');
     return;
   }
-  // Ne pas faire preventDefault ici : laisser Safari/Chrome ouvrir directement
-  // le vrai href dans le geste utilisateur, sans popup artificiel ni session dans l'URL.
   link.target='_blank';
   link.rel='noopener noreferrer';
+  if(isBureauAdministrator())return; // lien HTML direct pour l'administrateur
+  // Pour les profils non administrateurs, vérifier la permission actuelle côté serveur.
+  // Aucun nouvel onglet vide : ouvrir après validation avec un vrai clic utilisateur.
+  event.preventDefault();
+  const session=state.session,token=pin();
+  google.script.run.withSuccessHandler(result=>{
+    if(session!==state.session||token!==pin())return;
+    let approved;
+    try{
+      approved=new URL(result.url);
+      if(approved.protocol!=='https:'||!['script.google.com','davidtranchaud79-svg.github.io'].includes(approved.hostname))throw Error();
+    }catch(_){
+      Ui.notice('adminNotice','Le lien de cette application n’est pas disponible.');
+      return;
+    }
+    const node=document.createElement('a');
+    node.href=approved.href;
+    node.target='_blank';
+    node.rel='noopener noreferrer';
+    node.className='btn secondary';
+    node.textContent='Ouvrir l’application autorisée';
+    const notice=document.getElementById('adminNotice');
+    notice.replaceChildren(node);
+    notice.hidden=false;
+    notice.className='notice';
+    notice.scrollIntoView({block:'nearest'});
+  }).withFailureHandler(error=>{
+    if(session===state.session){
+      Ui.notice('adminNotice',error.message||error);
+      if(String(error.message||error).includes('SESSION_EXPIRED'))lockSession();
+    }
+  }).getBureauLaunchTarget(module,token);
 });
 </script>
