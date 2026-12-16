@@ -253,7 +253,7 @@
   document.getElementById('events').addEventListener('change',changeAnswer);
   document.getElementById('printDashboardBtn').addEventListener('click',()=>{if(!state.config)return;document.body.classList.add('dashboard-print');const year=state.config.dashboard?.year||state.config.activeYear||'';document.getElementById('memberDashboardPrintMeta').textContent='Union Compagnonnique · Cayenne de Paris · Année '+year;window.print();});
   window.addEventListener('afterprint',()=>document.body.classList.remove('dashboard-print'));
-  document.getElementById('memberHistory').addEventListener('click',event=>{const b=event.target.closest('[data-edit-event]');if(b){document.getElementById('eventSearch').value='';document.getElementById('typeFilter').value='';document.getElementById('eventView').value='all';renderEvents();const card=Array.from(document.querySelectorAll('[data-event]')).find(n=>n.dataset.event===b.dataset.editEvent);if(card){card.scrollIntoView({block:'center'});card.querySelector('input').focus();}}});
+  document.getElementById('memberHistory').addEventListener('click',event=>{const b=event.target.closest('[data-edit-event]');if(b){document.getElementById('eventSearch').value='';document.getElementById('typeFilter').value='';document.getElementById('eventView').value='all';renderEvents();const card=Array.from(document.querySelectorAll('#events [data-event]')).find(n=>n.dataset.event===b.dataset.editEvent);if(card){card.scrollIntoView({block:'center'});card.querySelector('input').focus();}}});
   form.addEventListener('submit',submitForm);
   document.getElementById('events').addEventListener('click',event=>{const save=event.target.closest('[data-save-event]'),agenda=event.target.closest('[data-agenda-open]'),present=event.target.closest('[data-load-present]');if(save)saveAnswers([save.dataset.saveEvent]);if(agenda)openAgendaPdf(agenda.dataset.agendaOpen,agenda);if(present)loadEventPresentMembers(present);});
   window.addEventListener('beforeunload',e=>{if(state.dirty.size){e.preventDefault();e.returnValue='';}});
@@ -301,7 +301,7 @@
     const epoch=++state.epoch;Ui.loading('memberResetConfirmBtn',true,'Réinitialisation…');
     google.script.run.withSuccessHandler(r=>{if(epoch!==state.epoch)return;Ui.loading('memberResetConfirmBtn',false);state.token=r.token;state.remembered=false;state.storageWarning=false;try{sessionStorage.setItem(memberSessionKey,r.token);}catch(_){}try{if(r.remembered){localStorage.setItem(rememberedMemberKey,r.token);state.remembered=true;}else localStorage.removeItem(rememberedMemberKey);}catch(_){state.storageWarning=!!r.remembered;}document.getElementById('memberResetRequestForm').reset();document.getElementById('memberResetConfirmForm').reset();hideMemberPasswords_();document.getElementById('memberResetRequestForm').hidden=false;document.getElementById('memberResetConfirmForm').hidden=true;document.getElementById('memberResetPanel').hidden=true;Ui.notice('publicNotice',r.message,'ok');loadSpace();}).withFailureHandler(error=>{if(epoch!==state.epoch)return;Ui.loading('memberResetConfirmBtn',false);Ui.notice('publicNotice',error.message||error);}).confirmMemberPasswordReset(email,code,password,confirmation,remember);
   }
-  function lockMember(revoke){hideMemberPasswords_();if(window.agapesMemberClear)window.agapesMemberClear();resetMemberYoungCash();const token=state.token;state.epoch++;state.request++;state.token='';state.config=null;state.drafts.clear();state.dirty.clear();state.saveRequests.clear();state.busy=false;state.remembered=false;state.storageWarning=false;state.memberTab='main';state.pendingMemberTab=['cash','agapes'].includes(memberEntryTab)?memberEntryTab:'';try{sessionStorage.removeItem(memberSessionKey);}catch(_){}try{if(localStorage.getItem(rememberedMemberKey)===token)localStorage.removeItem(rememberedMemberKey);}catch(_){}form.reset();document.getElementById('memberOwnEmailForm').reset();['memberOverview','formContent'].forEach(id=>document.getElementById(id).hidden=true);['events','memberHistory','memberSummary','memberIdentity','memberConnection','emailHelp','memberDashboardKpis','memberDashboardMonthly','memberDashboardEvents','memberDashboardYear'].forEach(id=>document.getElementById(id).textContent='');document.getElementById('memberWelcome').textContent='Mon espace membre';document.getElementById('memberIntro').textContent='Connectez-vous avec votre mot de passe personnel ou, pour un premier accès, avec le code temporaire remis par le bureau.';showMemberEntryIntent();document.getElementById('activeYear').textContent='—';document.getElementById('memberLogin').hidden=false;document.getElementById('memberGuide').hidden=false;document.getElementById('memberCode').value='';document.getElementById('rememberMember').checked=true;document.getElementById('memberResetPanel').hidden=true;document.getElementById('memberResetRequestForm').reset();document.getElementById('memberResetConfirmForm').reset();document.getElementById('memberResetRequestForm').hidden=false;document.getElementById('memberResetConfirmForm').hidden=true;document.getElementById('memberYear').disabled=false;['memberLoginBtn','memberRefresh','saveOwnEmail','submitBtn','saveAllTop'].forEach(id=>Ui.loading(id,false));clearSaveNotice();updateSummary();if(revoke&&token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
+  function lockMember(revoke){clearAgendaLinks();hideMemberPasswords_();if(window.agapesMemberClear)window.agapesMemberClear();resetMemberYoungCash();const token=state.token;state.epoch++;state.request++;state.token='';state.config=null;state.drafts.clear();state.dirty.clear();state.saveRequests.clear();state.busy=false;state.remembered=false;state.storageWarning=false;state.memberTab='main';state.pendingMemberTab=['cash','agapes'].includes(memberEntryTab)?memberEntryTab:'';try{sessionStorage.removeItem(memberSessionKey);}catch(_){}try{if(localStorage.getItem(rememberedMemberKey)===token)localStorage.removeItem(rememberedMemberKey);}catch(_){}form.reset();document.getElementById('memberOwnEmailForm').reset();['memberOverview','formContent'].forEach(id=>document.getElementById(id).hidden=true);['events','memberHistory','memberSummary','memberIdentity','memberConnection','emailHelp','memberDashboardKpis','memberDashboardMonthly','memberDashboardEvents','memberDashboardYear'].forEach(id=>document.getElementById(id).textContent='');document.getElementById('memberWelcome').textContent='Mon espace membre';document.getElementById('memberIntro').textContent='Connectez-vous avec votre mot de passe personnel ou, pour un premier accès, avec le code temporaire remis par le bureau.';showMemberEntryIntent();document.getElementById('activeYear').textContent='—';document.getElementById('memberLogin').hidden=false;document.getElementById('memberGuide').hidden=false;document.getElementById('memberCode').value='';document.getElementById('rememberMember').checked=true;document.getElementById('memberResetPanel').hidden=true;document.getElementById('memberResetRequestForm').reset();document.getElementById('memberResetConfirmForm').reset();document.getElementById('memberResetRequestForm').hidden=false;document.getElementById('memberResetConfirmForm').hidden=true;document.getElementById('memberYear').disabled=false;['memberLoginBtn','memberRefresh','saveOwnEmail','submitBtn','saveAllTop'].forEach(id=>Ui.loading(id,false));clearSaveNotice();updateSummary();if(revoke&&token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
   function clearSaveNotice(){['publicNotice','saveFeedback'].forEach(id=>{document.getElementById(id).hidden=true;document.getElementById(id).textContent='';});}
   function saveNotice(message,type='error'){['publicNotice','saveFeedback'].forEach(id=>Ui.notice(id,message,type));}
   function renderConnection(){document.getElementById('memberConnection').textContent=state.remembered?'Session conservée sur cet appareil pendant 90 jours. Le gestionnaire de mots de passe du téléphone peut enregistrer votre mot de passe séparément.':state.storageWarning?'Votre navigateur empêche la mémorisation. Votre connexion reste ouverte pour cette visite.':'Connexion pour cette visite. Cochez la mémorisation à la prochaine connexion si vous souhaitez conserver votre accès sur cet appareil.';}
@@ -361,10 +361,52 @@
     if(a.reponse)html+='<div class="field"><label>Un mot pour le bureau (facultatif)<textarea data-field="commentaire" maxlength="2000">'+esc(a.commentaire)+'</textarea></label></div>';return html;
   }
 
+  const memberAgendaUrls=new Set();
+  function clearAgendaLinks(){
+    for(const url of memberAgendaUrls)URL.revokeObjectURL(url);
+    memberAgendaUrls.clear();
+  }
   function openAgendaPdf(id,button){
-    if(!state.token||!id)return;const epoch=state.epoch;button.disabled=true;
-    let popup=null;try{popup=window.open('about:blank','_blank');if(popup&&popup.document)popup.document.body.textContent='Chargement de l’ordre du jour…';}catch(_){}
-    google.script.run.withSuccessHandler(payload=>{if(epoch!==state.epoch){if(popup)popup.close();return;}button.disabled=false;try{const binary=atob(payload.data||''),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));if(popup)popup.location.href=url;else{const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();}setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(_){if(popup)try{popup.close();}catch(_){}Ui.notice('publicNotice','Impossible d’ouvrir le PDF.');}}).withFailureHandler(error=>{if(popup)try{popup.close();}catch(_){}if(epoch!==state.epoch)return;button.disabled=false;memberError(error);}).getAgendaPdf(id,state.token);
+    if(!state.token||!id||button.disabled)return;
+    const epoch=state.epoch;
+    button.disabled=true;
+    let popup=null;
+    try{popup=window.open('about:blank','_blank');if(popup&&popup.document)popup.document.body.textContent='Chargement de l’ordre du jour…';}catch(_){}
+    const closePopup=()=>{try{if(popup)popup.close();}catch(_){}};
+    google.script.run.withSuccessHandler(payload=>{
+      if(epoch!==state.epoch){closePopup();return;}
+      button.disabled=false;
+      try{
+        const binary=atob(payload.data||'');
+        if(!binary.length)throw Error();
+        const bytes=new Uint8Array(binary.length);
+        for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+        const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+        memberAgendaUrls.add(url);
+        let link,original;
+        // Une ouverture asynchrone peut être refusée lorsque le navigateur bloque les fenêtres.
+        // Dans ce cas, conserver un vrai lien à côté de l’événement pour un geste direct.
+        let opened=false;
+        try{if(popup&&!popup.closed){popup.location.href=url;opened=true;}}catch(_){closePopup();}
+        if(!opened){
+          const current=Array.from(document.querySelectorAll('#events [data-agenda-open]')).find(el=>el.dataset.agendaOpen===id);
+          if(current){
+            link=document.createElement('a');
+            link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+            link.className='btn secondary';link.textContent='Ouvrir l’ordre du jour PDF';
+            current.replaceWith(link);link.focus();
+            original=current;
+          }
+        }
+        setTimeout(()=>{
+          if(memberAgendaUrls.delete(url))URL.revokeObjectURL(url);
+          if(link?.isConnected)link.replaceWith(original);
+        },60000);
+      }catch(_){closePopup();Ui.notice('publicNotice','Impossible d’ouvrir le PDF.');}
+    }).withFailureHandler(error=>{
+      closePopup();if(epoch!==state.epoch)return;
+      button.disabled=false;memberError(error);
+    }).getAgendaPdf(id,state.token);
   }
 
   function renderEvents(){if(state.busy)return;const events=visibleEvents();document.getElementById('eventCount').textContent=events.length;document.getElementById('events').innerHTML=events.length?events.map(e=>{const a=state.drafts.get(e.id),i=state.config.events.indexOf(e);return '<article class="panel event-answer" data-event="'+esc(e.id)+'"><div class="event-answer-head">'+Ui.dateTile(e.date)+'<div><span class="event-type">'+esc(e.type)+'</span><h3>'+esc(e.title)+'</h3><p class="event-date">'+esc(Ui.date(e.date).label)+'</p><p>'+esc(e.start?(e.start+(e.end?' – '+e.end:'')):'Horaire à confirmer')+' · '+esc(e.place||'Lieu à préciser')+'</p></div></div>'+(e.comment?'<p class="event-instructions">'+esc(e.comment)+'</p>':'')+(e.agenda&&e.agenda.available?'<div class="access-actions"><button class="btn secondary" type="button" data-agenda-open="'+esc(e.id)+'">Consulter l’ordre du jour PDF</button></div>':'')+'<section class="event-attendees" aria-label="Présences annoncées pour '+esc(e.title)+'"><strong class="event-attendees-heading">Qui sera présent ?</strong><button class="btn secondary compact" type="button" data-load-present="'+esc(e.id)+'" aria-controls="attendees-'+i+'"><span data-icon="refresh-cw"></span> Actualiser la liste</button><div class="event-attendees-result" id="attendees-'+i+'" role="status" aria-live="polite"></div></section>'+'<fieldset class="answer-fields"><legend class="sr-only">Ma réponse pour '+esc(e.title)+'</legend><div class="event-status-options">'+choices.map(v=>'<label><input type="radio" name="response-'+i+'" data-field="reponse" value="'+esc(v)+'" '+(a.reponse===v?'checked':'')+'><span>'+esc(label(v))+'</span></label>').join('')+'</div><div class="event-details">'+details(e,a)+'</div></fieldset><p class="save-indicator" aria-live="polite"></p><p class="event-error" role="alert" hidden></p><button class="btn event-save-btn" type="button" data-save-event="'+esc(e.id)+'" aria-label="Enregistrer ma réponse pour : '+esc(e.title)+'">Enregistrer ma réponse</button></article>';}).join(''):Ui.empty('Aucun événement à afficher','Modifiez vos filtres ou attendez les prochains rendez-vous du bureau.');updateSummary();syncPresentPanels();if(window.agapesMemberRender)window.agapesMemberRender();}
@@ -465,7 +507,7 @@
     const answers=ids.map(id=>JSON.parse(JSON.stringify(state.drafts.get(id))));
     for(const a of answers){const error=validate(a);if(error){
       document.getElementById('eventSearch').value='';document.getElementById('typeFilter').value='';document.getElementById('eventView').value='all';renderEvents();
-      const card=Array.from(document.querySelectorAll('[data-event]')).find(n=>n.dataset.event===a.eventId);
+      const card=Array.from(document.querySelectorAll('#events [data-event]')).find(n=>n.dataset.event===a.eventId);
       const notice=card.querySelector('.event-error');notice.textContent=error;notice.hidden=false;
       saveNotice('Enregistrement non effectué. '+state.config.events.find(e=>e.id===a.eventId).title+' : '+error);
       card.scrollIntoView({block:'center'});(card.querySelector('input:invalid,select:invalid,textarea:invalid')||card.querySelector('input')).focus();return;

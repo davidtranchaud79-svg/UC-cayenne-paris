@@ -16,13 +16,14 @@ test('le Bureau propose les applications en première page après identification
   assert.match(html,/id="bureauModuleSearch"/);
   assert.equal((html.match(/data-hub-group/g)||[]).filter(Boolean).length>=5,true);
   assert.match(html,/data-go="access-admin"/);
-  assert.ok((html.match(/data-hub-card/g)||[]).length>=24);
+  assert.equal((html.match(/<[^>]+ data-hub-card /g)||[]).length,23);
+  assert.equal((html.match(/data-bureau-launch="premier_en_ville"/g)||[]).length,1);
 });
 
 test('la gestion couvre les principaux modules réels sans confondre comptabilité et diagnostic',()=>{
   const html=read('src/Admin.html');
   const required=[
-    ['bureauAccountingLink','AKfycby_CbMAz1K0LCpPdtHny881HhFRsLHxqpQUcgadNL-pI1BY15TaVVYwMbenXomfL1KnNQ'],
+    ['bureauAccountingLink','AKfycbzTS0RWNH3Ll1eLxMFjhZMk6Yh6L9E7hc5CteleoSzptLvojRG0u0k7vkbdLYOUv3Dk'],
     ['bureauCashCompanionLink','AKfycbzTS0RWNH3Ll1eLxMFjhZMk6Yh6L9E7hc5CteleoSzptLvojRG0u0k7vkbdLYOUv3Dk'],
     ['bureauQuittancesLink','AKfycbzVb4kWAjBTGmeYbHpZbSHn53sGkZZuMjMOrivvOTKhrJQx0iGGXngAd22o_Z0jJqX-Ow']
   ];
@@ -32,8 +33,11 @@ test('la gestion couvre les principaux modules réels sans confondre comptabilit
   }
   assert.match(html,/Caisse \/ Jour J/);
   assert.match(html,/Accès Caisse \/ Jour J/);
-  assert.match(html,/Raccourci à retrouver/);
-  assert.match(html,/Lien à raccorder/);
+  assert.doesNotMatch(html,/Raccourci à retrouver|Lien à raccorder|outils-compagnons\.html#finance/);
+  for(const key of ['caisse_jourj','caisse_express','acces_caisse'])assert.ok(html.includes('data-destination="'+key+'"'));
+  assert.ok(html.includes('href="<?= youthUrl ?>" target="_blank"'));
+  assert.ok(html.includes('href="https://script.google.com/macros/s/AKfycbzTS0RWNH3Ll1eLxMFjhZMk6Yh6L9E7hc5CteleoSzptLvojRG0u0k7vkbdLYOUv3Dk/exec?module=sumup"'));
+  assert.doesNotMatch(html,/AKfycby_CbMAz/);
   assert.match(html,/data-go="integrations"/);
   assert.match(html,/mes applications/i);
 });

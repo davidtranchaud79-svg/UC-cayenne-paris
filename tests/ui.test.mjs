@@ -699,3 +699,33 @@ test('permanent member deletion needs exact confirmation for the selected identi
  a.login();assert.equal(a.doc.getElementById('memberAccessPanel').hidden,false);assert.equal(a.doc.getElementById('newMemberBtn').disabled,false);assert.equal(a.doc.querySelector('[data-email-member="MEM-CAMILLE"]').disabled,false);assert.equal(a.doc.getElementById('memberDeletePanel').hidden,true);
  a.dom.window.close();
 });
+
+test('membre avec agapes : modifier une réponse et corriger une erreur ciblent le formulaire de présence visible',()=>{
+ const a=app('Public.html',{
+   getPublicConfig:()=>({...structuredClone(config),responses:[{eventId:'evt-1',title:events[0].title,date:events[0].date,response:'Présent'}]}),
+   getAgapesForMember:()=>[{eventId:'evt-1',eventTitle:events[0].title,team:[],teamCount:0,target:5}]
+ });
+ assert.ok(a.doc.querySelector('#memberAgapesList [data-event="evt-1"]'));
+ a.doc.querySelector('[data-edit-event="evt-1"]').click();
+ assert.ok(a.doc.querySelector('#events [data-event="evt-1"]').contains(a.doc.activeElement));
+ answer(a,'evt-1','Absent excusé');
+ a.doc.querySelector('[data-save-event="evt-1"]').click();a.flush();
+ assert.match(a.doc.querySelector('#events [data-event="evt-1"] .event-error').textContent,/motif/);
+ assert.equal(a.calls.some(c=>c.method==='submitResponses'),false);
+ a.dom.window.close();
+});
+
+test('membre : un PDF bloqué par le navigateur reste ouvrable par lien et le verrouillage révoque le lien',()=>{
+ const a=app('Public.html',{getPublicConfig:()=>({...structuredClone(config),events:[{...events[0],agenda:{available:true}}]})});
+ const revoked=[];
+ a.dom.window.open=()=>null;
+ a.dom.window.URL.createObjectURL=()=> 'blob:https://preview.invalid/odj';
+ a.dom.window.URL.revokeObjectURL=url=>revoked.push(url);
+ a.doc.querySelector('[data-agenda-open="evt-1"]').click();a.flush();
+ const link=a.doc.querySelector('#events a[href^="blob:"]');
+ assert.ok(link);assert.equal(link.target,'_blank');assert.equal(link.rel,'noopener noreferrer');
+ a.doc.getElementById('memberLogout').click();a.flush();
+ assert.equal(link.isConnected,false);
+ assert.deepEqual(revoked,['blob:https://preview.invalid/odj']);
+ a.dom.window.close();
+});

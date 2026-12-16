@@ -11,7 +11,7 @@
     <aside class="sidebar">
       <div class="brand bureau-brand"><?!= include('BrandBureau'); ?><div><div class="brand-name">Cayenne<br>de Paris</div><span class="brand-subtitle">Union Compagnonnique</span></div></div>
       <div class="nav-label">Bureau des jeunes</div>
-      <nav class="admin-nav youth-nav" aria-label="Navigation du Bureau des jeunes">
+      <nav hidden class="admin-nav youth-nav" aria-label="Navigation du Bureau des jeunes">
         <button class="nav-btn active" type="button" data-youth-screen="overview" aria-current="page"><span data-icon="grid"></span><span>Vue d’ensemble</span></button>
         <button class="nav-btn" type="button" data-youth-screen="events"><span data-icon="calendar"></span><span>Événements</span></button>
         <button class="nav-btn" type="button" data-youth-screen="attendance"><span data-icon="check-circle"></span><span>Pointage</span></button>
@@ -26,14 +26,14 @@
         <div class="topbar-tools">
           <a class="btn secondary compact app-home-link" target="_top" href="<?= homeUrl ?>" aria-label="Retour à l’accueil"><span data-icon="home"></span><span>Accueil</span></a>
           <span class="tag"><span data-icon="lock"></span>Accès jeunes</span>
-          <div class="year-control"><span data-icon="calendar"></span><label class="sr-only" for="youthYear">Année du suivi</label><select id="youthYear" aria-label="Année du suivi"></select></div>
-          <button id="youthRefresh" class="btn secondary compact" type="button" title="Actualiser les données"><span data-icon="refresh"></span><span>Actualiser</span></button>
+          <div class="year-control" hidden><span data-icon="calendar"></span><label class="sr-only" for="youthYear">Année du suivi</label><select id="youthYear" aria-label="Année du suivi"></select></div>
+          <button id="youthRefresh" hidden class="btn secondary compact" type="button" title="Actualiser les données"><span data-icon="refresh"></span><span>Actualiser</span></button>
         </div>
       </div>
 
       <div class="heading-row">
         <div><div class="eyebrow">Présences &amp; engagements</div><h1 class="serif" id="youthScreenTitle">Vue d’ensemble</h1><p id="youthScreenSubtitle">La vie des Sociétaires et Aspirants, en un regard.</p></div>
-        <button class="btn" id="newYouthEvent" type="button" data-youth-go="events"><span data-icon="plus"></span><span>Nouvel événement</span></button>
+        <button class="btn" id="newYouthEvent" hidden type="button" data-youth-go="events"><span data-icon="plus"></span><span>Nouvel événement</span></button>
       </div>
 
       <div id="youthNotice" class="notice" role="status" aria-live="polite" hidden></div>
@@ -70,12 +70,12 @@
           <div class="kpi-grid" id="youthOverviewKpis"></div>
           <div class="dashboard-grid">
             <div class="panel panel-pad">
-              <div class="section-head"><div><h2>À l’agenda</h2><p>Les prochains rendez-vous qui concernent les jeunes.</p></div><button class="text-button" type="button" data-youth-go="events">Tout voir <span data-icon="arrow"></span></button></div>
+              <div class="section-head"><div><h2>À l’agenda</h2><p>Les prochains rendez-vous qui concernent les jeunes.</p></div><button class="text-button" type="button" id="youthShowCalendar">Tout voir <span data-icon="arrow"></span></button></div>
               <div id="youthDashboardEvents"></div>
             </div>
             <div class="dashboard-side">
               <div class="panel panel-pad"><div class="section-head"><div><h2>À relancer</h2><p>Les réponses encore manquantes.</p></div></div><div id="youthFollowUps"></div></div>
-              <div class="panel panel-pad quick-panel"><h3>Le prochain rendez-vous<br>commence ici.</h3><p>Réunion, cours, fête ou JEP : préparez l’événement puis suivez les réponses.</p><button class="btn" type="button" data-youth-go="events">Préparer un événement <span data-icon="plus"></span></button></div>
+              <div id="youthPreparePanel" class="panel panel-pad quick-panel"><h3>Le prochain rendez-vous<br>commence ici.</h3><p>Réunion, cours, fête ou JEP : préparez l’événement puis suivez les réponses.</p><button class="btn" type="button" data-youth-go="events">Préparer un événement <span data-icon="plus"></span></button></div>
             </div>
           </div>
         </section>
@@ -120,7 +120,7 @@
             <input id="youthAgendaInput" type="file" accept="application/pdf,.pdf" hidden>
             <input id="youthReportInput" type="file" accept="application/pdf,.pdf" hidden>
 
-            <div>
+            <div id="youthCalendar" tabindex="-1">
               <div class="section-head"><div><h2>Le calendrier</h2><p>Les rendez-vous accessibles au Bureau des jeunes.</p></div></div>
               <div class="toolbar"><div class="search-box"><span data-icon="search"></span><label class="sr-only" for="youthEventSearch">Rechercher dans le calendrier</label><input id="youthEventSearch" type="search" placeholder="Rechercher un événement…"></div></div>
               <div class="result-count" id="youthCalendarCount"></div>
@@ -193,10 +193,17 @@
 const youth={token:'',session:{shared:true,actor:'',rights:[]},members:[],dashboard:null,editing:null,eventEditing:null,busy:false,docBusy:false,epoch:0,screen:'overview',year:'',attendanceRoster:null,attendanceRequest:0,eventDetailsRequest:0};
 function canYouth(right){return youth.session&&youth.session.shared===true||(youth.session&&Array.isArray(youth.session.rights)&&youth.session.rights.includes(right));}
 function youthScreenAllowed(name){return name==='overview'||(name==='events')||(name==='attendance'&&canYouth('attendance'))||(name==='members'&&canYouth('members'));}
+function showYouthTools(visible){
+  document.querySelector('.youth-nav').hidden=!visible;
+  document.getElementById('youthYear').closest('.year-control').hidden=!visible;
+  document.getElementById('youthRefresh').hidden=!visible;
+  document.getElementById('newYouthEvent').hidden=!visible||!canYouth('events');
+}
 function applyYouthPermissions(){
   const attendanceNav=document.querySelector('[data-youth-screen="attendance"]'),membersNav=document.querySelector('[data-youth-screen="members"]');
   if(attendanceNav)attendanceNav.hidden=!canYouth('attendance');if(membersNav)membersNav.hidden=!canYouth('members');
-  document.getElementById('newYouthEvent').hidden=!canYouth('events');
+  showYouthTools(!!youth.token);
+  document.getElementById('youthPreparePanel').hidden=!canYouth('events');
   document.getElementById('youthEventForm').hidden=!canYouth('events');
   document.getElementById('youthImportPanel').hidden=!canYouth('import');
   document.getElementById('showYouthNewMember').hidden=!canYouth('members');
@@ -218,7 +225,12 @@ function setScreen(name){
   document.getElementById('youthScreenSubtitle').textContent=youthTitles[name][1];
   document.getElementById('youthBreadcrumbTitle').textContent=youthTitles[name][0];
 }
-function lockYouth(revoke=true){closeBureauReset();const token=youth.token;youth.epoch++;youth.token='';youth.session={shared:true,actor:'',rights:[]};youth.members=[];youth.dashboard=null;youth.editing=null;youth.eventEditing=null;youth.attendanceRequest++;youth.eventDetailsRequest++;youth.attendanceRoster=null;document.getElementById('youthSpace').hidden=true;document.getElementById('youthLogin').hidden=false;document.getElementById('youthPin').value='';document.getElementById('youthEmail').value='';Ui.loading('youthLoginBtn',false);document.getElementById('youthMembers').textContent='';document.getElementById('youthEvents').textContent='';document.getElementById('youthDashboardEvents').textContent='';document.getElementById('youthFollowUps').textContent='';document.getElementById('youthAttendanceRoster').textContent='';document.getElementById('youthAttendanceSummary').textContent='';document.getElementById('youthEditForm').hidden=true;clearYouthEventForm();setScreen('overview');if(revoke&&token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
+function lockYouth(revoke=true){closeBureauReset();const token=youth.token;youth.epoch++;youth.token='';youth.session={shared:true,actor:'',rights:[]};youth.members=[];youth.dashboard=null;youth.editing=null;youth.eventEditing=null;youth.attendanceRequest++;youth.eventDetailsRequest++;youth.attendanceRoster=null;
+  clearYouthPdfs();showYouthTools(false);
+  finishAction();youth.docBusy=false;
+  Ui.loading('youthImportEvents',false);Ui.loading('youthRefresh',false);
+  document.getElementById('youthEventSearch').value='';
+  document.getElementById('youthSpace').hidden=true;document.getElementById('youthLogin').hidden=false;document.getElementById('youthPin').value='';document.getElementById('youthEmail').value='';Ui.loading('youthLoginBtn',false);document.getElementById('youthMembers').textContent='';document.getElementById('youthEvents').textContent='';document.getElementById('youthDashboardEvents').textContent='';document.getElementById('youthFollowUps').textContent='';document.getElementById('youthAttendanceRoster').textContent='';document.getElementById('youthAttendanceSummary').textContent='';document.getElementById('youthEditForm').hidden=true;clearYouthEventForm();setScreen('overview');if(revoke&&token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
 function loadYouth(){if(!youth.token)return;const epoch=youth.epoch;Ui.loading('youthRefresh',true,'Actualisation…');if(!canYouth('members')){youth.members=[];loadYouthDashboard();return;}google.script.run.withSuccessHandler(rows=>{if(epoch!==youth.epoch)return;youth.members=rows;loadYouthDashboard();}).withFailureHandler(error=>{if(epoch!==youth.epoch)return;Ui.loading('youthRefresh',false);notice(error.message||error);if(String(error.message||error).includes('SESSION_EXPIRED'))lockYouth(false);}).listYouthMemberAccess(youth.token);}
 function loadYouthDashboard(){const epoch=youth.epoch;google.script.run.withSuccessHandler(data=>{if(epoch!==youth.epoch)return;youth.dashboard=data;youth.year=String(data.year);renderYearSelector();renderAll();Ui.loading('youthRefresh',false);document.getElementById('youthLogin').hidden=true;document.getElementById('youthSpace').hidden=false;}).withFailureHandler(error=>{if(epoch!==youth.epoch)return;Ui.loading('youthRefresh',false);notice(error.message||error);if(String(error.message||error).includes('SESSION_EXPIRED'))lockYouth(false);}).getYouthDashboardData(youth.year||'',youth.token);}
 function renderYearSelector(){const select=document.getElementById('youthYear'),year=Number(youth.year||new Date().getFullYear());const years=[year-1,year,year+1];select.innerHTML=years.map(y=>'<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'</option>').join('');}
@@ -243,13 +255,20 @@ function renderYouthAttendanceSummary(){
   const d=youth.dashboard||{},data=d.attendance,select=document.getElementById('youthAttendanceEvent'),selected=select.value;
   select.innerHTML='<option value="">Choisir un événement</option>'+(d.events||[]).map(e=>'<option value="'+esc(e.id)+'">'+esc(e.date+' · '+e.title)+'</option>').join('');
   select.value=Array.from(select.options).some(o=>o.value===selected)?selected:'';
+  if(!select.value)clearYouthAttendance();
   const root=document.getElementById('youthAttendanceSummary');
   if(!data){root.textContent='Aucun pointage disponible.';return;}
   const rows=sortYouthRoster(data.members||[]);
   root.innerHTML='<div class="count-line"><span><b>'+Ui.count(data.total?.present)+'</b> présents</span><span><b>'+Ui.count(data.total?.absent)+'</b> absents</span><span><b>'+Ui.count(data.total?.excused)+'</b> excusés</span><span><b>'+Ui.count(data.total?.unmarked)+'</b> non pointés</span></div>'+(rows.length?'<div class="table-wrap"><table><thead><tr><th>Membre</th><th>Statut</th><th>Présents</th><th>Absents</th><th>Excusés</th><th>Non pointés</th></tr></thead><tbody>'+rows.map(m=>'<tr><td>'+esc(m.name)+'</td><td><span class="pill neutral">'+esc(m.statut||'')+'</span></td><td>'+Ui.count(m.present)+'</td><td>'+Ui.count(m.absent)+'</td><td>'+Ui.count(m.excused)+'</td><td>'+Ui.count(m.unmarked)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="small">Aucune présence réelle enregistrée pour cette année.</p>');
 }
 function loadYouthAttendance(){
-  clearYouthAttendance();const eventId=document.getElementById('youthAttendanceEvent').value;if(!eventId)return;
+  if(!youth.token||!canYouth('attendance'))return;
+  clearYouthAttendance();
+  const select=document.getElementById('youthAttendanceEvent'),eventId=select.value;
+  if(!eventId){
+    Ui.notice('youthAttendanceNotice',select.options.length>1?'Choisissez un événement à pointer.':'Aucun événement pour cette année. Vérifiez l’année sélectionnée.');
+    select.focus();return;
+  }
   const request=youth.attendanceRequest,epoch=youth.epoch;Ui.notice('youthAttendanceNotice','Chargement…','ok');
   google.script.run.withSuccessHandler(data=>{if(request!==youth.attendanceRequest||epoch!==youth.epoch)return;youth.attendanceRoster=data;document.getElementById('youthAttendanceNotice').hidden=true;if(data.canEdit===false)Ui.notice('youthAttendanceNotice','Consultation des réponses annoncées. Le pointage réel ouvre le jour de l’événement.','ok');
     const gm=data.groupMembers||{},n=data.counts||{};
@@ -371,9 +390,65 @@ function importYouthEvents(){
   }).importYouthEventsFromSheet(youth.token);
 }
 function fileToPayload(file,done){if(!file)return;if(file.type!=='application/pdf'||!/\.pdf$/i.test(file.name)){notice('Choisissez un fichier PDF.');return;}if(file.size>4*1024*1024){notice('Le PDF est trop volumineux. Limite : 4 Mo.');return;}const reader=new FileReader();reader.onload=()=>done({name:file.name,mimeType:file.type,data:String(reader.result||'')});reader.onerror=()=>notice('Impossible de lire ce PDF.');reader.readAsDataURL(file);}
-function openPdfPayload(payload,popup){try{const raw=atob(payload.data),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));if(popup){popup.location.href=url;popup.document.title=payload.name||'PDF';}else window.open(url,'_blank');setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(_){if(popup)popup.close();notice('Impossible d’ouvrir ce PDF.');}}
 function uploadYouthDocument(kind,eventId,file){if(youth.docBusy)return;fileToPayload(file,payload=>{youth.docBusy=true;const epoch=youth.epoch;const success=result=>{if(epoch!==youth.epoch)return;youth.docBusy=false;notice(result.message,'ok');loadYouthDashboard();};const failure=error=>{if(epoch!==youth.epoch)return;youth.docBusy=false;notice(error.message||error);};const run=google.script.run.withSuccessHandler(success).withFailureHandler(failure);if(kind==='agenda')run.saveYouthAgendaPdf(eventId,payload,youth.token);else run.saveYouthReportPdf(eventId,payload,youth.token);});}
-function openYouthDocument(kind,eventId){const popup=window.open('','_blank');const failure=error=>{if(popup)popup.close();notice(error.message||error);};const success=payload=>openPdfPayload(payload,popup);const run=google.script.run.withSuccessHandler(success).withFailureHandler(failure);if(kind==='agenda')run.getYouthAgendaPdf(eventId,youth.token);else run.getYouthReportPdf(eventId,youth.token);}
+const youthPdfUrls=new Set(),youthPdfPending=new Set();
+function clearYouthPdfs(){
+  for(const close of youthPdfPending)close();
+  youthPdfPending.clear();
+  for(const url of youthPdfUrls)URL.revokeObjectURL(url);
+  youthPdfUrls.clear();
+}
+function openYouthDocument(kind,eventId,button){
+  if(!youth.token||!eventId||button.disabled)return;
+  const epoch=youth.epoch,token=youth.token;
+  const current=()=>epoch===youth.epoch&&token===youth.token;
+  let popup;
+  button.disabled=true;
+  try{
+    popup=window.open('about:blank','_blank');
+    if(popup&&popup.document)popup.document.body.textContent='Chargement du PDF…';
+  }catch(_){}
+  const close=()=>{try{if(popup)popup.close();}catch(_){}};
+  youthPdfPending.add(close);
+  const failure=error=>{
+    youthPdfPending.delete(close);close();
+    if(!current())return;
+    button.disabled=false;notice(error.message||error);
+    if(String(error.message||error).includes('SESSION_EXPIRED'))lockYouth(false);
+  };
+  const success=payload=>{
+    youthPdfPending.delete(close);
+    if(!current()){close();return;}
+    button.disabled=false;
+    try{
+      const raw=atob(payload.data||'');
+      if(!raw.length)throw Error();
+      const bytes=new Uint8Array(raw.length);
+      for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+      const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+      youthPdfUrls.add(url);
+      let opened=false,link,original;
+      try{if(popup&&!popup.closed){popup.location.href=url;opened=true;}}catch(_){close();}
+      if(!opened){
+        // Safari peut refuser la fenêtre. Un lien natif conserve le geste tactile.
+        original=Array.from(document.querySelectorAll('#youthEvents [data-youth-doc-open]')).find(el=>el.dataset.eventId===eventId&&el.dataset.youthDocOpen===kind);
+        if(original){
+          link=document.createElement('a');
+          link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+          link.className='btn secondary compact';
+          link.textContent=kind==='agenda'?'Ouvrir l’ordre du jour PDF':'Ouvrir le compte rendu PDF';
+          original.replaceWith(link);link.focus();
+        }
+      }
+      setTimeout(()=>{
+        if(youthPdfUrls.delete(url))URL.revokeObjectURL(url);
+        if(current()&&link?.isConnected)link.replaceWith(original);
+      },60000);
+    }catch(_){failure('Impossible d’ouvrir ce PDF.');}
+  };
+  const run=google.script.run.withSuccessHandler(success).withFailureHandler(failure);
+  if(kind==='agenda')run.getYouthAgendaPdf(eventId,token);else run.getYouthReportPdf(eventId,token);
+}
 function deleteYouthCalendarEvent(eventId){
   if(!youth.token||youth.busy)return;
   const event=(youth.dashboard&&youth.dashboard.calendar||[]).find(item=>item.id===eventId);
@@ -426,8 +501,8 @@ document.getElementById('youthAccessForm').addEventListener('submit',e=>{
 });
 document.getElementById('youthLogout').addEventListener('click',()=>lockYouth(true));
 document.getElementById('youthRefresh').addEventListener('click',loadYouth);
-document.getElementById('youthYear').addEventListener('change',e=>{youth.year=e.target.value;loadYouthDashboard();});
-document.querySelectorAll('[data-youth-screen]').forEach(button=>button.addEventListener('click',()=>{if(button.dataset.youthScreen==='events'&&youth.screen!=='events'&&canYouth('events')){openYouthEventForm();return;}setScreen(button.dataset.youthScreen);}));
+document.getElementById('youthYear').addEventListener('change',e=>{if(!youth.token)return;clearYouthAttendance();youth.year=e.target.value;loadYouthDashboard();});
+document.querySelectorAll('[data-youth-screen]').forEach(button=>button.addEventListener('click',()=>{if(button.dataset.youthScreen==='events'&&youth.screen!=='events'&&canYouth('events')){openYouthEventForm();return;}setScreen(button.dataset.youthScreen);document.getElementById('youthScreenTitle').scrollIntoView({block:'start'});}));
 document.getElementById('youthSearch').addEventListener('input',renderMembers);
 document.getElementById('youthStatus').addEventListener('change',renderMembers);
 document.getElementById('youthEventSearch').addEventListener('input',()=>{renderEvents();applyYouthPermissions();});
@@ -436,12 +511,22 @@ document.getElementById('youthAttendanceEvent').addEventListener('change',clearY
 document.getElementById('loadYouthAttendance').addEventListener('click',loadYouthAttendance);
 document.getElementById('saveYouthAttendance').addEventListener('click',saveYouthAttendance);
 document.getElementById('showYouthNewMember').addEventListener('click',()=>{const details=document.getElementById('youthNewMemberDetails');details.open=true;details.scrollIntoView({block:'start'});});
-document.querySelectorAll('[data-youth-go="events"]').forEach(button=>button.addEventListener('click',()=>{setScreen('events');if(canYouth('events')){clearYouthEventForm();document.getElementById('youthEventForm').hidden=false;document.getElementById('youthEventForm').scrollIntoView({block:'start'});}}));
+document.querySelectorAll('[data-youth-go="events"]').forEach(button=>button.addEventListener('click',()=>{
+  if(youth.token&&canYouth('events'))openYouthEventForm();
+}));
+document.getElementById('youthShowCalendar').addEventListener('click',()=>{
+  if(!youth.token)return;
+  document.getElementById('youthEventSearch').value='';
+  setScreen('events');renderEvents();applyYouthPermissions();
+  const calendar=document.getElementById('youthCalendar');
+  calendar.focus({preventScroll:true});
+  calendar.scrollIntoView({block:'start'});
+});
 document.getElementById('youthCreateNewEvent').addEventListener('click',()=>openYouthEventForm());
 document.getElementById('cancelYouthEvent').addEventListener('click',clearYouthEventForm);
 document.getElementById('youthEventAgapesEnabled').addEventListener('change',e=>{document.getElementById('youthAgapesMenu').hidden=!e.target.checked;});
 document.getElementById('youthEventForm').addEventListener('submit',e=>{e.preventDefault();if(youth.busy)return;const payload=eventPayload(),epoch=youth.epoch;youth.busy=true;Ui.loading('saveYouthEvent',true,'Enregistrement…');const success=result=>{if(epoch!==youth.epoch)return;finishAction();clearYouthEventForm();notice(result.message,'ok');loadYouthDashboard();};const failure=error=>{if(epoch!==youth.epoch)return;finishAction();notice(error.message||error);};const run=google.script.run.withSuccessHandler(success).withFailureHandler(failure);if(payload.id)run.updateYouthEvent(payload,youth.token);else run.createYouthEvent(payload,youth.token);});
-document.getElementById('youthEvents').addEventListener('click',e=>{const details=e.target.closest('[data-youth-show-details]'),edit=e.target.closest('[data-youth-event-edit]'),remove=e.target.closest('[data-youth-event-delete]'),upload=e.target.closest('[data-youth-doc-upload]'),open=e.target.closest('[data-youth-doc-open]'),del=e.target.closest('[data-youth-doc-delete]');if(details){showYouthEventDetails(details.dataset.youthShowDetails);return;}if(edit){const event=(youth.dashboard&&youth.dashboard.calendar||[]).find(x=>x.id===edit.dataset.youthEventEdit);if(event)openYouthEventForm(event);return;}if(remove){deleteYouthCalendarEvent(remove.dataset.youthEventDelete);return;}if(upload){const input=document.getElementById(upload.dataset.youthDocUpload==='agenda'?'youthAgendaInput':'youthReportInput');input.dataset.eventId=upload.dataset.eventId;input.value='';input.click();return;}if(open){openYouthDocument(open.dataset.youthDocOpen,open.dataset.eventId);return;}if(del)deleteYouthDocument(del.dataset.youthDocDelete,del.dataset.eventId);});
+document.getElementById('youthEvents').addEventListener('click',e=>{const details=e.target.closest('[data-youth-show-details]'),edit=e.target.closest('[data-youth-event-edit]'),remove=e.target.closest('[data-youth-event-delete]'),upload=e.target.closest('[data-youth-doc-upload]'),open=e.target.closest('[data-youth-doc-open]'),del=e.target.closest('[data-youth-doc-delete]');if(details){showYouthEventDetails(details.dataset.youthShowDetails);return;}if(edit){const event=(youth.dashboard&&youth.dashboard.calendar||[]).find(x=>x.id===edit.dataset.youthEventEdit);if(event)openYouthEventForm(event);return;}if(remove){deleteYouthCalendarEvent(remove.dataset.youthEventDelete);return;}if(upload){const input=document.getElementById(upload.dataset.youthDocUpload==='agenda'?'youthAgendaInput':'youthReportInput');input.dataset.eventId=upload.dataset.eventId;input.value='';input.click();return;}if(open){openYouthDocument(open.dataset.youthDocOpen,open.dataset.eventId,open);return;}if(del)deleteYouthDocument(del.dataset.youthDocDelete,del.dataset.eventId);});
 document.getElementById('youthAgendaInput').addEventListener('change',e=>uploadYouthDocument('agenda',e.target.dataset.eventId,e.target.files&&e.target.files[0]));
 document.getElementById('youthReportInput').addEventListener('change',e=>uploadYouthDocument('report',e.target.dataset.eventId,e.target.files&&e.target.files[0]));
 

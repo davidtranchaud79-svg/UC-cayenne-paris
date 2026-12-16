@@ -30,6 +30,12 @@ function applyBureauPermissions(){
   const personalLimited=!!state.token&&!isBureauAdministrator();
   document.getElementById('openNewMember').hidden=!['members','member-management'].includes(state.currentScreen)||personalLimited;
   const canWrite=bureauCan('presences','manage');
+  const present=!!state.token&&bureauCan('presences');
+  document.querySelector('.admin-nav').hidden=!state.token;
+  document.getElementById('adminYear').closest('.year-control').hidden=!present&&!(state.currentScreen==='agapes'&&bureauCan('agapes'));
+  document.getElementById('refreshDashboard').hidden=!present;
+  document.querySelector('.quick-panel').hidden=!canWrite;
+  document.querySelectorAll('[data-focus="eventForm"]').forEach(node=>node.hidden=!canWrite);
   const canAgapes=bureauCan('agapes','manage');
   document.getElementById('eventAgapesEnabled').disabled=!!state.token&&!canAgapes;
   document.querySelector('.agapes-event-creation').hidden=!!state.token&&!canAgapes;
@@ -37,7 +43,7 @@ function applyBureauPermissions(){
   document.querySelectorAll('[data-confidential-event]').forEach(node=>node.hidden=!!state.token&&!isBureauAdministrator());
   document.querySelectorAll('[data-report-event]').forEach(node=>{if(state.token&&!isBureauAdministrator()){node.removeAttribute('role');node.removeAttribute('tabindex');}});
   const causes=document.getElementById('dashboardCauses').closest('.panel');if(causes)causes.hidden=!!state.token&&!isBureauAdministrator();
-  document.getElementById('headerNewEvent').hidden=['applications','members','member-management','integrations','settings','access-admin','listing-publipostage','listing-dg'].includes(state.currentScreen)||(!!state.token&&!canWrite);
+  document.getElementById('headerNewEvent').hidden=['applications','members','member-management','integrations','settings','access-admin','listing-publipostage','listing-dg'].includes(state.currentScreen)||!canWrite;
   document.getElementById('eventForm').hidden=!!state.token&&!canWrite;
   document.querySelectorAll('[data-edit-calendar],[data-toggle-calendar],[data-delete-calendar],[data-agenda-upload],[data-agenda-delete],[data-event-id]').forEach(node=>{node.hidden=!!state.token&&!canWrite;});
   ['generateAll','saveAttendance'].forEach(id=>{const node=document.getElementById(id);node.hidden=!!state.token&&!canWrite;if(!canWrite)node.disabled=true;});
@@ -279,11 +285,40 @@ document.getElementById('bureauAccessPolicyForm').addEventListener('submit',even
 });
 // Le serveur fournit les destinations autorisées avec la session.
 // Un lien natif garde le geste utilisateur sur Safari.
+function clearBureauLinks(){
+  document.querySelectorAll('a[data-bureau-launch]').forEach(link=>{
+    if(!link.hasAttribute('data-destination')&&link.hasAttribute('href')&&!link.dataset.defaultHref)link.dataset.defaultHref=link.getAttribute('href');
+    link.removeAttribute('href');
+  });
+  document.querySelector('.admin-nav').hidden=true;
+  document.getElementById('adminYear').closest('.year-control').hidden=true;
+  document.getElementById('refreshDashboard').hidden=true;
+}
+function approvedBureauLink(link){
+  const module=link.dataset.bureauLaunch;
+  if(!state.token||!bureauCan(module,'open'))return '';
+  if(link.hasAttribute('data-bureau-administrator')&&!isBureauAdministrator())return '';
+  const key=link.dataset.destination||module;
+  const raw=state.bureauAuth.launchTargets?.[key]||(isBureauAdministrator()?link.dataset.defaultHref:'');
+  if(!raw)return '';
+  try{
+    const url=new URL(raw);
+    if(url.origin!=='https://script.google.com'||url.username||url.password||!/^\/macros\/s\/[\w-]+\/exec$/.test(url.pathname))return '';
+    return url.href;
+  }catch(_){return '';}
+}
 function prepareBureauLinks(){
   document.querySelectorAll('a[data-bureau-launch]').forEach(link=>{
-    const url=state.bureauAuth.launchTargets[link.dataset.bureauLaunch];
-    if(url)link.href=url;
-    else if(!isBureauAdministrator())link.removeAttribute('href');
+    const url=approvedBureauLink(link);
+    if(url){
+      link.href=url;
+      link.removeAttribute('aria-disabled');
+    }else{
+      link.removeAttribute('href');
+      link.setAttribute('aria-disabled','true');
+    }
+    const warning=link.querySelector('.hub-app-status');
+    if(warning&&link.hasAttribute('data-destination'))warning.hidden=!!url;
     link.target='_blank';
     link.rel='noopener noreferrer';
   });
@@ -291,23 +326,11 @@ function prepareBureauLinks(){
 document.body.addEventListener('click',event=>{
   const link=event.target.closest('a[data-bureau-launch]');
   if(!link)return;
-  const module=link.dataset.bureauLaunch;
-  if(!state.token||!link.hasAttribute('href')||!bureauCan(module,'open')||link.hidden||link.closest('[hidden]')){
+  const url=approvedBureauLink(link);
+  if(!url||url!==link.href||link.closest('[hidden]')){
     event.preventDefault();
-    Ui.notice('adminNotice','Cette application n’est pas autorisée pour votre profil. Reconnectez-vous si vos droits ont changé.');
+    Ui.notice('adminNotice','Lien indisponible pour cette session. Reconnectez-vous pour actualiser vos accès.');
     return;
   }
-  let url;
-  try{
-    url=new URL(link.href);
-    if(!isBureauAdministrator()&&url.href!==state.bureauAuth.launchTargets?.[module])throw Error();
-    if(url.protocol!=='https:'||!['script.google.com','davidtranchaud79-svg.github.io'].includes(url.hostname))throw Error();
-  }catch(_){
-    event.preventDefault();
-    Ui.notice('adminNotice','Le lien HTML de cette application est invalide.');
-    return;
-  }
-  link.target='_blank';
-  link.rel='noopener noreferrer';
 });
 </script>

@@ -224,27 +224,18 @@ L’accès membre utilise un code temporaire individuel envoyé par le Bureau, p
 
 Le Bureau des compagnons ouvre maintenant par défaut l’écran **Mes applications** après saisie de son code Apps Script. La vue d’ensemble des présences reste accessible par la navigation. L’ancienne page « Pilotage » est réservée au contrôle et ne remplace plus l’accueil.
 
-L’écran recense **22 accès/outils**, organisés en cinq familles : gestion associative (événements, agapes, membres/mots de passe, listing et publipostage, DG 2027), trésorerie (comptabilité, caisse compagnons, inventaire, collecte SumUp, Caisse/Jour J), accompagnement (« 1er en ville », suivi rapide, progressions, entretiens), locatif (quittances, baux, réservations) et administration (pilotage, sécurité, accès Caisse/Jour J, raccourcis historiques, Bureau des jeunes).
+Le Bureau comporte 23 cartes réparties entre vie de la Cayenne, finances, accompagnement, hébergement et administration. Chaque profil voit les cartes autorisées. La recherche inclut les termes « suivi rapide », « progression » et « entretiens » pour retrouver l’unique entrée « 1er en ville ». Sélectionnez une fiche dans cette application pour consulter ses onglets.
 
-Les cartes sont recherchables, adaptées aux écrans mobiles et accessibles au clavier. Une liaison vérifiée ouvre directement son module. **Caisse/Jour J** et **gestion des accès Caisse/Jour J** passent pour l’instant par les raccourcis chiffrés déjà configurés sur l’appareil : l’adresse du déploiement autonome reste dans les propriétés privées du projet d’origine et n’est pas republiée dans le dépôt GitHub. Les accès inter-applications ne sont **pas centralisés**. Le bloc SumUp donne accès à la feuille d’import mais n’atteste pas du rapprochement des transactions.
+La connexion au Bureau prépare les liens HTML. Le serveur lit l’adresse Jour J dans la colonne C de la ligne « Caisse / Jour J » du registre privé. Il contrôle son empreinte avant de fournir les destinations Caisse Express et Jour J. Le lien de gestion est réservé aux administrateurs. Si le déploiement change, vérifier la nouvelle adresse et mettre à jour ensemble le registre et l’empreinte dans bureauCashDeployment_. Les anciens raccourcis chiffrés restent disponibles séparément.
 
 Les permissions propres à chaque Google Sheet/App Script restent applicables : le code du Bureau n’accorde pas automatiquement le droit de consulter la comptabilité ou les entretiens. Sur iPhone, utiliser Safari/Chrome avec le compte Google habilité pour l’outil visé ; l’ouverture depuis le navigateur intégré à une autre application peut utiliser un autre compte.
 
 La modification ne touche ni aux fichiers financiers, ni aux codes et mots de passe, ni aux autorisations de partage. Les validations GitHub Actions contrôlent la navigation, la présence des principaux liens et la recherche, mais **pas** le comportement métier ni les accès sur un téléphone réel.
 
 
-## Interface HTML uniquement — portail Bureau, 10 décembre 2026
+## Liens des applications au 16 décembre 2026
 
-À la demande de la Cayenne, la page **Mes applications** n'envoie plus sur des onglets Google Sheets. L'utilisateur ouvre les applications HTML existantes, ou les répertoires HTML créés dans l'espace authentifié du Bureau principal ; les tableurs demeurent les bases de données internes.
-
-Raccordements établis à partir des liens déjà enregistrés dans les classeurs sources :
-- Comptabilité générale : application Apps Script `/exec` citée dans `ACCUEIL!B12` du classeur comptable.
-- SumUp : route HTML `/exec?module=sumup` citée dans `ACCUEIL!B27` du même classeur.
-- Publipostage : répertoire Contacts HTML interne et interface de mouvements Apps Script `/exec` citée dans `Instructions!B26`.
-- Listing DG 2027 : nouveau répertoire HTML **en lecture seule**, adossé à `listing 2027 dg` (sans mutation des données).
-- Suivi 1er en ville, progression et entretiens : l'application Apps Script d'origine déjà enregistrée dans `Accueil!B5`, sans lien vers le tableur. Les boutons Progressions/Entretiens de **cette application externe** restent à vérifier/corriger ; leur affichage fonctionnel n'est pas garanti.
-- Caisses des compagnons, inventaire, quittances, baux, réservations : URLs d'applications HTML existantes conservées.
-- Caisse/Jour J et son gestionnaire : les liens de production ne sont pas publiés dans le dépôt. Le portail oriente vers les raccourcis chiffrés historiques propres au navigateur ; ce n'est pas un déploiement autonome validé de bout en bout.
+Les boutons de « Mes applications » ouvrent les pages HTML. Comptabilité, SumUp, inventaire et caisse des compagnons utilisent le déploiement comptable du 6 décembre avec des paramètres distincts. La page « Pilotage » ouvre les répertoires internes dans la session en cours. Les contrôles automatisés vérifient les destinations et les interactions sur des profils simulés. Les autorisations Google des applications externes restent indépendantes.
 
 Les appels `getBureauDirectory(kind,token)` pour `dg` et `contacts` imposent d'abord la **session Bureau principal**, lisent uniquement les données des registres sources, exposent une sélection limitée des champs et ne réalisent aucune écriture. Les résultats HTML sont affichés avec `textContent`, la recherche ne modifie pas les données et le contenu du navigateur est vidé au verrouillage. Le registre privé `INTEGRATIONS_CAYENNE` conserve les identifiants Sheets pour les vérifications, mais ses trois URLs d'application (publipostage, DG 2027, comptabilité) pointent désormais sur les interfaces HTML. Le diagnostic ne propose plus « Ouvrir le module » pour les URLs `docs.google.com`.
 

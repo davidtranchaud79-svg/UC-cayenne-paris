@@ -20,7 +20,7 @@ function bureauModuleCatalog_() {
     {id:'baux',label:'Baux et contrats',group:'Applications séparées',modes:['open'],external:true},
     {id:'reservations',label:'Réservations de chambres',group:'Applications séparées',modes:['open'],external:true},
     {id:'caisse_jeunes',label:'Caisse des jeunes',group:'Applications séparées',modes:['open'],external:true},
-    {id:'caisse_jourj',label:'Caisse / Jour J — anciens raccourcis',group:'Applications séparées',modes:['open'],external:true}
+    {id:'caisse_jourj',label:'Caisse Express et Jour J',group:'Applications séparées',modes:['open'],external:true}
   ].map(function(item) {
     return Object.assign({},item,{description:item.external ?
       'Autorise le raccourci dans le portail. Les autorisations de cette application séparée restent applicables, y compris par lien direct.' :
@@ -146,6 +146,14 @@ function getBureauSessionInfo(token){
   Object.keys(targets).forEach(function(id){
     if(session.administrator||session.modules[id]==='open')info.launchTargets[id]=targets[id];
   });
+  if(session.administrator||session.modules.caisse_jourj==='open'){
+    const base=bureauCashDeployment_();
+    if(base){
+      info.launchTargets.caisse_jourj=base+'?page=jourj';
+      info.launchTargets.caisse_express=base+'?page=caisse';
+      if(session.administrator)info.launchTargets.acces_caisse=base+'?page=acces';
+    }
+  }
   return info;
 }
 function bureauProfileVersion_(member) {
@@ -290,6 +298,11 @@ function setBureauAccessPolicy(payload,token) {
 }
 function getBureauLaunchTarget(id,token) {
   assertBureauAccess_(token,clean_(id),'open');
+  if(id==='caisse_jourj'){
+    const base=bureauCashDeployment_();
+    if(!base)throw new Error('Adresse de la caisse indisponible dans le registre privé.');
+    return {url:base+'?page=jourj',external:true};
+  }
   const targets=bureauLaunchTargets_();
   if(!Object.prototype.hasOwnProperty.call(targets,id))throw new Error('Application introuvable.');
   return {url:targets[id],external:true,notice:'Cette application conserve ses propres autorisations. Le portail autorise uniquement son ouverture depuis vos raccourcis.'};
@@ -297,15 +310,34 @@ function getBureauLaunchTarget(id,token) {
 function bureauLaunchTargets_(){
   return {
     mouvements:'https://script.google.com/macros/s/AKfycbzizmUyykmBOBCxqFS2a2DHduPYVp44oeudXclyTrE-Zny0o5A0MXec5kbw20JfsXwo/exec',
-    comptabilite:'https://script.google.com/macros/s/AKfycby_CbMAz1K0LCpPdtHny881HhFRsLHxqpQUcgadNL-pI1BY15TaVVYwMbenXomfL1KnNQ/exec',
-    sumup:'https://script.google.com/macros/s/AKfycby_CbMAz1K0LCpPdtHny881HhFRsLHxqpQUcgadNL-pI1BY15TaVVYwMbenXomfL1KnNQ/exec?module=sumup',
+    comptabilite:'https://script.google.com/macros/s/AKfycbzTS0RWNH3Ll1eLxMFjhZMk6Yh6L9E7hc5CteleoSzptLvojRG0u0k7vkbdLYOUv3Dk/exec',
+    sumup:'https://script.google.com/macros/s/AKfycbzTS0RWNH3Ll1eLxMFjhZMk6Yh6L9E7hc5CteleoSzptLvojRG0u0k7vkbdLYOUv3Dk/exec?module=sumup',
     caisse_compagnons:'https://script.google.com/macros/s/AKfycbzTS0RWNH3Ll1eLxMFjhZMk6Yh6L9E7hc5CteleoSzptLvojRG0u0k7vkbdLYOUv3Dk/exec?page=compagnons',
     inventaire:'https://script.google.com/macros/s/AKfycbzTS0RWNH3Ll1eLxMFjhZMk6Yh6L9E7hc5CteleoSzptLvojRG0u0k7vkbdLYOUv3Dk/exec?page=inventaire',
     premier_en_ville:'https://script.google.com/macros/s/AKfycbye9uOg4jvz2krAct8z6jwXbw3sBYPccwAvoKR00R0iPcVPGVp9SBwPBme5X2U_DCzuWw/exec',
     quittances:'https://script.google.com/macros/s/AKfycbzVb4kWAjBTGmeYbHpZbSHn53sGkZZuMjMOrivvOTKhrJQx0iGGXngAd22o_Z0jJqX-Ow/exec',
     baux:'https://script.google.com/macros/s/AKfycbzFHGtJ9-kFnptRCby9fmDUs7f3vl9sKK3wStaUQmqydotV2AvJEv0Si5qSlkkE4TTE/exec',
     reservations:'https://script.google.com/macros/s/AKfycbz1X6pjRUH3d5xoOtYN6AE__eYkAC5VFjbmogWcYaiUS6A4tHonv8C32ygqPrJSaWOTkw/exec?view=admin',
-    caisse_jeunes:'https://script.google.com/macros/s/AKfycbxURmn9zYxQbBV5P1GiQCvhYrBTgS3MgSJYm1tLuH9Jay1XZIgu2oREPyP1ZuWVnX4/exec?page=mouvements',
-    caisse_jourj:'https://davidtranchaud79-svg.github.io/UC-cayenne-paris/outils-compagnons.html#finance'
+    caisse_jeunes:'https://script.google.com/macros/s/AKfycbxURmn9zYxQbBV5P1GiQCvhYrBTgS3MgSJYm1tLuH9Jay1XZIgu2oREPyP1ZuWVnX4/exec?page=mouvements'
+
   };
+}
+
+// Le registre privé contient l'adresse Jour J. Aucun accès à la caisse
+// n'est déduit de l'URL. Seul le déploiement vérifié est accepté.
+function bureauCashDeployment_(){
+  try{
+    const cache=CacheService.getScriptCache(),key='uc.bureau.jourj.20261216';
+    let url=cache.get(key);
+    if(!url){
+      const sheet=integrationRegistry_();
+      const count=Math.min(30,sheet.getLastRow()-1);
+      if(count<1)return '';
+      const row=sheet.getRange(2,1,count,3).getDisplayValues().find(r=>r[0]==='Caisse / Jour J');
+      url=row&&String(row[2]||'').trim();
+    }
+    if(!url||accessHash_(url)!=='7a40a22043c1c332fa14e3b2e4f92d2758dee2674b5227d1096b80908ba4d6d4')return '';
+    try{cache.put(key,url,180);}catch(_){}
+    return url.split('?')[0];
+  }catch(_){return '';}
 }

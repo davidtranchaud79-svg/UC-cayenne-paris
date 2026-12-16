@@ -158,3 +158,69 @@ test('profil sans droit : le lien HTML est bloqué avant la navigation',()=>{
  assert.equal(a.calls.some(c=>c.method==='getBureauLaunchTarget'),false);
  a.dom.window.close();
 });
+
+test('toutes les cartes ouvrent leur écran ou leur lien final et les liens privés sont effacés au verrouillage',()=>{
+ const base='https://script.google.com/macros/s/SALES/exec';
+ const launchTargets={caisse_express:base+'?page=caisse',caisse_jourj:base+'?page=jourj',acces_caisse:base+'?page=acces'};
+ const a=fixture({login:{token:'ADMIN-TEST',personal:true,administrator:true,youthEnabled:true,modules:{},launchTargets}});
+ const q=s=>a.doc.querySelector(s);
+ assert.equal(q('.bureau-nav').hidden,true);
+ a.login();
+ const cards=Array.from(a.doc.querySelectorAll('[data-hub-card]'));
+ assert.equal(cards.length,23);
+ const urls=new Set();
+ for(const card of cards){
+   assert.equal(card.hidden,false,card.textContent);
+   if(card.dataset.go){
+     card.click();a.flush();
+     assert.equal(q('.screen.active').id,'screen-'+card.dataset.go);
+     q('[data-screen="applications"]').click();a.flush();
+     continue;
+   }
+   assert.equal(card.tagName,'A');
+   assert.match(card.href,/^https:\/\//);
+   assert.equal(urls.has(card.href),false,card.textContent);
+   urls.add(card.href);
+   if(card.dataset.destination)assert.equal(card.href,launchTargets[card.dataset.destination]);
+   const event=new a.dom.window.MouseEvent('click',{bubbles:true,cancelable:true});
+   card.dispatchEvent(event);a.flush();
+   assert.equal(event.defaultPrevented,false,card.textContent);
+ }
+ for(const button of a.doc.querySelectorAll('[data-screen]')){
+   button.click();a.flush();assert.equal(q('.screen.active').id,'screen-'+button.dataset.screen);
+ }
+ q('#lockSession').click();a.flush();
+ assert.equal(q('[data-destination][href]'),null);
+ assert.equal(q('.bureau-nav').hidden,true);
+ a.dom.window.close();
+});
+
+test('la caisse ne donne pas les accès administrateur et une cible modifiée est bloquée',()=>{
+ const base='https://script.google.com/macros/s/SALES/exec';
+ const a=fixture({login:{token:'CASH-TEST',personal:true,administrator:false,modules:{caisse_jourj:'open'},launchTargets:{caisse_express:base+'?page=caisse',caisse_jourj:base+'?page=jourj'}}});
+ a.login();
+ const links=Array.from(a.doc.querySelectorAll('[data-hub-card]:not([hidden])'));
+ assert.deepEqual(links.map(l=>l.dataset.destination),['caisse_express','caisse_jourj']);
+ assert.equal(a.doc.querySelector('[data-destination="acces_caisse"]').hasAttribute('href'),false);
+ links[0].href='https://example.test';
+ assert.equal(links[0].dispatchEvent(new a.dom.window.MouseEvent('click',{bubbles:true,cancelable:true})),false);
+ a.dom.window.close();
+});
+
+test('agenda, rapports et PDF restent utilisables au premier clic sur mobile',()=>{
+ const a=fixture({getEventConfidentialDetails:()=>[],getAgendaPdfAdmin:()=>({data:'JVBERg=='})});
+ const q=s=>a.doc.querySelector(s);
+ a.login();
+ q('[data-screen="dashboard"]').click();a.fill('adminEventSearch','introuvable');
+ q('[data-focus="bureauCalendar"]').click();
+ assert.equal(a.doc.activeElement.id,'bureauCalendar');assert.equal(q('#adminEventSearch').value,'');
+ const freed=[];a.dom.window.open=()=>null;
+ a.dom.window.URL.createObjectURL=()=> 'blob:test';
+ a.dom.window.URL.revokeObjectURL=url=>freed.push(url);
+ q('[data-agenda-open]').click();a.flush();assert.ok(q('a[href="blob:test"]'));
+ q('[data-screen="reports"]').click();q('[data-confidential-event]').click();a.flush();
+ assert.equal(a.calls.filter(c=>c.method==='getEventConfidentialDetails').length,1);
+ assert.equal(q('[data-event-details]').hidden,false);
+ q('[data-confidential-event]').click();assert.equal(q('[data-event-details]').hidden,true);
+ q('#lockSession').click();assert.deepEqual(freed,['blob:test']);a.dom.window.close();
+});

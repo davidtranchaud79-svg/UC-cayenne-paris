@@ -11,13 +11,30 @@ function resetEventEdit(){
   document.getElementById('eventForm').reset();applySelectedTemplate();renderAudience();
 }
 
-function agendaPdfToWindow(payload,popup){
+const adminPdfs=new Map();
+function clearAdminPdfs(){
+  for(const clear of Array.from(adminPdfs.values()))clear();
+}
+function agendaPdfToWindow(payload,popup,button){
   try{
     const binary=atob(payload.data||''),bytes=new Uint8Array(binary.length);
+    if(!binary.length)throw Error();
     for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
     const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
-    if(popup)popup.location.href=url;else{const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();}
-    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    let link=null;
+    const clear=()=>{
+      if(!adminPdfs.delete(url))return;
+      URL.revokeObjectURL(url);
+      if(link){link.remove();button.hidden=false;}
+    };
+    adminPdfs.set(url,clear);
+    setTimeout(clear,60000);
+    try{if(popup&&!popup.closed){popup.location.href=url;return;}}catch(_){try{popup.close();}catch(_){}}
+    if(!button?.isConnected){clear();return;}
+    link=document.createElement('a');
+    link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+    link.className='btn secondary';link.textContent='Afficher le PDF préparé';
+    button.hidden=true;button.after(link);
   }catch(error){if(popup)try{popup.close();}catch(_){}Ui.notice('adminNotice','Impossible d’ouvrir le PDF.');}
 }
 function openAgendaWindow(){
@@ -40,10 +57,20 @@ function uploadAgendaPdf(file){
   };
   reader.readAsDataURL(file);
 }
-function openAgendaPdfAdmin(id){
-  if(!bureauCan('presences'))return;
-  if(!state.token)return;const session=state.session,popup=openAgendaWindow();
-  google.script.run.withSuccessHandler(payload=>{if(session!==state.session){if(popup)popup.close();return;}agendaPdfToWindow(payload,popup);}).withFailureHandler(error=>{if(popup)try{popup.close();}catch(_){}if(session===state.session)Ui.notice('adminNotice',error.message||error);}).getAgendaPdfAdmin(id,pin());
+function openAgendaPdfAdmin(id,button){
+  if(!bureauCan('presences')||button.disabled)return;
+  const session=state.session,popup=openAgendaWindow();
+  button.disabled=true;
+  google.script.run.withSuccessHandler(payload=>{
+    button.disabled=false;
+    if(session!==state.session){if(popup)popup.close();return;}
+    const current=Array.from(document.querySelectorAll('[data-agenda-open]')).find(el=>el.dataset.agendaOpen===id);
+    agendaPdfToWindow(payload,popup,current);
+  }).withFailureHandler(error=>{
+    button.disabled=false;
+    if(popup)try{popup.close();}catch(_){}
+    if(session===state.session)Ui.notice('adminNotice',error.message||error);
+  }).getAgendaPdfAdmin(id,pin());
 }
 function removeAgendaPdf(id){
   if(!bureauCan('presences','manage'))return;
@@ -153,18 +180,6 @@ function renderMailLog(){
   document.getElementById('mailDeliveries').innerHTML=rows.length?'<div class="member-table-wrap"><table class="member-table"><caption>Dernières notifications · un mail par événement et par membre</caption><thead><tr><th>Membre / événement</th><th>Type</th><th>État</th><th>Détail</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><strong>'+Ui.escape(r.name)+'</strong><br>'+Ui.escape(r.title)+'<br><small>'+Ui.escape(r.email)+'</small></td><td>'+Ui.escape(r.type==='RAPPEL'?'Rappel J−1':'Confirmation')+'</td><td>'+Ui.escape(labels[r.state]||r.state)+'</td><td>'+Ui.escape(r.detail)+(r.sentAt?'<br>'+Ui.escape(new Date(r.sentAt).toLocaleString('fr-FR',{timeZone:'Europe/Paris'})):'')+'</td></tr>').join('')+'</tbody></table></div>':Ui.empty('Aucune notification à afficher','Les nouvelles réponses apparaîtront après le prochain traitement automatique.','file');
 }
 function closeConfidential(){state.confidentialRequest++;document.getElementById('confidentialPanel').hidden=true;document.getElementById('confidentialDetails').textContent='';}
-function loadConfidential(id){
-  if(!isBureauAdministrator())return;
-  if(!state.token)return;const session=state.session,request=++state.confidentialRequest;
-  document.getElementById('confidentialPanel').hidden=false;document.getElementById('confidentialDetails').textContent='Chargement…';
-  google.script.run.withSuccessHandler(rows=>{if(session!==state.session||request!==state.confidentialRequest)return;
-    const buckets={present:[],absent:[],excused:[],undecided:[],missing:[]};
-    rows.forEach(r=>{const v=Ui.normalize(r.response||'');if(v==='present')buckets.present.push(r);else if(v==='absent excuse')buckets.excused.push(r);else if(v==='absent')buckets.absent.push(r);else if(v==='je ne sais pas encore')buckets.undecided.push(r);else buckets.missing.push(r);});
-    const group=(title,list,klass)=>'<section class="panel panel-pad"><div class="section-head"><h3>'+title+'</h3><span class="pill '+klass+'">'+Ui.count(list.length)+'</span></div>'+(list.length?list.map(r=>'<article class="history-row"><div><strong>'+Ui.escape(r.name)+'</strong>'+(r.causes||r.precision||r.comment?'<p>'+Ui.escape([r.causes,r.precision,r.comment].filter(Boolean).join(' · '))+'</p>':'')+'</div></article>').join(''):'<p class="small muted">Aucun membre.</p>')+'</section>';
-    document.getElementById('confidentialDetails').innerHTML=rows.length?'<div class="grid-2">'+group('Présents',buckets.present,'green')+group('Absents',buckets.absent,'neutral')+group('Absents excusés',buckets.excused,'amber')+group('Indécis',buckets.undecided,'blue')+group('Sans réponse',buckets.missing,'neutral')+'</div>':Ui.empty('Aucune réponse','Aucune réponse enregistrée pour cet événement.');
-    document.getElementById('confidentialPanel').scrollIntoView({block:'start'});
-  }).withFailureHandler(error=>{if(session!==state.session||request!==state.confidentialRequest)return;document.getElementById('confidentialDetails').textContent=error.message||error;}).getEventConfidentialDetails(id,pin());
-}
 function clearAuditPanels(){
   state.mailRows=[];state.eventBusy=false;state.agendaBusy=false;state.agendaEventId='';document.getElementById('agendaFileInput').value='';closeMemberEmail();closeConfidential();renderBackgroundStatus(null);
   document.getElementById('mailDeliveries').textContent='';document.getElementById('mailSearch').value='';Ui.loading('loadMailLog',false);
@@ -172,7 +187,7 @@ function clearAuditPanels(){
 }
 document.getElementById('eventsRoot').addEventListener('click',event=>{
   const edit=event.target.closest('[data-edit-calendar]'),toggle=event.target.closest('[data-toggle-calendar]'),remove=event.target.closest('[data-delete-calendar]'),upload=event.target.closest('[data-agenda-upload]'),open=event.target.closest('[data-agenda-open]'),agendaDelete=event.target.closest('[data-agenda-delete]');
-  if(edit)editCalendarEvent(edit.dataset.editCalendar);if(toggle)toggleCalendarEvent(toggle.dataset.toggleCalendar);if(remove)deleteCalendarEvent(remove.dataset.deleteCalendar);if(upload)pickAgendaPdf(upload.dataset.agendaUpload);if(open)openAgendaPdfAdmin(open.dataset.agendaOpen);if(agendaDelete)removeAgendaPdf(agendaDelete.dataset.agendaDelete);
+  if(edit)editCalendarEvent(edit.dataset.editCalendar);if(toggle)toggleCalendarEvent(toggle.dataset.toggleCalendar);if(remove)deleteCalendarEvent(remove.dataset.deleteCalendar);if(upload)pickAgendaPdf(upload.dataset.agendaUpload);if(open)openAgendaPdfAdmin(open.dataset.agendaOpen,open);if(agendaDelete)removeAgendaPdf(agendaDelete.dataset.agendaDelete);
 });
 document.getElementById('agendaFileInput').addEventListener('change',event=>uploadAgendaPdf(event.target.files&&event.target.files[0]));
 document.getElementById('cancelEventEdit').addEventListener('click',()=>{if(!state.eventBusy)resetEventEdit();});
@@ -204,6 +219,4 @@ document.getElementById('deleteMemberBtn').addEventListener('click',()=>{
 });
 document.getElementById('loadMailLog').addEventListener('click',loadMailLog);
 document.getElementById('mailSearch').addEventListener('input',renderMailLog);
-document.getElementById('reportsRoot').addEventListener('click',event=>{const button=event.target.closest('[data-confidential-event]');if(button)loadConfidential(button.dataset.confidentialEvent);});
-document.getElementById('closeConfidential').addEventListener('click',closeConfidential);
 </script>

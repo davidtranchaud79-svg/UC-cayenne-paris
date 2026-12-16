@@ -255,3 +255,22 @@ test('le lancement externe contrôle le droit mais indique explicitement les aut
   f.save('MEM-OP',{modules:{}});
   assert.throws(()=>f.ctx.getBureauLaunchTarget('comptabilite',token),/non autorisé/);
 });
+
+test('le registre de caisse est lu seulement pour un profil autorisé, la gestion reste réservée aux administrateurs',()=>{
+  const f=fixture(),base='https://script.google.com/macros/s/TARGET/exec';
+  let reads=0;
+  f.ctx.integrationRegistry_=()=>{reads++;return {getLastRow:()=>2,getRange:()=>({getDisplayValues:()=>[['Caisse / Jour J','',base+'?page=jourj']]})};};
+  f.save('MEM-OP',{modules:{contacts:'read'}});
+  const session=f.ctx.loginBureau(f.issue('MEM-OP').code);
+  assert.equal(reads,0);
+  assert.deepEqual(Object.keys(session.launchTargets),[]);
+  assert.equal(f.ctx.bureauCashDeployment_(),'','Une cible non reconnue doit être refusée');
+  f.ctx.bureauCashDeployment_=()=>base;
+  f.save('MEM-OP',{modules:{caisse_jourj:'open'}});
+  const cashier=f.ctx.loginBureau(f.issue('MEM-OP').code);
+  assert.equal(cashier.launchTargets.caisse_express,base+'?page=caisse');
+  assert.equal(cashier.launchTargets.caisse_jourj,base+'?page=jourj');
+  assert.equal(cashier.launchTargets.acces_caisse,undefined);
+  assert.throws(()=>f.ctx.getBureauLaunchTarget('acces_caisse',cashier.token),/invalide/);
+  assert.equal(f.ctx.loginBureau('COMMON-BUREAU-TEST').launchTargets.acces_caisse,base+'?page=acces');
+});

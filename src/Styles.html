@@ -347,4 +347,18 @@ input,select,textarea{min-width:0}
 .event-management:has(#eventForm[hidden]){grid-template-columns:minmax(0,1fr)}
 @media(max-width:850px){.access-admin-layout{grid-template-columns:1fr}.access-admin-list{max-height:250px;grid-template-columns:repeat(2,minmax(0,1fr))}.access-admin-person{padding:12px}.access-admin-editor fieldset{padding:14px}.access-admin-guide{padding:14px}.access-admin-layout{gap:20px}}
 @media(max-width:480px){.access-admin-list{grid-template-columns:1fr;max-height:220px}.access-admin-module{grid-template-columns:1fr}.access-admin-module select{width:100%}.access-admin-editor .section-head{display:block}.access-admin-editor .section-head .pill{margin-top:8px}.access-admin-credentials .button-row>*,.access-invitation-actions>*{width:100%}.access-admin-policy .btn{width:100%}.access-admin-editor>.button-row>.btn{width:100%;white-space:normal}}
+
+.bureau-nav .nav-short{display:none}
+.hub-app-card[aria-disabled="true"]{cursor:default;border-style:dashed;box-shadow:none}
+#screenTitle:focus,#bureauCalendar:focus,#eventForm:focus{outline:none}
+@media(max-width:700px){
+  .bureau-nav.admin-nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:6px 5px calc(6px + env(safe-area-inset-bottom))}
+  .bureau-nav.admin-nav .nav-btn{min-height:53px;flex-direction:column;gap:4px;padding:5px 0;font-size:12px;line-height:1.2}
+  .bureau-nav .nav-full{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .bureau-nav .nav-short{display:block}
+  .bureau-nav.admin-nav .nav-btn>span:last-child{overflow-wrap:normal}
+  .admin-app:has(.bureau-nav){--mobile-nav-space:132px}
+  .admin-app:has(.admin-nav[hidden]){--mobile-nav-space:12px}
+}
+@media(max-width:370px){.bureau-nav.admin-nav .nav-btn{font-size:11px}}
 </style>
