@@ -39,7 +39,7 @@ function fixture(t,opts={}){
               applyRegistryMovement:{message:'Une liste à contrôler',partial:true}
             };
             assert.ok(Object.hasOwn(results,method),'API inconnue '+String(method));
-            if(opts.fail===method)fail(new Error('SESSION_EXPIRED'));
+            if(opts.fail===method)fail(new Error(opts.error||'SESSION_EXPIRED'));
             else ok(structuredClone(results[method]));
           }});
         };
@@ -97,12 +97,13 @@ test('Registre · lien direct, recherche, 1er en ville, archives et historique b
 });
 
 test('Registre · aucun accès hors habilitation, écriture personnelle uniquement',t=>{
-  const limited=fixture(t,{login:{administrator:false,modules:{contacts:'read'}}});
+  const limited=fixture(t,{login:{administrator:false,modules:{contacts:'read',mouvements:'open',premier_en_ville:'open'}}});
   assert.equal(limited.q('#hubRegistry').hidden,true);
   assert.equal(limited.q('.screen.active').id,'screen-applications');
   assert.equal(limited.requests('getMemberRegistry').length,0);
   for(const opts of [{login:{personal:false}},{login:{test:true}}]){
     const a=fixture(t,opts);
+    assert.equal(a.q('#hubRegistry').hidden,true);
     assert.equal(a.q('#registryNew').hidden,true);
     a.click('#registryNew');
     assert.equal(a.q('#registryForm'),null);
@@ -204,4 +205,55 @@ test('Registre · dossier sans lien, homonyme et changement de rang vers le 1er 
   fill('#registryField-secteur','Métiers de bouche');
   click('#registryPreview');flush();
   assert.deepEqual(requests('previewRegistryMovement')[0][1].changes,{statut:'Aspirant',secteur:'Métiers de bouche'});
+});
+
+test('Registre · profil consultation seule par lien direct, même si le serveur annonce une écriture',t=>{
+  const {q,click,requests,flush}=fixture(t,{login:{administrator:false,modules:{registre:'read'}}});
+  assert.equal(q('.screen.active').id,'screen-registre');
+  assert.equal(q('#hubRegistry').hidden,false);
+  assert.equal(q('[data-screen="access-admin"]').hidden,true);
+  assert.equal(q('#registryNew').hidden,true);
+  assert.match(q('#registrySummary').textContent,/Consultation seule/);
+  click('#registryNew');assert.equal(q('#registryForm'),null);
+  click('[data-filter=young]');click('[data-member="M-1"]');
+  assert.match(q('#registryPanel').textContent,/Éloïse/);
+  assert.equal(q('[data-operation]'),null);
+  click('#registryBack');click('[data-filter=history]');
+  assert.equal(q('[data-operation]'),null);
+  click('[data-screen="access-admin"]');flush();
+  assert.equal(q('.screen.active').id,'screen-registre');
+  for(const name of ['getDashboardData','listMemberAccess','listBureauAccessProfiles','previewRegistryMovement','applyRegistryMovement'])assert.equal(requests(name).length,0,name);
+  click('[data-screen="applications"]');flush();
+  assert.doesNotMatch(q('#screen-registre').textContent,/Éloïse|Durand/);
+});
+
+test('Registre · un gestionnaire peut saisir un mouvement depuis sa carte sans administrer les accès',t=>{
+  const {q,click,fill,requests,flush}=fixture(t,{initial:'',login:{administrator:false,modules:{registre:'manage'}}});
+  assert.equal(q('#hubRegistry').hidden,false);
+  assert.equal(q('[data-screen="access-admin"]').hidden,true);
+  assert.equal(requests('getMemberRegistry').length,0);
+  click('#hubRegistry');flush();
+  assert.equal(q('.screen.active').id,'screen-registre');
+  assert.equal(q('#registryNew').hidden,false);
+  click('#registryNew');assert.ok(q('#registryField-email'));click('#registryBack');
+  click('[data-member="M-1"]');click('[data-operation="Coordonnées"]');
+  assert.equal(q('#registryField-email'),null);
+  assert.match(q('#registryPanel').textContent,/Seul un administrateur/);
+  fill('#registryField-telephone','0100000000');click('#registryPreview');flush();
+  const [,payload]=requests('previewRegistryMovement')[0];
+  assert.deepEqual(payload.changes,{telephone:'0100000000'});
+  click('#registryConfirm');flush();
+  assert.equal(requests('applyRegistryMovement').length,1);
+  assert.equal(requests('getMemberRegistry').length,2);
+  for(const name of ['getDashboardData','listMemberAccess','listBureauAccessProfiles'])assert.equal(requests(name).length,0,name);
+});
+
+test('Registre · refus du serveur pendant la vérification, purge des données de la session',t=>{
+  const {q,click,requests,flush}=fixture(t,{login:{administrator:false,modules:{registre:'manage'}},
+    fail:'previewRegistryMovement',error:'Accès non autorisé à cette fonction. Contactez un administrateur.'});
+  click('[data-member="M-1"]');click('[data-operation="Synchronisation"]');click('#registryPreview');flush();
+  assert.equal(q('#accessPanel').hidden,false);
+  assert.match(q('#adminNotice').textContent,/droits sur le registre/);
+  assert.doesNotMatch(q('#screen-registre').textContent,/Éloïse|Durand/);
+  assert.equal(requests('applyRegistryMovement').length,0);
 });

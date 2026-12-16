@@ -41,7 +41,7 @@ function platform(){
     young:[['J-1','Métiers de bouche','Martin','Léo','Boulanger','Aspirant','','','','','leo@example.invalid']],
     links:[['J-1','4']],moves:[['','Martin','Léo','Changement de rang','Sociétaire','Aspirant','04/12/2025','','','Validé']],
     external:[['1','Aspirant','Paris','Léo','Martin','','','','leo@example.invalid']],missing:[]};
-  const effects={};
+  const effects={},rights=new Map([['reader','read'],['manager','manage']]),privileged=new Set();
   const run=key=>(book,op,dryRun)=>{
     assert.equal(book,key);
     if(!dryRun)calls.push([key,op.type,op.after.actif,op.after.jeune,op.after.contactId]);
@@ -59,19 +59,25 @@ function platform(){
       everyDays(){return this;},inTimezone(){return this;},create(){timers.push({getHandlerFunction:()=>name});}})},
     LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
     clean_:v=>String(v??'').trim(),accessHash_:s=>createHash('sha256').update(s).digest('hex'),
-    assertAdmin_:token=>({actor:'Responsable',key:'key',administrator:['primary','secondary','shared','test'].includes(token),
-       personal:token!=='shared',test:token==='test'}),accessLocked_:fn=>fn(),
+    UC_APP:{sheets:{membres:'MEMBRES'}},accessLocked_:fn=>fn(),
+    normalizePasswordResetEmail_:value=>String(value??'').trim().toLowerCase(),
+    memberAliases_:m=>[m.ID_Membre,m.Cle_Historique].filter(Boolean),
+    getTableData_:()=>({headerRow:1,rows:data.presence.map(r=>({Nom:r[0],Prenom:r[1],Email:r[4],ID_Membre:r[8]}))}),
+    youthGrant_:key=>({enabled:privileged.has(key)}),
     registryPresence_:run('presence'),registryContacts_:run('contacts'),registryYoung_:run('young'),
     registryDG_:run('dg'),registryExternal_:run('external')
   });
-  vm.runInContext(['Registry','RegistrySeed','RegistryMovements'].map(read).join('\n'),ctx);
+  vm.runInContext(['BureauProfiles','Registry','RegistrySeed','RegistryMovements'].map(read).join('\n'),ctx);
+  ctx.assertBureauSession_=token=>({actor:token==='manager'?'Gestionnaire':'Responsable',key:'key-'+token,
+    administrator:['primary','secondary','shared','test'].includes(token),personal:token!=='shared',test:token==='test',
+    modules:rights.has(token)?{registre:rights.get(token)}:{}});
   ctx.regBooks_=()=>({presence:'presence',contacts:'contacts',young:'young',dg:'dg',external:'external'});
   ctx.regData_=()=>data;
   const get=()=>ctx.getMemberRegistry('primary');
   const payload=(type,changes={},m=get().members[0])=>({type,date:'2026-01-03',changes,...(type==='Admission'?{}:{id:m.id,revision:m.revision})});
   const preview=p=>ctx.previewRegistryMovement(p,'primary');
   const apply=(p,confirmation=preview(p).confirmation)=>ctx.applyRegistryMovement({...p,confirmation},'primary');
-  return {ctx,db,props,calls,timers,get,payload,preview,apply,effects,data};
+  return {ctx,db,props,calls,timers,get,payload,preview,apply,effects,data,rights,privileged};
 }
 test('registre privé • initialisation unique, 1er en ville, historique, sauvegarde et contrôle sans mutation',()=>{
   const {ctx,db,calls,get,timers}=platform();
@@ -90,13 +96,61 @@ test('registre • une source manquante suspend le démarrage sans toucher au fi
   data.missing.push('Jeunes');assert.equal(ctx.regEnsure_(),'Read');
   assert.equal(calls.length,0);assert.equal(db.size,0);
 });
-test('registre • refus des sessions génériques, test et non administrateur',()=>{
+test('registre • refus des sessions génériques, test et sans droit individuel',()=>{
   const {ctx}=platform();
   for(const key of ['shared','test','members','']){
-    assert.throws(()=>ctx.getMemberRegistry(key),/personnel/);
-    assert.throws(()=>ctx.previewRegistryMovement({},key),/personnel/);
-    assert.throws(()=>ctx.applyRegistryMovement({},key),/personnel/);
+    assert.throws(()=>ctx.getMemberRegistry(key),/non autorisé/);
+    assert.throws(()=>ctx.previewRegistryMovement({},key),/non autorisé/);
+    assert.throws(()=>ctx.applyRegistryMovement({},key),/non autorisé/);
   }
+});
+test('registre • un gestionnaire peut répercuter un mouvement, un lecteur ne voit ni notes ni commandes',()=>{
+  const {ctx,get,payload,calls,effects}=platform();ctx.regEnsure_();
+  assert.equal(ctx.getMemberRegistry('manager').canWrite,true);
+  const p={...payload('Changement de rang',{statut:'Compagnon'}),reason:'Commentaire interne',actor:'Faux responsable'};
+  effects.external=()=>({ok:false,message:'À vérifier'});
+  const confirmation=ctx.previewRegistryMovement(p,'manager').confirmation;
+  assert.throws(()=>ctx.previewRegistryMovement(p,'reader'),/non autorisé/);
+  assert.throws(()=>ctx.applyRegistryMovement({...p,confirmation},'reader'),/non autorisé/);
+  assert.equal(calls.length,0);
+  ctx.applyRegistryMovement({...p,confirmation},'manager');
+  assert.deepEqual(calls.map(c=>c[0]),['presence','contacts','young','dg','external']);
+  const history=get().history[0];
+  assert.equal(history.actor,'Gestionnaire');assert.equal(history.canUndo,true);assert.equal(history.canRetry,true);
+  const view=ctx.getMemberRegistry('reader'),last=view.history[0];
+  assert.equal(view.canWrite,false);assert.equal(view.members[0].statut,'Compagnon');
+  assert.equal(view.members[0].suiviJeune,true);assert.equal(last.type,p.type);
+  assert.equal(last.canUndo,false);assert.equal(last.canRetry,false);assert.equal(last.results.length,0);
+  assert.ok(!JSON.stringify(view).includes(p.reason));
+  const saved=ctx.regJournal_(ctx.regOpen_()).history.at(-1);
+  for(const field of ['actorKey','delegated','token'])assert.ok(!(field in saved));
+});
+test('registre • la session est recontrôlée sous verrou avant lecture et avant confirmation',()=>{
+  const {ctx,payload,calls,rights,get}=platform();ctx.regEnsure_();
+  const p=payload('Démission'),confirmation=ctx.previewRegistryMovement(p,'manager').confirmation;
+  ctx.accessLocked_=fn=>{rights.set('manager','read');rights.delete('reader');return fn();};
+  assert.throws(()=>ctx.getMemberRegistry('reader'),/non autorisé/);
+  assert.throws(()=>ctx.applyRegistryMovement({...p,confirmation},'manager'),/non autorisé/);
+  assert.equal(calls.length,0);assert.equal(get().history.length,1);
+});
+test('registre • protection des deux bureaux, de sa propre fiche et des courriels y compris en relance',()=>{
+  const {ctx,privileged,payload,calls,get,apply,effects,data}=platform();ctx.regEnsure_();
+  const p={...payload('Coordonnées',{ville:'Exemple'}),delegated:false,administrator:true};
+  const check=op=>ctx.previewRegistryMovement(op,'manager');
+  assert.throws(()=>check(payload('Coordonnées',{email:'tiers@example.invalid'})),/administrateur/);
+  const confirmation=check(p).confirmation;
+  privileged.add('ID1');
+  assert.throws(()=>ctx.applyRegistryMovement({...p,confirmation},'manager'),/administrateur/);
+  assert.throws(()=>check(payload('Démission')),/administrateur/);
+  privileged.clear();
+  data.presence[0][8]='key-manager';
+  assert.throws(()=>check(p),/administrateur/);
+  data.presence[0][8]='ID1';assert.equal(calls.length,0);
+  effects.external=()=>({ok:false,message:'À reprendre'});apply(p);
+  assert.equal(calls.length,5);
+  const retry={...payload('Relance'),eventId:get().history[0].id};
+  ctx.bureauProfileGrant_=key=>({enabled:key==='ID1',administrator:key==='ID1'});
+  assert.throws(()=>check(retry),/administrateur/);assert.equal(calls.length,5);
 });
 test('registre • aperçu sans écriture, confirmation personnelle non rejouable, relance ciblée et retour au même dossier',()=>{
   const {ctx,get,payload,preview,apply,calls,effects}=platform();ctx.regEnsure_();

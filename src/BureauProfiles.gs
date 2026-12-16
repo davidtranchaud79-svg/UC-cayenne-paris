@@ -7,6 +7,7 @@ function bureauModuleCatalog_() {
   return [
     {id:'presences',label:'Présences, événements et pointage',group:'Vie de la Cayenne',modes:['read','manage'],external:false},
     {id:'agapes',label:'Organisation des agapes',group:'Vie de la Cayenne',modes:['read','manage'],external:false},
+    {id:'registre',label:'Registre des membres',group:'Répertoires',modes:['read','manage'],external:false},
     {id:'contacts',label:'Contacts du publipostage',group:'Répertoires',modes:['read'],external:false},
     {id:'listing_dg',label:'Listing DG',group:'Répertoires',modes:['read'],external:false},
     {id:'integrations',label:'Pilotage des applications',group:'Contrôle',modes:['read'],external:false},

@@ -59,6 +59,21 @@ function fixture(){
   return {c,grid,props,writes,grant,run:(op,preview=false)=>c.registryPresence_(book,op,preview)};
 }
 
+test('Présences · délégation sans modification des accès, même en cas de rapprochement ou de synchronisation',()=>{
+  const {grid,writes,props,grant,run}=fixture();
+  const delegated=op=>({...op,actorKey:'MEM-2',delegated:true});
+  const sync=delegated(movement('Synchronisation',{}));
+  grid[3][4]='autre@example.test';
+  for(const dry of [true,false])assert.match(run(sync,dry).message,/administrateur/);
+  grid[3][4]=profile.email;
+  const op=delegated(movement('Changement de rang',{statut:'Compagnon'},{...profile,presenceKey:''}));
+  assert.equal(run(op,true).ok,true);
+  assert.equal(run({...op,actorKey:'MEM-1'}).ok,false);
+  grant();const initial=structuredClone(props);
+  for(const dry of [true,false])assert.match(run(op,dry).message,/administrateur/);
+  assert.deepEqual(props,initial);assert.equal(writes.length,0);
+});
+
 test('Présences · simulation, passage Compagnon, protection de la clé et retrait du seul droit jeune',()=>{
   const {c,grid,props,writes,grant,run}=fixture();
   grant();

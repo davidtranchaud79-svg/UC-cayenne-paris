@@ -27,9 +27,10 @@ function regProp_(){return PropertiesService.getScriptProperties();}
 function regKey_(n){return 'uc.registry.v1.'+n;}
 function regGet_(n){return regProp_().getProperty(regKey_(n))||'';}
 function regSet_(n,v){regProp_().setProperty(regKey_(n),String(v));}
-function regAuth_(token){
-  const s=assertAdmin_(token);
-  if(!s||s.administrator!==true||s.test||!s.personal||!s.key)throw new Error('Utilisez votre accès personnel administrateur du Bureau des compagnons.');
+function regAuth_(token,mode){
+  if(mode!=='read'&&mode!=='manage')throw new Error('Autorisation du registre invalide.');
+  const s=assertBureauAccess_(token,'registre',mode);
+  if(!s||s.test||s.personal!==true||!s.key)throw new Error('Accès non autorisé. Utilisez votre accès personnel du Bureau des compagnons.');
   return s;
 }
 function regBooks_(){
@@ -306,17 +307,18 @@ function regCanUndo_(e){
     (!e.before||e.before.situation!=='Mutation à dater');
 }
 function regCanRetry_(e){return !e.legacy&&(e.pending||e.results.some(r=>!r.ok));}
-function regPublicHistory_(journal){
+function regPublicHistory_(journal,canWrite){
   return journal.history.slice().reverse().map(function(e){
-    const last=journal.latest.get(e.memberId),current=last&&last.event.id===e.id;
-    return {id:e.id,memberId:e.memberId||'',nom:e.nom,prenom:e.prenom,type:e.type,date:e.date||'',actor:e.actor||'Historique DG',
-      reason:e.reason||'',results:e.results||[],canUndo:!!current&&regCanUndo_(e),canRetry:!!current&&regCanRetry_(e)};
+    const last=journal.latest.get(e.memberId),current=canWrite&&last&&last.event.id===e.id;
+    return {id:e.id,memberId:e.memberId||'',nom:e.nom,prenom:e.prenom,type:e.type,date:e.date||'',
+      actor:canWrite?(e.actor||'Historique DG'):'',reason:canWrite?(e.reason||''):'',results:canWrite?(e.results||[]):[],
+      canUndo:!!current&&regCanUndo_(e),canRetry:!!current&&regCanRetry_(e)};
   });
 }
 function getMemberRegistry(token){
-  regAuth_(token);
+  regAuth_(token,'read');
   return accessLocked_(function(){
-    regAuth_(token);
+    const session=regAuth_(token,'read'),canWrite=session.administrator===true||session.modules.registre==='manage';
     const book=regOpen_(),journal=regJournal_(book),notices=[];
     let members=journal.members;
     try{
@@ -324,17 +326,17 @@ function getMemberRegistry(token){
       if(!data.missing.length)members=regAudit_(members,data);
       if(data.missing.length)notices.push('Sources non contrôlées • '+data.missing.join(', '));
     }catch(_){notices.push('Rapprochement en direct indisponible. Les fiches affichées proviennent du registre privé.');}
-    const history=regPublicHistory_(journal);
+    const history=regPublicHistory_(journal,canWrite);
     const visible=members.map(function(m){
       const o=Object.assign({},m,{issues:(m.issues||[]).slice()});
       delete o.presenceKey;delete o.youngId;delete o.contactId;
       const last=journal.latest.get(m.id);
-      if(last&&regCanRetry_(last.event))o.issues.push('Mise à jour incomplète. Voir le dernier mouvement pour la relancer.');
+      if(last&&regCanRetry_(last.event))o.issues.push(canWrite?'Mise à jour incomplète. Voir le dernier mouvement pour la relancer.':'Mise à jour incomplète. Prévenir un gestionnaire du registre.');
       return o;
     });
     if(regGet_('clock')!=='1')notices.push('Planification automatique à contrôler.');
     if(regGet_('problem'))notices.push(regGet_('problem'));
     if(!regGet_('saved')||Date.now()-regDate_(regGet_('saved')).getTime()>40*3600000)notices.push('Sauvegarde quotidienne à vérifier.');
-    return {members:visible,history:history,checkedAt:new Date().toISOString(),backup:regGet_('saved'),canWrite:true,notice:notices.join(' ')};
+    return {members:visible,history:history,checkedAt:new Date().toISOString(),backup:regGet_('saved'),canWrite:canWrite,notice:notices.join(' ')};
   });
 }

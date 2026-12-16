@@ -97,12 +97,34 @@ function regTargets_(plan){
   if(todo.includes('contacts')&&op.after.jeune&&!todo.includes('young'))todo.push('young');
   return todo;
 }
-function regTarget_(k,book,op,dryRun,token){
+// Un mouvement peut retirer un accès ou changer une adresse de récupération.
+// Contrôler aussi les relances partielles qui ne repassent plus par Présences.
+function regGuardDelegation_(op,session){
+  if(session.administrator===true)return;
+  const before=op.before||{},after=op.after;
+  const previous=normalizePasswordResetEmail_(before.email),next=normalizePasswordResetEmail_(after.email);
+  if(op.before&&previous!==next)throw new Error('La modification d’une adresse e-mail existante est réservée à un administrateur.');
+  const keys=new Set([before.presenceKey,after.presenceKey,'MEM-'+after.id].filter(Boolean));
+  const names=[regName_(after.nom,after.prenom),regName_(after.prenom,after.nom)];
+  const table=getTableData_(UC_APP.sheets.membres);
+  if(!table.headerRow||!table.rows.length)throw new Error('Impossible de vérifier les accès Bureau liés à cette fiche.');
+  table.rows.forEach(function(m){
+    const aliases=memberAliases_(m);
+    if(aliases.some(k=>keys.has(k))||names.includes(regName_(m.Nom,m.Prenom))||
+        (next&&next===normalizePasswordResetEmail_(m.Email)))aliases.forEach(k=>keys.add(k));
+  });
+  for(const key of keys){
+    if(key===session.key||bureauMemberHasPrivilegedAccess_(key))
+      throw new Error('Cette fiche est liée à un accès Bureau. Seul un administrateur peut la modifier.');
+  }
+}
+function regTarget_(k,book,op,dryRun,session){
   const fallback='Mise à jour à vérifier dans le classeur. Contrôlez les droits et la structure, puis relancez.';
   let r;
   if(!book)r={ok:false,message:'Classeur indisponible. Contrôler son accès et sa référence.'};
   else try{
-    r=regHandlers_()[k](book,Object.assign({},op,{token:token}),dryRun);
+    // Le contexte temporaire provient de la session vérifiée, jamais du journal ni du formulaire.
+    r=regHandlers_()[k](book,Object.assign({},op,{delegated:session.administrator!==true,actorKey:session.key}),dryRun);
     if(!dryRun)SpreadsheetApp.flush();
   }catch(_){r={ok:false,message:fallback};}
   const out={key:k,label:REG_NAMES_[k],ok:!!r&&r.ok===true,message:clean_(r&&r.message||fallback).slice(0,370)};
@@ -118,8 +140,9 @@ function regTarget_(k,book,op,dryRun,token){
   }
   return out;
 }
-function regPreflight_(plan,books,token){
-  const op=plan.op,results=regTargets_(plan).map(k=>regTarget_(k,books[k],op,true,token));
+function regPreflight_(plan,books,session){
+  regGuardDelegation_(plan.op,session);
+  const op=plan.op,results=regTargets_(plan).map(k=>regTarget_(k,books[k],op,true,session));
   const impacts=results.filter(r=>r.ok).map(r=>r.label+' · '+r.message);
   const warnings=results.filter(r=>!r.ok).map(r=>r.label+' · '+r.message);
   if(op.type==='Synchronisation')warnings.push('La fiche du registre sert de référence pour les champs non vides. Les écarts existants peuvent être remplacés.');
@@ -134,9 +157,9 @@ function regApproval_(plan,preview,token){
   return accessHash_(JSON.stringify([token,plan.retry,plan.op,preview]));
 }
 function previewRegistryMovement(payload,token){
-  const session=regAuth_(token);
+  const session=regAuth_(token,'manage');
   const journal=regJournal_(regOpen_()),nonce=regUuid_();
-  const plan=regPlan_(payload,journal,session.actor,nonce),preview=regPreflight_(plan,regBooks_(),token);
+  const plan=regPlan_(payload,journal,session.actor,nonce),preview=regPreflight_(plan,regBooks_(),session);
   if(preview.blocked)return preview;
   CacheService.getScriptCache().put(regKey_('approval.'+nonce),regApproval_(plan,preview,token),600);
   preview.confirmation=nonce;
@@ -148,14 +171,14 @@ function regWriteEvent_(sheet,row,op){
   SpreadsheetApp.flush();
 }
 function applyRegistryMovement(payload,token){
-  regAuth_(token);
+  regAuth_(token,'manage');
   return accessLocked_(function(){
-    const session=regAuth_(token),nonce=regText_(payload&&payload.confirmation,80);
+    const session=regAuth_(token,'manage'),nonce=regText_(payload&&payload.confirmation,80);
     const cache=CacheService.getScriptCache(),key=regKey_('approval.'+nonce),approval=cache.get(key);
     if(!nonce||!approval)throw new Error('Validation expirée ou déjà utilisée. Vérifiez à nouveau la fiche.');
     const book=regOpen_(),journal=regJournal_(book),books=regBooks_();
     const plan=regPlan_(payload,journal,session.actor,nonce),op=plan.op;
-    const preview=regPreflight_(plan,books,token);
+    const preview=regPreflight_(plan,books,session);
     if(preview.blocked||approval!==regApproval_(plan,preview,token))
       throw new Error('La fiche ou une destination a changé. Contrôlez le nouvel aperçu.');
     const sheet=book.getSheetByName('Historique'),row=plan.retry?plan.row:sheet.getLastRow()+1;
@@ -168,7 +191,7 @@ function applyRegistryMovement(payload,token){
     // Rendre l’intention durable avant toute écriture externe, puis consigner chaque résultat.
     regWriteEvent_(sheet,row,op);
     for(const k of targets){
-      const result=regTarget_(k,books[k],op,false,token);
+      const result=regTarget_(k,books[k],op,false,session);
       op.results=op.results.filter(r=>r.key!==k).concat([result]);
       regWriteEvent_(sheet,row,op);
       if(k==='presence'&&!result.ok)break;

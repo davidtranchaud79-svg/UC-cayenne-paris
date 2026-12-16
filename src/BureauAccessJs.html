@@ -3,6 +3,7 @@ const bureauAccessState={profiles:[],catalog:[],policy:null,selected:'',request:
 function isBureauAdministrator(){return !!state.token&&state.bureauAuth?.administrator===true;}
 function bureauCan(module,mode='read'){
   if(!state.token)return false;
+  if(module==='registre'&&(state.bureauAuth?.personal!==true||state.testSession))return false;
   if(isBureauAdministrator())return true;
   const granted=state.bureauAuth?.modules?.[module];
   return mode==='manage'?granted==='manage':mode==='open'?granted==='open':granted==='read'||granted==='manage';
@@ -12,7 +13,9 @@ const bureauScreenModules={dashboard:'presences',events:'presences',past:'presen
 function bureauScreenAllowed(screen){
   if(!state.token)return !['access-admin','registre'].includes(screen);
   if(screen==='applications')return true;
-  if(['settings','member-management','access-admin','registre'].includes(screen))return isBureauAdministrator();
+  // Un code commun peut seulement afficher l’invitation à se reconnecter sur le lien direct.
+  if(screen==='registre')return bureauCan('registre')||isBureauAdministrator();
+  if(['settings','member-management','access-admin'].includes(screen))return isBureauAdministrator();
   return !!bureauScreenModules[screen]&&bureauCan(bureauScreenModules[screen]);
 }
 function bureauCardAllowed(card){
@@ -195,6 +198,12 @@ function selectBureauAccessPerson(key){
     const labels={read:'Consulter',manage:'Gérer',open:'Ouvrir le raccourci'};
     (item.modes||[]).filter(mode=>Object.prototype.hasOwnProperty.call(labels,mode)).forEach(mode=>{const option=document.createElement('option');option.value=mode;option.textContent=labels[mode];select.appendChild(option);});
     select.value=profile.bureau?.modules?.[item.id]||'';row.appendChild(label);row.appendChild(select);
+    if(item.id==='registre'){
+      const note=document.createElement('small');
+      note.id='bureauRegistryHelp';select.setAttribute('aria-describedby',note.id);
+      note.textContent='« Consulter » donne accès aux fiches, aux coordonnées et à l’historique. « Gérer » permet aussi de répercuter les mouvements dans les listes, dont le 1er en ville.';
+      row.appendChild(note);
+    }
     if(item.external){const note=document.createElement('small');note.textContent='Application séparée · autorisation propre à vérifier';row.appendChild(note);}modules.appendChild(row);
   });
   document.getElementById('bureauAccessIssueCode').textContent=profile.hasBureauCode?'Remplacer le code personnel':'Créer un code personnel';

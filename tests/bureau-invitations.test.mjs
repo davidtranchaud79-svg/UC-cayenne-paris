@@ -69,6 +69,31 @@ test('enregistrer des droits avec invitation envoie hors verrou un lien personne
   assert.equal(new Date(f.profile().invitation.expiresAt)-new Date(f.profile().invitation.at),72*60*60*1000);
 });
 
+test('invitation au registre seul • activation, gestion, consultation et retrait sur la même session personnelle',()=>{
+  const f=fixture(),key='MEM-O',youth={enabled:false,rights:[]};
+  vm.runInContext(source('Registry.gs'),f.ctx);
+  const assign=(mode,invite=false)=>f.save(key,{enabled:true,administrator:false,modules:mode?{registre:mode}:{}},youth,invite);
+  assert.throws(()=>assign('open'),/invalide/);
+  assert.equal(assign('read',true).invitation.state,'sent');
+  assert.equal(f.activate(key).ok,true);
+  const token=f.ctx.loginBureauWithPassword('camille@example.test',password).token;
+  assert.equal(f.ctx.regAuth_(token,'read').key,key);
+  assert.throws(()=>f.ctx.regAuth_(token,'manage'),/non autorisé/);
+  assign('manage');
+  assert.equal(f.ctx.regAuth_(token,'manage').administrator,false);
+  assert.equal(f.ctx.getBureauSessionInfo(token).modules.registre,'manage');
+  assert.throws(()=>f.ctx.listBureauAccessProfiles(token),/administrateur/);
+  assert.throws(()=>f.ctx.assertBureauAccess_(token,'contacts','read'),/non autorisé/);
+  assert.throws(()=>f.ctx.getBureauLaunchTarget('premier_en_ville',token),/non autorisé/);
+  assert.throws(()=>f.ctx.getBureauLaunchTarget('mouvements',token),/non autorisé/);
+  assert.throws(()=>f.ctx.regAuth_(f.shared,'read'),/personnel/);
+  assign('read');
+  assert.throws(()=>f.ctx.regAuth_(token,'manage'),/non autorisé/);
+  assign('');
+  assert.throws(()=>f.ctx.regAuth_(token,'read'),/non autorisé/);
+  assert.equal(f.mail.length,1);
+});
+
 test('activation unique crée le mot de passe salé, remplace le code Bureau et retire définitivement le repli membre',()=>{
   const f=fixture(),legacy=f.memberPassword('MEM-U');f.save();
   const issued=f.ctx.issueBureauPersonalCode('MEM-U',f.profile().version,f.shared),oldSession=f.ctx.loginBureau(issued.code).token;

@@ -1,6 +1,6 @@
 /**
  * Les deux bureaux utilisent le même onglet MEMBRES. Appel privé, après
- * contrôle administrateur et sous le verrou du registre. Aucune invitation.
+ * contrôle des droits du registre. Les écritures ont lieu sous verrou, sans invitation.
  */
 function registryPresence_(book,op,dryRun) {
   const before=op.before||{}, after=op.after, sync=op.type==='Synchronisation';
@@ -51,6 +51,8 @@ function registryPresence_(book,op,dryRun) {
   if(member&&(!hit.identified||!clean_(member.ID_Membre)))
     return refused('Identité incertaine dans Présences. Vérifier le nom et le numéro de membre.');
   const key=member?clean_(member.ID_Membre):newKey;
+  if(op.delegated&&(key===op.actorKey||bureauMemberHasPrivilegedAccess_(key)))
+    return refused('Seul un administrateur peut modifier une fiche liée à un accès Bureau.');
   if(member){
     if(op.type==='Admission'&&key!==newKey)return refused('Fiche déjà présente. Vérifier si une réintégration est nécessaire.');
     if(!existingKey&&key!==newKey&&member.Email&&addresses.length&&!addresses.includes(normalizePasswordResetEmail_(member.Email)))
@@ -116,6 +118,8 @@ function registryPresence_(book,op,dryRun) {
   try{if(changes.Telephone)assertMemberTelephone_(changes.Telephone);}
   catch(_){return refused('Numéro de téléphone invalide pour Présences.');}
   const mailChange=member&&Object.prototype.hasOwnProperty.call(changes,'Email');
+  if(mailChange&&op.delegated)
+    return refused('L’adresse de connexion dans Présences doit être vérifiée par un administrateur.');
   if(mailChange&&bureauMemberHasPrivilegedAccess_(key))
     return refused('Cette adresse protège un accès Bureau. La modifier d’abord dans la gestion des membres du Bureau principal.');
   const removeYouth=member&&changes.Statut==='Compagnon'&&youthMemberAllowed_(member)&&youthGrant_(key).enabled;

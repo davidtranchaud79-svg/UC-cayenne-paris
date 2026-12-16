@@ -524,3 +524,32 @@ test('Les liens directs des agapes et du pilotage ouvrent la bonne vue après au
     }
   }
 });
+
+test('Administration des accès · attribuer, modifier puis retirer le droit Registre des membres seul',t=>{
+  const profiles=[profile('MEM-ONE','Camille')];
+  const catalog=vm.runInNewContext(read('BureauProfiles.gs')+'\nbureauModuleCatalog_()');
+  const a=fixture({login:{token:'ADMIN-PERSONAL',personal:true,administrator:true,key:'MEM-ADMIN',modules:{}},
+    profiles,listBureauAccessProfiles:()=>({profiles,catalog})});
+  t.after(()=>a.dom.window.close());
+  a.login();a.openAdmin();a.select('MEM-ONE');
+  const select=()=>a.doc.querySelector('[data-access-module-choice="registre"]');
+  assert.equal(select().labels[0].textContent,'Registre des membres');
+  assert.deepEqual(Array.from(select().options,o=>o.textContent),['Aucun accès','Consulter','Gérer']);
+  assert.equal(select().value,'');
+  assert.equal(select().disabled,true);
+  assert.match(a.doc.getElementById(select().getAttribute('aria-describedby')).textContent,/1er en ville/);
+  a.change('bureauAccessEnabled',true);
+  assert.equal(select().disabled,false);
+  a.change('bureauAccessSendInvitation',false);
+  for(const mode of ['read','manage','']){
+    select().value=mode;
+    select().dispatchEvent(new a.dom.window.Event('change',{bubbles:true}));
+    a.submit('bureauAccessEditor');a.flush();
+    const [payload]=a.calls.filter(c=>c.method==='saveBureauAccessProfile').at(-1).args;
+    assert.equal(payload.key,'MEM-ONE');
+    assert.deepEqual(structuredClone(payload.bureau),{enabled:true,administrator:false,modules:mode?{registre:mode}:{}});
+    assert.equal(payload.youth.enabled,false);
+    assert.equal(payload.sendInvitation,false);
+    assert.equal(select().value,mode);
+  }
+});
