@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.16.5',
+  version: '2026.12.16.6',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -95,6 +95,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('Présences UC')
     .addItem('Installer / réparer le classeur', 'setupSystem_')
+    .addItem('Activer et synchroniser les archives', 'activerArchivesPrivees_')
     .addItem('Actualiser le dashboard', 'refreshDashboardFromMenu_')
     .addItem('Générer les feuilles événement', 'generateAllEventSheetsForActiveYear_')
     .addSeparator()

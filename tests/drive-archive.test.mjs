@@ -198,7 +198,7 @@ test('Registre — une fiche sans la bonne note d’identification ne doit pas �
 function clockFixture(owner='owner@example.test'){
   const props=new Map(),clocks=[],notes=[],lock={tryLock:()=>true,waitLock(){},releaseLock(){}};
   const context=vm.createContext({
-    Date, Utilities:{formatDate(){return '16/12/2026 07:15';}},
+    Date, Utilities:{formatDate(){return '16/12/2026 07:15';},computeDigest:(_,s)=>Array.from(createHash('sha256').update(s).digest()),DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'}},
     Session:{getEffectiveUser:()=>({getEmail:()=> 'owner@example.test'})},
     PropertiesService:{getScriptProperties:()=>({
       getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k)
@@ -222,7 +222,7 @@ function clockFixture(owner='owner@example.test'){
 test('Horloge privée — le serveur installe un passage initial et une seule horloge, sans traiter de données à l’ouverture',()=>{
   const {context,props,clocks}=clockFixture();
   let called=0;context.processEventArchives_=()=>{called++;return 1;};
-  context.ensureArchiveClock_();context.ensureArchiveClock_();props.delete('uc.archive.checkAfter');context.ensureArchiveClock_();
+  context.ensureArchiveClock_();context.ensureArchiveClock_();props.delete('uc.archive.checkAfter.v2');context.ensureArchiveClock_();
   assert.equal(called,0);
   assert.deepEqual(clocks.map(x=>x.getHandlerFunction()),['runEventArchives_','firstEventArchive_']);
   context.firstEventArchive_();assert.equal(called,1);

@@ -155,30 +155,71 @@ function processEventArchives_(){
 
 // L’horloge est indépendante des rappels et des migrations. Aucune commande HTTP
 // ne peut choisir le classeur, lancer une copie, ni obtenir des informations.
+function archiveRuleNote_(status){
+  try{
+    const cell=getSpreadsheet_().getSheetByName(UC_APP.sheets.calendrier).getRange(3,7);
+    const prefix='Clôture automatique · ';
+    if(cell.getValue()!=='Heure_Fin'||(cell.getNote()&&!cell.getNote().startsWith(prefix)))return;
+    const message=prefix+'heure de Paris. Sans heure de fin, l’événement reste ouvert jusqu’à minuit.\n'+status;
+    if(cell.getNote()!==message)cell.setNote(message);
+  }catch(_){}
+}
+
+// Menu natif réservé au propriétaire. Il permet de conserver un registre à
+// propriétaire unique même lorsque le site fonctionne sous un autre compte.
+function activerArchivesPrivees_(){
+  assertMailOperator_();
+  const book=SpreadsheetApp.openById(EVENT_ARCHIVE_BOOK_);
+  if(book.getOwner().getEmail().toLowerCase()!==Session.getEffectiveUser().getEmail().toLowerCase())throw new Error('Utilisez le compte propriétaire du registre.');
+  const props=PropertiesService.getScriptProperties();
+  props.deleteProperty('uc.archive.checkAfter.v2');
+  if(!ensureArchiveClock_())throw new Error('Vérifiez les autorisations du registre et réessayez.');
+  runEventArchives_();
+  getSpreadsheet_().toast(props.getProperty('uc.archive.error')||'Synchronisation automatique activée.', 'Archives',8);
+}
+
 function ensureArchiveClock_(){
   const props=PropertiesService.getScriptProperties(), now=Date.now();
-  if(Number(props.getProperty('uc.archive.checkAfter'))>now)return;
+  if(Number(props.getProperty('uc.archive.checkAfter.v2'))>now)return;
+  // Respecter une horloge en bon état, même si elle appartient à l'autre compte.
+  const lastRun=Date.parse(props.getProperty('uc.archive.lastRun')||'');
+  if(now-lastRun<15*60000){
+    props.setProperty('uc.archive.checkAfter.v2',String(now+3600000));
+    return true;
+  }
   const lock=LockService.getScriptLock();
   if(!lock.tryLock(100))return;
+  let office=false,stage='initialisation';
   try{
-    if(Number(props.getProperty('uc.archive.checkAfter'))>now)return;
-    props.setProperty('uc.archive.checkAfter',String(now+15*60000));
-    const book=SpreadsheetApp.openById(EVENT_ARCHIVE_BOOK_);
-    const owner=book.getOwner(),account=Session.getEffectiveUser().getEmail();
-    if(!account||!owner||account.toLowerCase()!==owner.getEmail().toLowerCase())throw new Error('Propriétaire requis.');
+    if(Number(props.getProperty('uc.archive.checkAfter.v2'))>now)return;
+    props.setProperty('uc.archive.checkAfter.v2',String(now+15*60000));
+    const account=Session.getEffectiveUser().getEmail().toLowerCase();
+    office=accessHash_(account)==='ca6b2fc6fbe7d0b329c2cd8f4b5fa6b0704a795e2cb6a2b6f1af4a3ce8cbac7a';
+    stage='accès au registre';
+    const book=SpreadsheetApp.openById(EVENT_ARCHIVE_BOOK_),owner=book.getOwner();
+    const index=book.getSheetByName('Registre');
+    if(!index||index.getSheetId()!==EVENT_ARCHIVE_INDEX_)throw new Error('Registre non reconnu.');
+    if(!account||!owner)throw new Error('Compte inconnu.');
+    // Le compte de service ne peut intervenir que si le propriétaire lui a
+    // explicitement donné le droit de modifier ce classeur.
+    if(account!==owner.getEmail().toLowerCase()&&!(office&&index.getRange(4,13).canEdit()))throw new Error('Accès en écriture requis.');
+    stage='planification';
     const clocks=ScriptApp.getProjectTriggers().filter(function(t){return t.getHandlerFunction()==='runEventArchives_';});
     if(!clocks.length){
       ScriptApp.newTrigger('runEventArchives_').timeBased().everyMinutes(5).create();
       // Premier passage après installation, sans faire attendre le chargement du site.
       try{ScriptApp.newTrigger('firstEventArchive_').timeBased().after(60000).create();}catch(_){}
     }
-    props.setProperty('uc.archive.checkAfter',String(now+86400000));
-    const index=book.getSheetByName('Registre');
-    if(index&&index.getSheetId()===EVENT_ARCHIVE_INDEX_&&!index.getRange(4,13).getNote()){
-      index.getRange(4,13).setNote('Synchronisation planifiée toutes les cinq minutes.');
-    }
+    props.setProperty('uc.archive.checkAfter.v2',String(now+86400000));
+    if(!index.getRange(4,13).getNote())index.getRange(4,13).setNote('Synchronisation planifiée toutes les cinq minutes.');
+    archiveRuleNote_('Synchronisation Drive planifiée.');
+    return true;
   }catch(error){
-    props.setProperty('uc.archive.error','Le propriétaire doit vérifier les autorisations du registre et de la planification des archives.');
+    const who=office?'Compte de la Cayenne':'Compte du déploiement';
+    const msg=who+' · '+stage+' à vérifier. Le propriétaire du registre peut aussi utiliser Présences UC → Activer et synchroniser les archives.';
+    props.setProperty('uc.archive.error',msg);
+    archiveRuleNote_(msg);
+    return false;
   }finally{lock.releaseLock();}
 }
 
@@ -206,6 +247,7 @@ function runEventArchives_(){
     if(count||previousError||!props.getProperty('uc.archive.lastRun'))status='Synchronisation réussie.';
     props.setProperty('uc.archive.lastRun',new Date().toISOString());
     props.deleteProperty('uc.archive.error');
+    if(status)archiveRuleNote_('Synchronisation Drive active.');
   }catch(error){
     props.setProperty('uc.archive.error','Synchronisation Drive incomplète. Les données sont conservées et une nouvelle tentative est prévue.');
     status='Reprise programmée. '+(archiveFailureLocation_||archiveFailureLine_(error));
