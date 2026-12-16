@@ -1,0 +1,216 @@
+/*
+ * Le lien est M (listing) = Y (Contacts). A et B de Contacts dépendent de la
+ * position des lignes. Ne jamais trier/supprimer une ligne pour une sortie.
+ * Le contrôle administrateur et le verrou sont assurés par le registre.
+ */
+function registryContacts_(book,op,dryRun) {
+  function stop(message){return {ok:false,message:message};}
+  function str(v){return v==null?'':String(v).trim();}
+  function email(v){return str(v).toLowerCase();}
+  function role(v){return regRole_(str(v));}
+  const expected={'listing 2026':922757281,Contacts:1275803827,Mouvements:1930041201,Archives:1930041202};
+  function table(name,header) {
+    const sheet=book.getSheetByName(name);
+    if(!sheet||sheet.getSheetId()!==expected[name])return null;
+    const length=sheet.getLastRow();
+    if(length<1||length>6000)return null;
+    const rows=sheet.getRange(1,1,length,header.length).getDisplayValues();
+    if(header.some(function(h,i){return h&&str(rows[0][i])!==h;}))return null;
+    return {sheet:sheet,rows:rows.slice(1).map(function(v,i){return {row:i+2,v:v};})};
+  }
+  const listing=table('listing 2026',['Actif (1/0)','Statut','Cayenne','Prénom','Nom','Nom de province','Métier','Téléphone','Email','Adresse','Code postal','Ville','N Mat (liaison)','Ordre de classement','N Mat','N Fact']);
+  const contacts=table('Contacts',['N Mat','N Fact','Nom','Prénom','Statut','Email','Paiement','Type d’envoi','Envoyer','Appel à cotisation envoyé','Relance envoyée','Reçu fiscal envoyé','Template Key','Envoyé le','Erreur','Note','Téléphone','Adresse','Code postal','Ville','Cayenne','Nom de province','Métier','Ordre de classement','Identifiant membre interne','N Fact avant renumérotation']);
+  const journal=table('Mouvements',["Date d'effet",'N Mat','Nom','Prénom','Mouvement','Ancien statut','Nouveau statut','Cayenne destination','Observations','Traitement','Date de traitement','Email','Erreur de traitement']);
+  const archive=table('Archives',['N Mat','Nom','Prénom','Dernier statut','Date de sortie','Motif','Cayenne destination','Observations','Historique - N Mat','Historique - N Fact','Historique - Nom','Historique - Prénom','Historique - Statut','Historique - Email','Historique - Paiement','Historique - Type d’envoi','Historique - Envoyer','Historique - Appel à cotisation envoyé','Historique - Relance envoyée','Historique - Reçu fiscal envoyé','Historique - Template Key','Historique - Envoyé le','Historique - Erreur','Historique - Note','Date de réintégration']);
+  if(!listing||!contacts||!journal||!archive)return stop('Structure du publipostage à vérifier avant toute modification.');
+  const m=op.after, prior=op.before||{}, fields=op.fields||[], sync=op.type==='Synchronisation';
+  const name=regName_(m.nom,m.prenom), reverse=regName_(m.prenom,m.nom), marker='[Registre '+op.id+']';
+  const known=str(m.contactId||prior.contactId);
+  if(!op.id||!regNorm_(m.nom)||!regNorm_(m.prenom)||(prior.contactId&&str(prior.contactId)!==known)||typeof m.actif!=='boolean'||(known&&!/^[1-9]\d{0,8}$/.test(known)))return stop('Identité ou identifiant du publipostage à vérifier.');
+  if(!m.actif&&['À confirmer','Mutation à dater'].includes(m.situation))return stop('Confirmer la situation avant de répercuter la fiche sur le publipostage.');
+  const ranks={'Mère / Dh':['Mère / Dh','Mère',1],'Sociétaire':['Sociétaire','Sociétaire',3],
+    'Aspirant':['Aspirant','Aspirant',4],'Compagnon':['Compagnons','Compagnons',5],
+    'Compagnon vétéran':['Compagnons vétéran','Compagnons vétéran',7],'Visiteur':['Visiteur','',99]};
+  const rank=ranks[m.statut];
+  if(!Array.isArray(rank))return stop('Statut non reconnu dans le publipostage.');
+  const active=m.actif&&m.statut!=='Visiteur', exit=!m.actif, beforeActive=prior.actif&&prior.statut!=='Visiteur';
+  if(active&&regNorm_(m.cayenne)!=='PARIS')return stop('L’affectation du membre à Paris doit être confirmée.');
+  const recorded=journal.rows.filter(function(r){return str(r.v[8]).startsWith(marker);});
+  if(recorded.length){
+    const row=recorded[0].v;
+    if(recorded.length!==1||regName_(row[2],row[3])!==name||(known&&str(row[1])!==known))return stop('Écriture en double ou mouvement incohérent dans le publipostage.');
+    return {ok:true,message:'Mouvement déjà inscrit au publipostage.',ids:{contactId:str(row[1])}};
+  }
+  function candidates(tab,index,last,first,id) {
+    return tab.rows.filter(function(r){
+      const k=regName_(r.v[last],r.v[first]);
+      return (id&&str(r.v[index])===id)||k===name||k===reverse;
+    });
+  }
+  const matches=candidates(listing,12,4,3,known);
+  const rec=matches[0];
+  if(matches.length>1||(rec&&(regName_(rec.v[4],rec.v[3])!==name||known&&str(rec.v[12])!==known))||(!rec&&known))
+    return stop('Identité ambiguë ou identifiant M différent dans le listing. Rapprochement nécessaire.');
+  const stored=rec?str(rec.v[12]):'';
+  if(rec&&(!/^[1-9]\d{0,8}$/.test(stored)||listing.rows.filter(function(x){return str(x.v[12])===stored;}).length!==1))
+    return stop('Identifiant M absent ou dupliqué dans le listing.');
+  const links=candidates(contacts,24,2,3,stored), contact=links[0];
+  if(links.length>1||(contact&&(!stored||str(contact.v[24])!==stored||regName_(contact.v[2],contact.v[3])!==name)))
+    return stop('Contact sans liaison certaine avec le listing. Vérifier les colonnes M et Y.');
+  if(!rec&&exit)return {ok:true,message:'Aucune fiche de publipostage à désactiver.'};
+  const admission=op.type==='Admission',confirmation=op.type==='Confirmation';
+  if(!rec&&!admission&&!confirmation&&!sync&&op.type!=='Réintégration')return stop('Fiche absente du listing. Vérifier son identité avant synchronisation.');
+  if(rec&&admission&&listing.sheet.getRange(rec.row,13).getNote()!==marker)
+    return stop('Une fiche existe déjà dans le listing. Vérifier la réintégration.');
+  const old=rec?rec.v:[],nom=old[4]||m.nom,prenom=old[3]||m.prenom;
+  if(rec&&(!['0','1'].includes(str(old[0]))||(!known&&email(old[8])&&email(old[8])!==email(prior.email)&&email(old[8])!==email(m.email))))
+    return stop('L’activité ou l’adresse de la fiche existante doit être vérifiée.');
+  if(active&&!contact&&!admission&&!sync&&op.type!=='Réintégration'&&beforeActive)
+    return stop('Fiche sans contact lié. Vérifier puis synchroniser le membre.');
+  const flags=sync||admission||confirmation||exit||beforeActive!==active||op.type==='Réintégration';
+  const rankChange=active&&(flags||fields.includes('statut')||op.type==='Changement de rang')||m.statut==='Visiteur'&&!exit;
+  if(rec&&rankChange&&!sync&&!admission&&!confirmation&&role(old[1])!==prior.statut&&role(old[1])!==m.statut)
+    return stop('Le rang du listing diffère du registre. Vérifier la fiche avant synchronisation.');
+  if(rec&&!flags&&active!==(str(old[0])==='1'))return stop('Activité différente dans le listing. Vérifier la fiche avant synchronisation.');
+  if(rec&&active&&str(old[0])==='0'&&beforeActive&&!sync&&!admission)return stop('La fiche est inactive dans le listing. Vérifier la réintégration.');
+  const ids=listing.rows.map(function(x){return x.v[12];}).concat(contacts.rows.map(function(x){return x.v[24];}),archive.rows.map(function(x){return x.v[0];}));
+  const next=ids.reduce(function(n,x){return /^\d+$/.test(str(x))?Math.max(n,Number(x)):n;},0)+1;
+  if(!rec&&(!Number.isSafeInteger(next)||next>999999999))return stop('Vérifier le prochain identifiant interne du listing.');
+  const id=stored||String(next), cid=Number(id);
+  const changes={}, edits={};
+  if(flags)changes[1]=active?1:0;
+  if(rankChange){changes[2]=rank[0];changes[14]=rank[2];}
+  if(!rec){changes[4]=m.prenom;changes[5]=m.nom;changes[13]=cid;}
+  const columns={cayenne:3,province:6,metier:7,telephone:8,email:9,adresse:10,cp:11,ville:12};
+  Object.keys(columns).forEach(function(key){
+    if(!rec||(!exit&&((sync&&str(m[key]))||(!sync&&fields.includes(key))))||
+      (key==='cayenne'&&(op.type==='Réintégration'||fields.includes('cayenne')))){
+      changes[columns[key]]=key==='cayenne'?str(m.cayenne||'Paris').toUpperCase():str(m[key]);
+    }
+  });
+  // Ne pas diffuser d'identités ni de coordonnées inédites à un dossier public.
+  const discloses=!rec||[6,7,8,9,10,11,12].some(function(col){return str(changes[col])&&str(changes[col])!==str(old[col-1]);});
+  if(discloses&&!registryMailPrivate_(book))
+    return stop('Accès restreint au publipostage non vérifié. Réserver le classeur aux personnes nommées puis relancer, ou vérifier manuellement les coordonnées.');
+  if(changes[9]&&email(changes[9])!==email(old[8])&&(listing.rows.some(function(x){return x!==rec&&email(x.v[8])===email(changes[9]);})||
+    contacts.rows.some(function(x){return x!==contact&&email(x.v[5])===email(changes[9]);})))
+    return stop('Cette adresse email existe sur une autre fiche du publipostage.');
+  const formulas=rec?listing.sheet.getRange(rec.row,1,1,14).getFormulas()[0]:[];
+  if(Object.keys(changes).some(function(col){return formulas[col-1]&&str(old[col-1])!==str(changes[col]);}))
+    return stop('Une donnée du listing à modifier est calculée. Vérifier la formule.');
+  const last=listing.rows[listing.rows.length-1];
+  if(!rec&&last&&!/^=SUM\(A2:A\d+\)$/i.test(listing.sheet.getRange(last.row,1).getFormula()))
+    return stop('Ligne de total du listing introuvable. Insertion suspendue.');
+  const archives=archive.rows.filter(function(x){return !x.v[24]&&(str(x.v[0])===id||regName_(x.v[1],x.v[2])===name);});
+  const previous=archives[0];
+  if((flags||active&&!contact)&&(archives.length>1||previous&&(str(previous.v[0])!==id||regName_(previous.v[1],previous.v[2])!==name)))
+    return stop('Archive de publipostage ambiguë. Vérifier le matricule et le nom.');
+  const lrow=rec?rec.row:(last?last.row:2), crow=contact?contact.row:contacts.rows.length+2;
+  const linked={3:5,4:4,5:2,6:9,17:8,18:10,19:11,20:12,21:3,22:6,23:7};
+  const cf=contact?contacts.sheet.getRange(crow,1,1,26).getFormulas()[0]:[];
+  if(contact&&Object.keys(linked).some(function(col){
+    if(!(linked[col] in changes)&&!(col==='6'&&flags))return false;
+    const f=cf[col-1];
+    if(f){
+      const target=String.fromCharCode(64+linked[col]);
+      return !f.includes("'listing 2026'!$"+target+"$2:$"+target)||!f.toUpperCase().replace(/,/g,';').replace(/\s/g,'').includes('XLOOKUP($Y'+crow+';');
+    }
+    if(col==='6'&&flags)return false;
+    if(col==='5'){if(rankChange)edits[5]=rank[1];}
+    else edits[col]=changes[linked[col]];
+    return false;
+  }))return stop('Une formule personnalisée de Contacts doit être vérifiée.');
+  if(contact&&rankChange){
+    if(cf[23]&&str(contact.v[23])!==str(rank[2]))return stop('Ordre de classement calculé à vérifier.');
+    if(!cf[23])edits[24]=rank[2];
+  }
+  if(contact&&!active&&cf[8])return stop('Sélection d’envoi calculée. Vérifier la désactivation du contact.');
+  if((!contact&&active&&crow>contacts.sheet.getMaxRows())||journal.rows.length+2>journal.sheet.getMaxRows()||
+    (exit&&contact&&!previous&&archive.rows.length+2>archive.sheet.getMaxRows()))
+    return stop('Agrandir les onglets du publipostage avant de relancer le mouvement.');
+  const date=regDate_(op.date);
+  const result={ok:true,ids:{contactId:id},message:active?
+    (contact?'Listing et contact lié. Factures conservées.':'Ajout en fin de Contacts sans renuméroter les autres fiches.') :
+    (exit?'Désactivation du publipostage. Historique conservé.':'Visiteur hors publipostage. Fiche du listing conservée.')};
+  if(dryRun)return result;
+  // Les scripts historiques du publipostage peuvent avoir déplacé des fiches pendant la lecture.
+  if([listing,contacts,journal,archive].some(function(t){return t.sheet.getLastRow()!==t.rows.length+1;})||
+      rec&&str(listing.sheet.getRange(lrow,13).getDisplayValue())!==id||
+      contact&&str(contacts.sheet.getRange(crow,25).getDisplayValue())!==id)
+    return stop('Le publipostage vient de changer. Relancer le mouvement.');
+
+  // N’utiliser dans les formules que les positions calculées par le serveur.
+  function lookup(col){return "XLOOKUP($Y"+crow+";'listing 2026'!$M$2:$M;'listing 2026'!$"+col+"$2:$"+col+';"")';}
+  const mail='=IF('+lookup('A')+'=1;'+lookup('I')+'&"";"")';
+  function put(sheet,row,patch,current){
+    Object.keys(patch).forEach(function(c){
+      if(str(current[c-1])!==str(patch[c]))sheet.getRange(row,Number(c)).setValue(regSafe_(patch[c]));
+    });
+  }
+  if(exit&&contact&&!previous){
+    const history=contacts.sheet.getRange(crow,1,1,16).getValues()[0].map(regSafe_);
+    history[1]=regSafe_(contact.v[1]);
+    const target=archive.rows.length+2;
+    archive.sheet.getRange(target,10).setNumberFormat('@');
+    archive.sheet.getRange(target,1,1,24).setValues([[cid,regSafe_(nom),regSafe_(prenom),regSafe_(contact.v[4]),date,
+      regSafe_(m.situation||op.type),regSafe_(op.destination||''),marker].concat(history)]);
+  }
+  if(contact&&!active)contacts.sheet.getRange(crow,9).clearContent();
+  if(contact&&flags&&cf[5]!==mail)contacts.sheet.getRange(crow,6).setFormula(mail);
+  if(!rec){
+    if(last){
+      listing.sheet.insertRowsBefore(lrow,1);
+      listing.sheet.getRange(lrow+1,1).setFormula('=SUM(A2:A'+lrow+')');
+    }
+    const row=Array(16).fill('');
+    Object.keys(changes).forEach(function(c){row[c-1]=regSafe_(changes[c]);});
+    row[14]='=IF(M'+lrow+'="";"";XLOOKUP(M'+lrow+';Contacts!$Y$2:$Y;Contacts!$A$2:$A;""))';
+    row[15]=row[14].replace('!$A$2:$A','!$B$2:$B');
+    listing.sheet.getRange(lrow,13).setNote(marker);
+    listing.sheet.getRange(lrow,1,1,16).setValues([row]);
+  }else put(listing.sheet,lrow,changes,old);
+  if(!contact&&active){
+    const row=Array(26).fill('');
+    row[0]='=IF(Y'+crow+'="";"";COUNTIF($Y$2:Y'+crow+';"<>"))';
+    row[1]='=IF(A'+crow+'="";"";"2026-"&TEXT(A'+crow+';"00"))';
+    Object.keys(linked).forEach(function(c){row[c-1]='='+lookup(String.fromCharCode(64+linked[c]))+'&""';});
+    row[4]='=SWITCH('+lookup('B')+';"Compagnon";"Compagnons";"Mère / Dh";"Mère";'+lookup('B')+')';
+    row[5]=mail;
+    if(previous){
+      const historical=archive.sheet.getRange(previous.row,9,1,16).getValues()[0];
+      [6,7,9,10,11,13,14,15].forEach(function(i){row[i]=regSafe_(historical[i]);});
+      row[25]=regSafe_(previous.v[9]);
+      contacts.sheet.getRange(crow,26).setNumberFormat('@');
+    }
+    row[12]='=IF(OR(E'+crow+'="";H'+crow+'="");"";E'+crow+'&"|"&H'+crow+')';
+    row[23]=rank[2];row[24]=cid;
+    contacts.sheet.getRange(crow,1,1,26).setValues([row]);
+  }else if(contact)put(contacts.sheet,crow,edits,contact.v);
+  if(active&&previous&&flags)archive.sheet.getRange(previous.row,25).setValue(date);
+
+  // L'onglet historique valide ses types et statuts par listes déroulantes.
+  const movement=admission||confirmation?'Nouvelle inscription':exit&&['Mutation','Démission','Décès'].includes(m.situation)?m.situation:
+    active&&prior.actif===false?'Réintégration':rankChange&&prior.statut!==m.statut?'Changement de rang':'Modification coordonnées';
+  const former=ranks[prior.statut];
+  journal.sheet.getRange(journal.rows.length+2,1,1,13).setValues([[date,cid,regSafe_(nom),regSafe_(prenom),movement,
+    former?former[1]:'',active?rank[1]:'',regSafe_(op.destination||''),marker+' '+op.type,
+    op.type==='Annulation'?'Annulé':'Validé',new Date(),regSafe_(9 in changes?changes[9]:old[8]||''),'']]);
+  return result;
+}
+
+// Lecture des seuls types de permissions avec la portée drive.file existante.
+// Si Drive ne révèle pas les droits de ce fichier, on ne diffuse rien de nouveau.
+function registryMailPrivate_(book) {
+  try {
+    const id=String(book.getId());
+    if(!/^[A-Za-z0-9_-]{20,100}$/.test(id))return false;
+    const response=UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+id+'?fields=id,permissions(type,role,deleted),capabilities(canEdit)',{
+      headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},followRedirects:false,muteHttpExceptions:true
+    });
+    if(response.getResponseCode()!==200)return false;
+    const info=JSON.parse(response.getContentText()),perms=info.permissions;
+    return info.id===id&&info.capabilities&&info.capabilities.canEdit===true&&Array.isArray(perms)&&
+      perms.some(function(p){return p.type==='user'&&p.role==='owner'&&!p.deleted;})&&
+      perms.every(function(p){return p.type==='user'&&!!p.role;});
+  }catch(_){return false;}
+}

@@ -1,0 +1,134 @@
+/**
+ * Les deux listes annuelles ne sont jamais une source de droits.
+ * La seule sortie du registre est un rang, un état et, pour la DG, une date.
+ * Aucun nom n'est créé dans un classeur partagé. Les coordonnées, la cause
+ * d'une sortie et la destination d'une mutation restent dans le registre.
+ */
+function registryDG_(book,op,dryRun) {
+  return registryAnnual_(book,op,dryRun,true);
+}
+function registryExternal_(book,op,dryRun) {
+  return registryAnnual_(book,op,dryRun,false);
+}
+
+function registryAnnual_(book,op,dryRun,dg) {
+  const pending=message=>({ok:false,message:message});
+  const done=message=>({ok:true,message:message});
+  const a=op.after,b=op.before,sync=op.type==='Synchronisation';
+  const leaving=['Mutation','Démission','Décès'].includes(op.type);
+  // Le fichier externe suit le périmètre du publipostage. Les visiteurs
+  // restent au registre, à la DG et au 1er en ville.
+  if(!dg&&op.type==='Admission'&&a&&a.statut==='Visiteur')return done('Visiteur hors du listing externe.');
+  if(op.type==='Admission')return pending('Admission à valider avant toute publication dans cette liste partagée.');
+  if(op.type==='Coordonnées'||(op.type==='Annulation'&&b&&a&&b.actif===a.actif&&b.statut===a.statut&&b.situation===a.situation)){
+    return pending('Coordonnées privées non diffusées. Vérifier la fiche dans cette liste si nécessaire.');
+  }
+  if(!['Changement de rang','Mutation','Démission','Décès','Réintégration','Annulation','Synchronisation','Confirmation'].includes(op.type)||
+      !b||!a||!regNorm_(a.nom)||!regNorm_(a.prenom)||typeof a.actif!=='boolean'||
+      (a.actif&&(leaving||regNorm_(a.cayenne)!=='PARIS'))||
+      regName_(a.nom,a.prenom)!==regName_(b.nom,b.prenom)){
+    return pending('Identité ou mouvement à vérifier.');
+  }
+  // Le fichier externe 2027 conserve un onglet appelé « listing 2026 ».
+  // Vérifier son identifiant en plus du titre pour épargner le vrai millésime 2026.
+  const tab=dg?'listing 2027 dg':'listing 2026',gid=dg?188426246:1769495468;
+  const first=dg?6:1,columns=dg?12:13;
+  const names=dg?[1,2]:[4,3],role=dg?3:1,state=dg?4:0,mail=dg?7:8,city=dg?8:2;
+  const expected=dg?{1:'Nom',2:'Prénom',3:'Statut',4:'Situation 2027',7:'E-mail',8:'Cayenne 2027',
+    9:'Dernier mouvement',10:'Date d’effet enregistrée',11:'Mutation vers'}:
+    {0:'Actif (1/0)',1:'Statut',2:'Cayenne',3:'Prénom',4:'Nom',8:'Email',12:'N Mat (liaison)'};
+  const mismatch='Onglet annuel modifié ou indisponible. Vérifier sa structure.';
+  try{
+    const sheet=book.getSheetByName(tab);
+    if(!sheet||sheet.getSheetId()!==gid)return pending(mismatch);
+    const last=sheet.getLastRow();
+    if(last<first||last-first>2000)return pending(mismatch);
+    const rows=sheet.getRange(first,1,last-first+1,columns).getDisplayValues();
+    const header=rows.shift();
+    if(Object.keys(expected).some(i=>header[i]!==expected[i]))return pending(mismatch);
+    const key=regName_(a.nom,a.prenom);
+    const targetActive=a.actif&&(dg||a.statut!=='Visiteur');
+    const priorActive=b.actif&&(dg||b.statut!=='Visiteur');
+    const email=String(b.email||a.email||'').trim().toLowerCase();
+    const link=dg?'':String(b.contactId||a.contactId||'').trim();
+    const matches=[];
+    rows.forEach(function(r,i){
+      // Une identité inversée ou un identifiant porté par une autre ligne
+      // déclenche un contrôle, jamais une écriture fondée sur ce seul indice.
+      if(regName_(r[names[0]],r[names[1]])===key||regName_(r[names[1]],r[names[0]])===key||
+         (link&&r[12].trim()===link)||(email&&r[mail].trim().toLowerCase()===email))matches.push(i);
+    });
+    if(!matches.length)return targetActive?pending('Fiche absente. Ajout à valider dans la liste partagée.'):done('Déjà absent de la liste.');
+    const index=matches[0],r=rows[index];
+    if(matches.length!==1||regName_(r[names[0]],r[names[1]])!==key||
+       (link&&r[12].trim()!==link)||regNorm_(r[city])!=='PARIS'||
+       (email&&r[mail].trim()&&r[mail].trim().toLowerCase()!==email)){
+      return pending('Correspondance ambiguë. Vérifier l’identité et le rattachement à Paris.');
+    }
+
+    const rankChange=sync||op.type==='Changement de rang'||b.statut!==a.statut;
+    // Une mutation déjà déclarée dans la DG peut rester à dater dans les
+    // autres listes, alors que le registre central la considère déjà inactive.
+    const activityChange=sync||leaving||op.type==='Confirmation'||op.type==='Annulation'||priorActive!==targetActive;
+    const existingRole=regRole_(r[role]),target=regRole_(a.statut);
+    const ranks=['Visiteur','Sociétaire','Aspirant','Compagnon','Compagnon vétéran','Mère / Dh'];
+    const status=regNorm_(r[state]);
+    const active=dg?['ACTIF','REINTEGRE'].includes(status):status==='1';
+    const inactive=dg?['INACTIF','MUTATION','DEMISSION','DECES','ANNULE'].includes(status):status==='0';
+    const unresolved=dg&&status==='ACONFIRMER';
+    const returnToReview=dg&&op.type==='Annulation'&&regNorm_(a.situation)==='ACONFIRMER';
+    if(!active&&!inactive&&!(unresolved&&activityChange&&(returnToReview||regNorm_(a.situation)!=='ACONFIRMER'))){
+      return pending('Situation à confirmer avant mise à jour.');
+    }
+    if(!activityChange&&active!==targetActive)return pending('Activité différente du registre. Vérifier la fiche.');
+    if(rankChange&&(!ranks.includes(target)||!ranks.includes(existingRole)||
+       (!sync&&existingRole!==regRole_(b.statut)&&existingRole!==target))){
+      return pending('Le rang a changé dans cette liste. Vérifier avant synchronisation.');
+    }
+    const patch={};
+    if(rankChange&&existingRole!==target){
+      patch[role]=dg?target:target.replace(/^Compagnon\b/,'Compagnons');
+    }
+    if(returnToReview){
+      if(!unresolved)patch[state]='À confirmer';
+    }else if(activityChange&&!(targetActive?active:inactive)){
+      patch[state]=dg?(targetActive?'Actif':'Inactif'):(targetActive?1:0);
+    }
+    const changed=Object.keys(patch).map(Number);
+    if(!changed.length&&(!dg||sync))return done('État demandé déjà appliqué.');
+
+    // Relire la ligne juste avant la mutation, sans réécrire les colonnes
+    // voisines, les formules de facturation ou les références historiques.
+    const row=first+1+index,source=sheet.getRange(row,1,1,columns);
+    const formulas=source.getFormulas()[0];
+    if(names.concat([mail,city],dg?[]:[12],changed).some(i=>formulas[i])||
+       JSON.stringify(source.getDisplayValues()[0])!==JSON.stringify(r)){
+      return pending('La ligne a changé ou dépend d’une formule. Vérifier avant de relancer.');
+    }
+    let updateStamp=false,preserved=false,label,stamp,cell;
+    const marker='Dernier mouvement géré par le registre des membres.';
+    if(dg&&!sync){
+      cell=sheet.getRange(row,10);
+      const note=cell.getNote();
+      const writable=!formulas.slice(9,12).some(Boolean)&&!r[11]&&
+        ((!r[9]&&!r[10]&&!note)||note===marker);
+      label=!a.actif?'Sortie':op.type;
+      preserved=!writable;
+      updateStamp=writable&&(r[9]!==label||r[10]!==op.date.split('-').reverse().join('/'));
+      if(updateStamp)stamp=regDate_(op.date);
+    }
+    if(!changed.length&&!updateStamp)return done(preserved?'État conforme. Lien historique préservé.':'Déjà à jour.');
+    const detail=preserved?' Lien historique conservé, date dans le registre.':'';
+    if(dryRun!==false)return done('Mise à jour prévue sur la fiche existante.'+detail);
+    // Les deux champs sont contigus dans chacun des deux modèles.
+    if(changed.length)sheet.getRange(row,changed[0]+1,1,changed.length).setValues([changed.map(i=>patch[i])]);
+    if(updateStamp){
+      cell.setNote(marker);
+      sheet.getRange(row,10,1,2).setValues([[label,stamp]]);
+    }
+    SpreadsheetApp.flush();
+    return done((targetActive?'Fiche à jour.':'Sortie prise en compte, ligne conservée.')+detail);
+  }catch(_){
+    return pending('Mise à jour non confirmée. Vérifier les droits et la ligne avant de relancer.');
+  }
+}

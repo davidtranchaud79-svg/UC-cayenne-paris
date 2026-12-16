@@ -432,7 +432,7 @@ function listMemberAccess(token) {
 
 function listYouthMemberAccess(token) {
   assertYouthRight_(token, 'members');ensureAuditSchema_();
-  return sortMemberObjects_(getRowsAsObjects_(UC_APP.sheets.membres).filter(function(m){return m.Nom&&m.Prenom&&youthMemberAllowed_(m);}))
+  return sortMemberObjects_(getRowsAsObjects_(UC_APP.sheets.membres).filter(function(m){return m.Nom&&m.Prenom&&isActive_(m.Actif)&&youthMemberAllowed_(m);}))
     .map(function(m){return Object.assign(memberProfile_(m),{key:memberKey_(m)});});
 }
 

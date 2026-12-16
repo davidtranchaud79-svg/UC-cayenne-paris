@@ -39,7 +39,8 @@ function fixture(options={}){
          const index=profiles.findIndex(p=>p.key===args[0]);profiles[index]={...profiles[index],hasBureauCode:true,version:'v3'};result={ok:true,code:'LOCAL-TEST-SECRET-ONCE',profile:structuredClone(profiles[index])};
        }else if(method==='revokeBureauPersonalCode'){
          const index=profiles.findIndex(p=>p.key===args[0]);profiles[index]={...profiles[index],hasBureauCode:false,version:'v4'};result={ok:true,profile:structuredClone(profiles[index]),message:'Code révoqué.'};
-       }else if(method==='getBureauDirectory')result={rows:[],hasMore:false};
+       }else if(method==='getMemberRegistry')result={members:[],history:[],canWrite:false};
+       else if(method==='getBureauDirectory')result={rows:[],hasMore:false};
        else if(method==='getBureauLaunchTarget')result={url:'https://script.google.com/macros/s/EXTERNAL/exec',external:true};
        else if(method==='getAttendance')result={canEdit:false,members:[{name:'Personne',statut:'Aspirant',actual:'Non pointé'}],counts:{},groups:{},groupMembers:{}};
        else if(method==='setBureauAccessPolicy')result={ok:true,policy:{...args[0],version:'policy2'}};
@@ -167,7 +168,7 @@ test('toutes les cartes ouvrent leur écran ou leur lien final et les liens priv
  assert.equal(q('.bureau-nav').hidden,true);
  a.login();
  const cards=Array.from(a.doc.querySelectorAll('[data-hub-card]'));
- assert.equal(cards.length,23);
+ assert.equal(cards.length,24);
  const urls=new Set();
  for(const card of cards){
    assert.equal(card.hidden,false,card.textContent);

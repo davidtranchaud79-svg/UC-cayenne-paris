@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.16.10',
+  version: '2026.12.16.11',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -119,10 +119,14 @@ function doGet(e) {
   template.appVersion = UC_APP.version;
   // Le serveur transmet uniquement le nom d’un écran connu. Les droits restent
   // vérifiés après connexion, y compris si le lien est enregistré en favori.
+  template.registryState = 'ucRegWaiting';
+  if(page==='admin'){
+    try{template.registryState='ucReg'+regEnsure_();}catch(_){}
+  }
   const bureauView = page === 'admin' ? String(e.parameter.vue || '') : '';
   template.youthInitialTab = page === 'jeunes' && e.parameter.vue === 'passes' ? 'past' : '';
   template.bureauInitialTab = bureauView === 'passes' ? 'past' : bureauView === 'acces' ? 'access-admin'
-    : ['agapes', 'integrations'].includes(bureauView) ? bureauView : '';
+    : ['agapes', 'integrations', 'registre'].includes(bureauView) ? bureauView : '';
   template.bureauCredentialFlow = page === 'mot-de-passe-bureau' ? 'reset' : 'activation';
   // L'accueil commun évite une boucle vers les portes d'entrée qui demandent leur code.
   template.homeUrl = UC_APP.defaults.landingPageUrl;

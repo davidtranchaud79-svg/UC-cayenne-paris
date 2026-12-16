@@ -1,0 +1,418 @@
+<style>
+  #screen-registre{overflow-wrap:anywhere;--reg-soft:#fbf9f6}
+  #screen-registre .btn{min-height:44px;white-space:normal;text-align:center}
+  #screen-registre button:focus-visible{outline:3px solid var(--wine);outline-offset:3px}
+  .reg-tools,.reg-actions,.reg-top,.reg-heading{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+  .reg-tools,.reg-top,.reg-heading{justify-content:space-between}
+  .reg-heading h2{margin:0}
+  .reg-tools,.reg-filters,.reg-actions,.reg-top,.reg-heading,.reg-message{margin-bottom:16px}
+  .reg-message{white-space:pre-line}
+  .reg-filters{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+  .reg-filter,.reg-person{appearance:none;display:flex;align-items:center;gap:9px;min-width:0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;color:var(--ink);font-weight:650;text-align:left}
+  .reg-filter{justify-content:center;flex-direction:column;text-align:center;gap:5px;font-size:13px;line-height:1.28;padding:14px 5px}
+  .reg-filter strong{font-weight:700;font-size:22px;line-height:1.1;color:var(--wine)}
+  .reg-filter[aria-pressed=true]{background:var(--wine);border-color:var(--wine);color:#fff}
+  .reg-filter[aria-pressed=true] strong{color:inherit}
+  .reg-person{width:100%;padding:14px 15px;justify-content:space-between}
+  .reg-person span,.reg-person small{display:block;min-width:0}
+  .reg-person small{font-weight:500;line-height:1.35;color:var(--muted);margin-top:5px}
+  .reg-person .icon{color:var(--wine);flex:none}
+  .reg-person .reg-alert,.reg-alert{color:#8e5013;font-weight:650}
+  .reg-good{color:var(--green);font-weight:650}
+  .reg-list{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr))}
+  .reg-heading .search-box{flex:1;min-width:min(100%,220px)}
+  .reg-heading input{width:100%}
+  #screen-registre input,#screen-registre select{min-width:0;max-width:100%;width:100%;min-height:46px;font-size:16px}
+  .reg-grid,.reg-data{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;margin:15px 0}
+  .reg-data{padding:16px;background:var(--reg-soft);border-radius:14px}
+  .reg-data dt{font-size:12px;color:var(--muted)}
+  .reg-data dd{margin:2px 0 0;font-weight:600}
+  .reg-grid label{display:flex;flex-direction:column;gap:6px;color:var(--ink);font-size:14px;font-weight:600}
+  .reg-grid input,.reg-grid select{font-weight:400}
+  .reg-note{padding:14px 16px;background:var(--amber-soft);border-left:3px solid var(--gold);border-radius:8px;color:#664310;margin:12px 0}
+  .reg-panel{max-width:870px;margin:0 auto}
+  .reg-panel h2,.reg-panel h3{line-height:1.3}
+  .reg-section{padding:16px 0 0;margin-top:18px;border-top:1px solid var(--line)}
+  .reg-timeline{display:grid;gap:12px}
+  .reg-timeline article{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px}
+  .reg-timeline h3{margin:0;font-size:16px}
+  #screen-registre ul{padding-left:22px;margin:10px 0 16px}
+  #screen-registre li+li{margin-top:5px}
+  .reg-timeline .reg-actions,.reg-panel .reg-actions{margin-top:16px;margin-bottom:0}
+  .reg-preview{white-space:pre-line;margin-bottom:15px}
+  #registryBusy:not(:empty){margin:12px 0;font-weight:650;color:var(--wine)}
+  .reg-history-meta{font-size:13px;color:var(--muted);margin-top:5px}
+  @media(hover:hover) and (pointer:fine){.reg-filter:hover,.reg-person:hover{border-color:var(--wine)}}
+  @media(max-width:900px){.reg-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  @media(max-width:580px){
+    #screen-registre .panel-pad{padding:16px}
+    .reg-grid,.reg-data{grid-template-columns:minmax(0,1fr);gap:12px}
+    .reg-filters{gap:6px}
+    .reg-filter{padding:10px 3px;font-size:12px}
+    .reg-actions .btn,.reg-tools .btn{flex:1 1 124px;padding:9px}
+    .reg-top .btn,.reg-tools .reg-actions,.reg-heading .search-box{width:100%}
+    .reg-tools .reg-actions{margin-bottom:0}
+  }
+</style>
+  <div class="reg-tools" id="registryTools">
+    <button class="btn secondary" type="button" data-go="applications"><span data-icon="grid"></span>Mes applications</button>
+    <div class="reg-actions" style="margin-bottom:0">
+      <button class="btn secondary" type="button" id="registryCheck"><span data-icon="refresh"></span>Contrôler les listes</button>
+      <button class="btn" type="button" id="registryNew" hidden><span data-icon="plus"></span>Admission</button>
+    </div>
+  </div>
+  <div id="registryNotice" role="status" aria-live="polite" hidden></div>
+  <div id="registryBusy" role="status" aria-live="polite"></div>
+  <div id="registryDirectory" hidden>
+    <div id="registrySummary" class="small reg-message"></div>
+    <div id="registryFilters" class="reg-filters" role="group" aria-label="Affichage du registre"></div>
+    <p id="registryYoungSummary" class="small reg-message" hidden></p>
+    <div class="reg-heading">
+      <div class="search-box">
+        <span data-icon="search"></span>
+        <label class="sr-only" for="registrySearch">Rechercher une personne ou un mouvement</label>
+        <input type="search" id="registrySearch" placeholder="Nom, statut, métier…" autocomplete="off">
+      </div>
+      <span class="small" role="status" id="registryCount"></span>
+    </div>
+    <div id="registryList"></div>
+  </div>
+  <div id="registryPanel" class="panel panel-pad reg-panel" tabindex="-1" hidden></div>
+<script>
+const MemberRegistryUI=(()=>{
+  const byId=id=>document.getElementById('registry'+id);
+  const esc=Ui.escape;
+  const panel=byId('Panel'),directory=byId('Directory'),search=byId('Search');
+  const statuses=['Visiteur','Sociétaire','Aspirant','Compagnon','Compagnon vétéran','Mère / Dh'];
+  const sectors=['Métiers de bouche','Bâtiment'];
+  const contactFields=['email','telephone','adresse','cp','ville','metier','secteur','province'];
+  const labels={nom:'Nom',prenom:'Prénom',statut:'Statut',email:'Adresse e-mail',telephone:'Téléphone',adresse:'Adresse',cp:'Code postal',ville:'Ville',metier:'Métier',secteur:'Secteur',province:'Nom de province',destination:'Cayenne de destination'};
+  const types={email:'email',telephone:'tel',date:'date'};
+  let members=[],history=[],filter='all',request=0,loaded=false,busy=false,authorized=false;
+  const visible=()=>state.currentScreen==='registre'&&isBureauAdministrator();
+  const personal=()=>visible()&&state.bureauAuth.personal===true&&!state.testSession;
+  const canWrite=()=>personal()&&authorized;
+  const name=m=>[m.prenom,m.nom].filter(Boolean).join(' ');
+  const info=m=>[m.statut,m.situation,m.cayenne].filter(Boolean).join(' · ');
+  const issues=m=>Array.isArray(m.issues)?m.issues.filter(Boolean):[];
+  const uncertain=m=>Ui.normalize(m.situation).includes('a confirmer');
+  const pendingTransfer=m=>!m.actif&&Ui.normalize(m.situation).includes('mutation a dater');
+  const unresolved=m=>issues(m).length>0||uncertain(m)||m.ambiguous===true;
+  const filtered={
+    all:['Répertoire',()=>true],
+    active:['Actifs',m=>m.actif&&!uncertain(m)],
+    young:['1er en ville',m=>m.jeune||m.suiviJeune],
+    archive:['Archives',m=>!m.actif&&!uncertain(m)],
+    issues:['À vérifier',unresolved],
+    history:['Historique',()=>true]
+  };
+  function localDate(){
+    const parts=new Intl.DateTimeFormat('fr-FR',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Europe/Paris'}).formatToParts(new Date());
+    return ['year','month','day'].map(key=>parts.find(p=>p.type===key).value).join('-');
+  }
+  function displayDate(date){
+    const value=String(date||'');
+    if(/^\d{4}-\d{2}-\d{2}$/.test(value))return value.split('-').reverse().join('/');
+    if(/^\d{4}-\d{2}-\d{2}T/.test(value)&&Number.isFinite(Date.parse(value))){
+      return new Date(value).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Paris'});
+    }
+    return value;
+  }
+  function clearNotice(){byId('Notice').hidden=true;byId('Notice').replaceChildren();}
+  function notify(message,type='error'){
+    Ui.notice('registryNotice',message,type);
+    byId('Notice').scrollIntoView?.({block:'nearest'});
+  }
+  function setBusy(message=''){
+    busy=Boolean(message);
+    byId('Busy').textContent=message;
+    byId('Check').disabled=busy;
+    byId('New').disabled=busy;
+    panel.querySelectorAll('button,input,select').forEach(el=>{el.disabled=busy;});
+    panel.setAttribute('aria-busy',String(busy));
+  }
+  function clear(){
+    request++;members=[];history=[];loaded=false;authorized=false;filter='all';
+    search.value='';clearNotice();
+    panel.hidden=directory.hidden=byId('New').hidden=true;
+    byId('Tools').hidden=false;
+    for(const id of ['Panel','Summary','YoungSummary','Count','List','Filters'])byId(id).replaceChildren();
+    setBusy();
+  }
+  function call(method,payload,success,onFailure){
+    if(!personal()||busy||method!=='load'&&!canWrite())return;
+    const token=pin(),session=state.session,serial=++request;
+    const valid=()=>request===serial&&session===state.session&&token===pin()&&visible();
+    clearNotice();
+    setBusy({load:'Contrôle des listes en cours…',preview:'Vérification du mouvement…',apply:'Enregistrement et mise à jour des listes…'}[method]);
+    const runner=google.script.run.withSuccessHandler(result=>{
+      if(!valid())return;
+      setBusy();success(result);
+    }).withFailureHandler(error=>{
+      if(!valid())return;
+      setBusy();
+      const message=String(error?.message||error||'Opération impossible.');
+      if(message.includes('SESSION_EXPIRED')){lockSession();Ui.notice('adminNotice','Session expirée. Reconnectez-vous au Bureau.');return;}
+      if(onFailure)onFailure(message);
+      else notify(message);
+    });
+    if(method==='load')runner.getMemberRegistry(token);
+    else if(method==='preview')runner.previewRegistryMovement(payload,token);
+    else runner.applyRegistryMovement(payload,token);
+  }
+  function load(feedback){
+    if(!personal()||busy)return;
+    const oldQuery=search.value,oldFilter=filter;
+    clear();
+    call('load',null,data=>{
+      if(!Array.isArray(data?.members)||!Array.isArray(data.history)){notify('Réponse incomplète. Relancez le contrôle des listes.');return;}
+      members=data.members.slice().sort((a,b)=>[a.nom,a.prenom].join(' ').localeCompare([b.nom,b.prenom].join(' '),'fr'));
+      history=data.history;
+      authorized=data.canWrite===true;loaded=true;
+      filter=feedback?'history':oldFilter;
+      search.value=feedback?'':oldQuery;
+      byId('New').hidden=!canWrite();
+      byId('Summary').textContent=[
+        canWrite()?'':'Consultation seule. Pour enregistrer un mouvement, utilisez votre accès personnel administrateur.',
+        data.notice,
+        data.checkedAt?'Contrôle du '+displayDate(data.checkedAt):'',
+        data.backup?'Sauvegarde du '+displayDate(data.backup):''
+      ].filter(Boolean).join('\n');
+      showDirectory();
+      if(feedback)notify(feedback.message||'Mouvement enregistré.',feedback.partial?'warning':'ok');
+    },message=>notify((feedback?'Le mouvement a été transmis. Contrôlez l’historique avant de recommencer. ':'')+message));
+  }
+  function showDirectory(){
+    clearNotice();
+    panel.hidden=true;panel.replaceChildren();directory.hidden=false;byId('Tools').hidden=false;
+    const root=byId('Filters');
+    root.replaceChildren();
+    Object.entries(filtered).forEach(([key,[label,match]])=>{
+      const btn=document.createElement('button');
+      btn.type='button';btn.className='reg-filter';btn.dataset.filter=key;
+      const count=key==='history'?history.length:members.filter(match).length;
+      const linked=key==='young'?members.filter(m=>m.suiviJeune).length:0;
+      btn.innerHTML='<strong>'+(key==='young'&&linked<count?linked+' + '+(count-linked):count)+'</strong>'+esc(label);
+      if(key==='young')btn.setAttribute('aria-label',label+' · '+linked+' dossiers liés et '+(count-linked)+' à relier');
+      btn.addEventListener('click',()=>{filter=key;clearNotice();renderList();});
+      root.appendChild(btn);
+    });
+    renderList();
+  }
+  const normalized=value=>Ui.normalize(value).trim().replace(/\s+/g,' ');
+  function renderList(){
+    if(!loaded||!visible())return;
+    const list=byId('List'),showHistory=filter==='history';
+    byId('Filters').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));
+    const terms=normalized(search.value).split(' ');
+    const rows=(showHistory?history:members).filter(filtered[filter][1]).filter(item=>{
+      const words=showHistory?[item.type,item.actor,item.reason,displayDate(item.date)]:[item.statut,item.email,item.metier,item.secteur,item.situation,item.cayenne,item.province,item.id,...issues(item)];
+      const target=normalized([name(item),...words].join(' '));
+      return terms.every(term=>target.includes(term));
+    });
+    const kind=showHistory?'mouvement':'fiche';
+    byId('Count').textContent=rows.length+' '+kind+(rows.length>1?'s':'');
+    byId('YoungSummary').hidden=filter!=='young';
+    if(filter==='young'){
+      const linked=rows.filter(m=>m.suiviJeune),review=linked.filter(uncertain).length;
+      const young=linked.filter(m=>m.jeune).length,kept=linked.length-young-review;
+      byId('YoungSummary').textContent=linked.length+(linked.length>1?' dossiers liés':' dossier lié')+' · '+(rows.length-linked.length)+' à relier. '+
+        'Parmi les dossiers liés, '+young+' en suivi, '+review+' à confirmer et '+kept+(kept>1?' anciens dossiers':' ancien dossier')+
+        '. Les progressions et les entretiens restent dans le 1er en ville.';
+    }
+    list.className=showHistory?'reg-timeline':'reg-list';
+    list.replaceChildren();
+    rows.forEach(m=>{
+      if(showHistory){list.appendChild(historyItem(m));return;}
+      const btn=document.createElement('button');
+      btn.type='button';btn.className='reg-person';btn.dataset.member=m.id;
+      const label=issues(m).length;
+      btn.innerHTML='<span>'+esc(name(m))+'<small>'+esc(info(m))+'</small>'+
+        (m.jeune||m.suiviJeune?'<small>1er en ville'+(!m.suiviJeune?' · À relier':m.jeune?'':uncertain(m)?' · À confirmer':' · Dossier conservé')+(m.secteur?' · '+esc(m.secteur):'')+'</small>':'')+
+        (label?'<small class="reg-alert">'+label+' point'+(label>1?'s':'')+' à vérifier</small>':'')+'</span>'+Ui.icon('chevron');
+      btn.addEventListener('click',()=>openMember(m));
+      list.appendChild(btn);
+    });
+    if(!rows.length)list.innerHTML='<p class="small">Aucun résultat pour cette sélection.</p>';
+  }
+  function showPanel(html,back,label='Retour au registre'){
+    clearNotice();
+    byId('Tools').hidden=directory.hidden=true;
+    panel.hidden=false;
+    panel.innerHTML='<div class="reg-top"><button class="btn secondary" type="button" id="registryBack">← '+esc(label)+'</button></div>'+html;
+    byId('Back').addEventListener('click',back);
+    panel.focus({preventScroll:true});panel.scrollIntoView?.({block:'start'});
+  }
+  function returnToDirectory(memberId){
+    showDirectory();
+    const back=Array.from(byId('List').querySelectorAll('[data-member]')).find(el=>el.dataset.member===memberId);
+    (back||search).focus();
+  }
+  const asList=items=>'<ul>'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
+  function historyItem(event){
+    const item=document.createElement('article');
+    const m=members.find(person=>person.id===event.memberId);
+    const results=Array.isArray(event.results)?event.results:[];
+    item.innerHTML='<h3>'+esc(event.type)+' · '+esc(name(event)||m&&name(m))+'</h3>'+
+      '<div class="reg-history-meta">'+esc([displayDate(event.date),event.actor].filter(Boolean).join(' · '))+'</div>'+
+      (event.reason?'<p>'+esc(event.reason)+'</p>':'')+
+      (results.length?'<ul>'+results.map(r=>'<li><span class="'+(r.ok?'reg-good':'reg-alert')+'">'+esc(r.label)+'</span> · '+esc(r.message)+'</li>').join('')+'</ul>':'');
+    const actions=document.createElement('div');actions.className='reg-actions';
+    if(m&&!m.ambiguous&&canWrite()){
+      for(const [allowed,type,label] of [[event.canRetry,'Relance','Réessayer les mises à jour en échec'],[event.canUndo,'Annulation','Annuler ce mouvement']]){
+        if(allowed!==true)continue;
+        const btn=document.createElement('button');
+        btn.type='button';btn.className='btn secondary';btn.textContent=label;btn.dataset.operation=type;
+        btn.addEventListener('click',()=>start(type,m,event));
+        actions.appendChild(btn);
+      }
+    }
+    if(actions.childElementCount)item.appendChild(actions);
+    return item;
+  }
+  function openMember(m){
+    if(!visible()||!members.includes(m))return;
+    const fields=[['Identifiant',m.id],['Cayenne',m.cayenne],...contactFields.map(k=>[labels[k],m[k]]),
+      ['1er en ville',m.jeune?(m.suiviJeune?'Suivi en cours':'Fiche à relier'):m.suiviJeune?(uncertain(m)?'Situation à confirmer':'Dossier conservé'):'Hors suivi']];
+    const matching=history.filter(h=>h.memberId===m.id);
+    showPanel('<h2>'+esc(name(m))+'</h2><p>'+esc(info(m))+'</p>'+
+      (unresolved(m)?'<div class="reg-note"><strong>À vérifier</strong>'+asList(issues(m).length?issues(m):['Situation à confirmer.'])+
+        (m.ambiguous?'Plusieurs identités possibles. Corrigez la correspondance dans les listes avant toute modification.':'')+'</div>':'')+
+      '<div class="reg-actions" id="registryActions"></div>'+
+      '<dl class="reg-data">'+fields.filter(([,v])=>v).map(([label,v])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>'+
+      '<h3>Historique de la fiche</h3><div class="reg-timeline" id="registryTimeline"></div>',()=>returnToDirectory(m.id));
+    if(canWrite()&&!m.ambiguous){
+      const operations=m.actif?['Changement de rang','Coordonnées','Mutation','Démission','Décès']:m.situation==='Décès'?[]:['Réintégration'];
+      if(uncertain(m))operations.splice(0,operations.length,'Confirmation');
+      else if(pendingTransfer(m))operations.splice(0,operations.length,'Mutation');
+      else operations.push('Synchronisation');
+      operations.forEach(type=>{
+        const btn=document.createElement('button');
+        btn.type='button';btn.className='btn secondary';btn.dataset.operation=type;
+        btn.textContent=type==='Synchronisation'?'Synchroniser cette fiche':
+          type==='Mutation'&&pendingTransfer(m)?'Régulariser la mutation':
+          type==='Confirmation'?'Confirmer la situation':type;
+        btn.addEventListener('click',()=>start(type,m));
+        byId('Actions').appendChild(btn);
+      });
+    }
+    const container=byId('Timeline');
+    matching.forEach(h=>container.appendChild(historyItem(h)));
+    if(!matching.length)container.textContent='Aucun mouvement enregistré.';
+  }
+  function field(key,value,required,choices,label){
+    const attrs=' name="'+key+'" id="registryField-'+key+'"'+(required?' required':'');
+    const limit={reason:500,destination:100,adresse:250,email:200}[key]||115;
+    const control=choices?'<select'+attrs+'><option value="">Choisir…</option>'+choices.map(option=>'<option'+(option===value?' selected':'')+'>'+esc(option)+'</option>').join('')+'</select>':
+      '<input'+attrs+' type="'+(types[key]||'text')+'" value="'+esc(value)+'" maxlength="'+limit+'"'+(key==='date'?' min="1900-01-01" max="'+localDate()+'"':'')+'>';
+    return '<label><span>'+esc(label||labels[key])+(required?' *':'')+'</span>'+control+'</label>';
+  }
+  function start(type,m,event,draft={}){
+    if(!canWrite()||busy||m?.ambiguous)return;
+    const creating=type==='Admission',rank=type==='Changement de rang',restore=type==='Réintégration',confirming=type==='Confirmation';
+    const transfer=type==='Mutation'&&pendingTransfer(m);
+    const contact=type==='Coordonnées',sync=type==='Synchronisation',undo=type==='Annulation';
+    const outgoing=['Mutation','Démission','Décès'].includes(type);
+    const needsSector=confirming||(rank||restore)&&!sectors.includes(m?.secteur);
+    const chosen=creating?['nom','prenom','statut',...contactFields]:needsSector?['statut','secteur']:rank||restore?['statut']:contact?contactFields:[];
+    const initial=key=>draft[key]??m?.[key]??'';
+    const fields=chosen.map(key=>{
+      if(key==='statut'){
+        const allowed=rank?statuses.filter(s=>s!==m.statut):statuses;
+        return field(key,draft.statut??(restore||confirming?m.statut:''),true,allowed,rank?'Nouveau rang':'Statut');
+      }
+      if(key==='secteur'){
+        const options=contact&&initial(key)&&!sectors.includes(initial(key))?[...sectors,initial(key)]:sectors;
+        return field(key,initial(key),false,options,'Secteur du 1er en ville');
+      }
+      return field(key,initial(key),key==='nom'||key==='prenom');
+    }).join('');
+    const explanation=event?'Mouvement concerné · '+[event.type,displayDate(event.date)].filter(Boolean).join(' · '):
+      confirming?'Vérifiez l’identité, le statut et le secteur avant de confirmer l’entrée dans le registre des actifs.':
+      transfer?'Régularisez la mutation déjà déclarée uniquement si la Cayenne de destination et la date d’effet sont confirmées.':
+      outgoing?'Cette sortie peut retirer les accès du membre. Vérifiez la date d’effet et les conséquences avant de confirmer.':
+      sync?'Vérifiez les données du registre avant de les reporter dans les listes concernées.':
+      creating?'Pour un jeune, indiquez le secteur du 1er en ville. Les droits du Bureau restent soumis à une validation distincte.':
+      rank?'Le passage au rang de Compagnon conserve les dossiers du 1er en ville.':
+      restore?'Vérifiez le statut de retour. Les droits du Bureau ne sont pas rétablis automatiquement.':
+      'Seuls les champs modifiés seront transmis. Effacer un champ demande sa suppression.';
+    const back=()=>m&&filter!=='history'?openMember(m):returnToDirectory(m?.id);
+    showPanel('<h2>'+esc(type)+(m?' · '+esc(name(m)):'')+'</h2>'+
+      (m?'<p>'+esc(info(m))+'</p>':'')+'<p class="small">'+esc(explanation)+'</p>'+
+      '<form autocomplete="off" id="registryForm"><p class="small">* Champs obligatoires</p><div class="reg-grid">'+
+      field('date',draft.date??(transfer?'':localDate()),true,null,transfer?'Date d’effet confirmée':event?'Date de l’opération':'Date d’effet')+
+      (type==='Mutation'?field('destination',draft.destination??(transfer?m.cayenne:''),true):'')+fields+
+      field('reason',draft.reason,undo,null,undo?'Motif de l’annulation':'Commentaire')+
+      '</div><div class="reg-actions"><button class="btn" type="submit" id="registryPreview">Vérifier avant validation '+Ui.icon('arrow')+'</button></div></form>',
+      back,m&&filter!=='history'?'Retour à la fiche':'Retour au registre');
+    const form=byId('Form');
+    if(creating||needsSector){
+      const updateSector=()=>{
+        const sector=form.elements.secteur;
+        sector.required=statuses.slice(0,3).includes(form.elements.statut.value);
+        sector.parentElement.hidden=!sector.required;
+        sector.previousElementSibling.textContent='Secteur du 1er en ville'+(sector.required?' *':'');
+      };
+      form.elements.statut.addEventListener('change',updateSector);
+      updateSector();
+    }
+    form.addEventListener('submit',e=>{
+      e.preventDefault();
+      if(busy||!canWrite()||!form.isConnected||!form.reportValidity())return;
+      const values=Object.fromEntries(Array.from(new FormData(form),([k,v])=>[k,v.trim()]));
+      if((creating&&(!values.nom||!values.prenom))||(undo&&!values.reason)||(type==='Mutation'&&!values.destination)){
+        notify('Complétez les champs obligatoires.');return;
+      }
+      const payload={type,date:values.date,reason:values.reason,changes:{}};
+      if(m){payload.id=m.id;payload.revision=m.revision;}
+      if(event)payload.eventId=event.id;
+      if(type==='Mutation')payload.destination=values.destination;
+      for(const key of chosen){
+        if(key==='secteur'&&form.elements.secteur.parentElement.hidden)continue;
+        if(values[key]!==String(m?.[key]??'').trim()||restore&&key==='statut'||confirming&&(key==='statut'||values[key]))payload.changes[key]=values[key];
+      }
+      if(contact&&!Object.keys(payload.changes).length){notify('Modifiez au moins un champ avant de continuer.','warning');return;}
+      call('preview',payload,result=>preview(result,payload,m,()=>start(type,m,event,values)));
+    });
+  }
+  function preview(result,payload,m,edit){
+    const blocked=result?.blocked===true||!result?.confirmation;
+    const lines=Object.entries(payload.changes).map(([key,v])=>labels[key]+' · '+(m?(m[key]||'Non renseigné')+' → ':'')+(v||'Effacer'));
+    if(payload.destination)lines.push('Destination · '+payload.destination);
+    if(payload.reason)lines.push('Motif · '+payload.reason);
+    const warnings=Array.isArray(result?.warnings)?result.warnings:[];
+    const impacts=Array.isArray(result?.impacts)?result.impacts:[];
+    const confirmLabel=payload.type==='Annulation'?'Confirmer l’annulation':payload.type==='Relance'?'Relancer les mises à jour':'Confirmer et enregistrer';
+    showPanel('<h2>'+(blocked?'Validation impossible':'Vérification du mouvement')+'</h2>'+
+      '<p><strong>'+esc(payload.type)+' · '+esc(name(m||payload.changes))+'</strong> · '+esc(displayDate(payload.date))+'</p>'+
+      (m?'<p>'+esc(info(m))+'</p>':'')+
+      '<p class="reg-preview">'+esc(result?.summary)+'</p>'+
+      (lines.length?asList(lines):'')+(impacts.length?'<h3>Listes concernées</h3>'+asList(impacts):'')+
+      (warnings.length?'<div class="reg-note"><strong>Points à vérifier</strong>'+asList(warnings)+'</div>':'')+
+      (blocked?'<p>Aucune modification effectuée. Revenez au formulaire pour corriger la saisie ou au registre pour relancer le contrôle.</p>':
+        '<p class="small">Aucune modification avant votre confirmation.</p><div class="reg-actions"><button class="btn" type="button" id="registryConfirm">'+confirmLabel+'</button></div>'),
+      edit,'Modifier la saisie');
+    if(blocked)return;
+    byId('Confirm').addEventListener('click',()=>{
+      if(!canWrite()||busy)return;
+      call('apply',{...payload,confirmation:result.confirmation},response=>{
+        load(response||{message:'Opération transmise. Contrôlez l’historique avant de recommencer.',partial:true});
+        loadMemberAccess();
+      },message=>load({message:message+' Vérifiez l’historique avant de réessayer.',partial:true}));
+    },{once:true});
+  }
+  search.addEventListener('input',renderList);
+  byId('Check').addEventListener('click',()=>load());
+  byId('New').addEventListener('click',()=>start('Admission'));
+  function open(){
+    if(!visible()||loaded||busy)return;
+    if(personal()){load();return;}
+    clear();
+    showPanel('<h2>Accès personnel requis</h2><p>Pour consulter le registre ou saisir un mouvement, reconnectez-vous avec votre accès personnel administrateur du Bureau des compagnons.</p>'+
+      '<div class="reg-actions"><button type="button" class="btn" id="registryLogin">Changer de connexion</button></div>',
+      ()=>showScreen('applications'),'Mes applications');
+    byId('Login').addEventListener('click',lockSession);
+  }
+  return {open,clear};
+})();
+</script>

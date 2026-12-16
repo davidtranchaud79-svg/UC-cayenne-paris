@@ -1,0 +1,204 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+
+const src=readFileSync(new URL('../src/RegistryContacts.gs',import.meta.url),'utf8');
+const heads={
+  'listing 2026':'Actif (1/0)|Statut|Cayenne|Prénom|Nom|Nom de province|Métier|Téléphone|Email|Adresse|Code postal|Ville|N Mat (liaison)|Ordre de classement|N Mat|N Fact',
+  Contacts:'N Mat|N Fact|Nom|Prénom|Statut|Email|Paiement|Type d’envoi|Envoyer|Appel à cotisation envoyé|Relance envoyée|Reçu fiscal envoyé|Template Key|Envoyé le|Erreur|Note|Téléphone|Adresse|Code postal|Ville|Cayenne|Nom de province|Métier|Ordre de classement|Identifiant membre interne|N Fact avant renumérotation',
+  Mouvements:"Date d'effet|N Mat|Nom|Prénom|Mouvement|Ancien statut|Nouveau statut|Cayenne destination|Observations|Traitement|Date de traitement|Email|Erreur de traitement",
+  Archives:'N Mat|Nom|Prénom|Dernier statut|Date de sortie|Motif|Cayenne destination|Observations|Historique - N Mat|Historique - N Fact|Historique - Nom|Historique - Prénom|Historique - Statut|Historique - Email|Historique - Paiement|Historique - Type d’envoi|Historique - Envoyer|Historique - Appel à cotisation envoyé|Historique - Relance envoyée|Historique - Reçu fiscal envoyé|Historique - Template Key|Historique - Envoyé le|Historique - Erreur|Historique - Note|Date de réintégration'
+};
+const m={id:'UC-001',nom:'Martin',prenom:'Léa',statut:'Aspirant',actif:true,email:'lea@example.org',telephone:'0123',cayenne:'Paris',situation:'Actif',contactId:'14'};
+function operation(type,changes={},before=m,id='movement-01'){
+  return {type,before,after:{...before,...changes},id,date:'2027-01-03',fields:Object.keys(changes),destination:type==='Mutation'?'Nice':''};
+}
+const norm=v=>String(v||'').normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const books=new Map();
+const context=vm.createContext({
+  ScriptApp:{getOAuthToken:()=>'FAKE'},
+  UrlFetchApp:{fetch(url,opts){
+    assert.equal(opts.followRedirects,false);
+    const id=new URL(url).pathname.split('/').pop();
+    return {getResponseCode:()=>books.has(id)?200:403,getContentText:()=>JSON.stringify({
+      id,permissions:books.get(id),capabilities:{canEdit:true}
+    })};
+  }},
+  regName_:(n,p)=>norm(n)+'|'+norm(p),regNorm_:norm,
+  regRole_:s=>s?.replace('Compagnons','Compagnon'),
+  regSafe_:s=>typeof s==='string'&&/^[=+@-]/.test(s)?"'"+s:s,
+  regDate_:s=>new Date(s+'T12:00:00Z')
+});
+vm.runInContext(src,context);
+function fixture(permissions=[{type:'user',role:'owner'}]){
+  const id='test-workbook-registry-'+books.size;
+  books.set(id,permissions);
+  const sheets={},writes=[];
+  for(const [name,header] of Object.entries(heads)){
+    const rows=[header.split('|')],notes={},formulas={};
+    const sheet=sheets[name]={rows,notes,formulas,
+      getSheetId:()=>({'listing 2026':922757281,Contacts:1275803827,Mouvements:1930041201,Archives:1930041202}[name]),
+      getLastRow:()=>rows.length,getMaxRows:()=>1000,
+      insertRowsBefore(r,n){writes.push([name,r,'insert']);rows.splice(r-1,0,...Array.from({length:n},()=>[]));},
+      getRange(r,c,h=1,w=1){
+        const vv=(fn)=>Array.from({length:h},(_,i)=>Array.from({length:w},(_,j)=>fn(r+i,c+j)));
+        const get=(i,j)=>rows[i-1]?.[j-1]??'';
+        const formula=(i,j)=>formulas[i+','+j]||(String(get(i,j)).startsWith('=')?get(i,j):'');
+        return {
+          getValues:()=>vv(get),getDisplayValue:()=>String(get(r,c)),
+          getDisplayValues:()=>vv((i,j)=>String(get(i,j))),
+          getFormulas:()=>vv(formula),getFormula:()=>formula(r,c),
+          getNote:()=>notes[r+','+c]||'',
+          setNote(t){writes.push([name,r,c]);notes[r+','+c]=t;return this;},
+          setNumberFormat(){writes.push([name,r,c]);return this;},
+          setValue(v){return this.setValues([[v]]);},setFormula(v){return this.setValue(v);},
+          clearContent(){return this.setValue('');},
+          setValues(arr){
+            writes.push([name,r,c]);assert.equal(arr.length,h);
+            arr.forEach((vals,i)=>{
+              assert.equal(vals.length,w);
+              const row=rows[r-1+i]??=[];
+              vals.forEach((v,j)=>{row[c+j-1]=v;delete formulas[(r+i)+','+(c+j)];});
+            });
+            return this;
+          }
+        };
+      }
+    };
+  }
+  const book={getSheetByName:n=>sheets[n],getId:()=>id};
+  const l=sheets['listing 2026'].rows,c=sheets.Contacts.rows,j=sheets.Mouvements.rows,a=sheets.Archives.rows;
+  l.push([1,'Aspirant','PARIS',m.prenom,m.nom,'','Cuisinière',m.telephone,m.email,'','75000','Paris',14,4,'=XLOOKUP(M2)','=XLOOKUP(M2)'],['=SUM(A2:A2)']);
+  c.push(['1','2026-01',m.nom,m.prenom,'Aspirant',m.email,1,'RECU_FISCAL',1,1,0,1,'=E2&H2','hier','','à conserver','0123','','75000','Paris','PARIS','','Cuisinière',4,14,'2026-14']);
+  for (const [col,ref] of [[3,'E'],[4,'D'],[5,'B'],[6,'I'],[17,'H']])
+    sheets.Contacts.formulas['2,'+col]="=XLOOKUP($Y2;'listing 2026'!$M$2:$M;'listing 2026'!$"+ref+"$2:$"+ref+';"")';
+  return {sheets,writes,l,c,j,a,run:(op,dry=false)=>context.registryContacts_(book,op,dry)};
+}
+
+test('Publipostage • aperçu et changement de rang idempotent sans toucher aux références ni aux envois',()=>{
+  const {run,l,c,j,writes}=fixture(),op=operation('Changement de rang',{statut:'Compagnon'});
+  const initial=c[1].slice(0,23);
+  assert.equal(run(op,true).ok,true);assert.equal(writes.length,0);
+  assert.equal(run(op).ids.contactId,'14');
+  assert.equal(l[1][1],'Compagnons');assert.equal(l[1][13],5);assert.equal(c[1][23],5);
+  assert.deepEqual(c[1].slice(0,23),initial);assert.equal(c[1][25],'2026-14');
+  assert.equal(j[1][6],'Compagnons');assert.equal(j[1][9],'Validé');
+  const n=writes.length;assert.equal(run(op).ok,true);assert.equal(writes.length,n);
+});
+
+test('Publipostage • mutation, archivage et annulation sans perte financière ni remise en file',()=>{
+  const {run,l,c,j,a}=fixture(),op=operation('Mutation',{actif:false,situation:'Mutation',cayenne:'Nice'});
+  assert.equal(run(op).ok,true);assert.equal(l[1][0],0);
+  assert.equal(c[1][8],'');assert.match(c[1][5],/^=IF\(XLOOKUP.*\$A\$2:\$A.*\$I\$2:\$I/);
+  assert.equal(c[1][6],1);assert.equal(c[1][25],'2026-14');assert.equal(c.length,2);
+  assert.equal(a[1][9],'2026-01');assert.equal(a[1][6],'Nice');assert.equal(j[1][4],'Mutation');
+  run(op);assert.equal(a.length,2);assert.equal(j.length,2);
+  const inverse=operation('Annulation',{actif:true,situation:'Actif',cayenne:'Paris'},op.after,'movement-02');
+  assert.equal(run(inverse).ok,true);assert.equal(l[1][0],1);assert.ok(a[1][24]);
+  assert.equal(c[1][8],'');assert.equal(c[1][24],14);assert.equal(j[2][9],'Annulé');
+});
+
+test('Publipostage • identité, numéro interne, courriel, calcul ou schéma incertains bloquent toute écriture',()=>{
+  for(const change of [
+    f=>f.c[1][24]=4, f=>f.c[1][2]='Autre',f=>f.l[1][12]=55,
+    f=>f.l.push([...f.l[1]]), f=>f.c.push([...f.c[1]]),
+    f=>f.l.splice(2,0,[1,'Aspirant','PARIS','Autre','Profil','','','','nouveau@example.org','','','',16]),
+    f=>f.c[0][24]='Lien inconnu', f=>f.sheets.Contacts.formulas['2,6']='=EXTERNE()',
+    f=>f.sheets['listing 2026'].formulas['2,9']='=AUTRE()'
+  ]){
+    const f=fixture();change(f);
+    assert.equal(f.run(operation('Coordonnées',{email:'nouveau@example.org'})).ok,false);
+    assert.equal(f.writes.length,0);
+  }
+});
+
+test('Publipostage • modification limitée aux champs demandés et protection des saisies',()=>{
+  const {run,l,c,sheets}=fixture();
+  const formula=sheets.Contacts.formulas['2,6'];
+  assert.equal(run(operation('Coordonnées',{email:'nouveau@example.org',adresse:'=TEST()'})).ok,true);
+  assert.equal(l[1][8],'nouveau@example.org');assert.equal(l[1][9],"'=TEST()");
+  assert.equal(c[1][17],"'=TEST()");assert.equal(sheets.Contacts.formulas['2,6'],formula);
+  assert.equal(c[1][6],1);assert.equal(c[1][8],1);
+  assert.equal(l[1][6],'Cuisinière');assert.equal(l[1][7],'0123');
+});
+
+test('Publipostage • admission avant le total et liaison en fin de Contacts, aucun envoi',()=>{
+  const {run,l,c,j}=fixture();
+  const op=operation('Admission',{...m,id:'UC-002',contactId:'',nom:'Durand',email:'autre@example.org'},null);
+  const before=c[1].slice();
+  assert.equal(run(op).ids.contactId,'15');assert.equal(l[3][0],'=SUM(A2:A3)');
+  assert.equal(l[2][12],15);assert.equal(c[2][24],15);assert.equal(c[2][8],'');assert.equal(c[2][6],'');
+  assert.match(c[2][2],/XLOOKUP\(\$Y3;.*\$E\$2:\$E/);assert.match(c[2][1],/2026-/);
+  assert.deepEqual(c[1],before);assert.equal(j[1][4],'Nouvelle inscription');
+  assert.equal(run(op).ids.contactId,'15');assert.equal(c.length,3);assert.equal(l.length,4);
+});
+
+test('Publipostage • le visiteur reste dans le suivi sans contact de facturation',()=>{
+  const {run,l,c,j}=fixture();
+  const op=operation('Admission',{...m,id:'UC-002',contactId:'',nom:'Durand',statut:'Visiteur',email:''},null);
+  assert.equal(run(op).ok,true);assert.equal(l[2][0],0);assert.equal(l[2][1],'Visiteur');
+  assert.equal(c.length,2);assert.equal(j[1][6],'');
+});
+
+test('Publipostage • la synchronisation conserve les coordonnées vides du registre et rétablit le contact manquant',()=>{
+  const {run,l,c}=fixture();
+  c.pop();
+  assert.equal(run(operation('Coordonnées',{ville:'Nantes'})).ok,false);
+  assert.equal(run(operation('Synchronisation',{telephone:'',statut:'Compagnon'})).ok,true);
+  assert.equal(l[1][7],'0123');assert.equal(l[1][1],'Compagnons');assert.equal(c[1][24],14);
+});
+
+test('Publipostage • le partage public ou inconnu bloque les nouvelles données, pas la mutation à dater',()=>{
+  for (const permissions of [null,[],[{type:'user',role:'owner'},{type:'anyone',role:'reader'}]]){
+    const f=fixture(permissions);
+    const change=operation('Coordonnées',{email:'confidentiel@example.org'});
+    assert.equal(f.run(change).ok,false);
+    const add=operation('Admission',{...m,id:'UC-002',contactId:'',nom:'Autre',email:''},null);
+    assert.equal(f.run(add).ok,false);
+    assert.equal(f.writes.length,0);
+    const before={...m,actif:false,situation:'Mutation à dater',email:'confidentiel@example.org'};
+    const op=operation('Mutation',{actif:false,situation:'Mutation',cayenne:'Nice'},before);
+    assert.equal(f.run(op).ok,true);
+    assert.equal(f.l[1][0],0);
+    assert.equal(f.j[1][11],m.email);
+    assert.equal(f.j[1][7],'Nice');
+  }
+});
+test('Publipostage • une fiche à confirmer ne déclenche pas une sortie. La confirmation seule active le contact.',()=>{
+  const f=fixture(null);
+  f.l[1][0]=0;
+  f.c.pop();
+  const before={...m,actif:false,situation:'À confirmer'};
+  assert.equal(f.run(operation('Coordonnées',{telephone:'0100'},before)).ok,false);
+  assert.equal(f.writes.length,0);
+  assert.equal(f.run(operation('Confirmation',{actif:true,situation:'Actif'},before)).ok,true);
+  assert.equal(f.l[1][0],1);assert.equal(f.c[1][24],14);assert.equal(f.c[1][8],'');
+});
+
+test('Publipostage • réexécution après interruption avant le journal sans doubler une archive',()=>{
+  const {sheets,run,a,j,c,l}=fixture();
+  const op=operation('Démission',{actif:false,situation:'Démission'});
+  const range=sheets.Mouvements.getRange;
+  sheets.Mouvements.getRange=(...args)=>{
+    if(args[0]===2)throw Error('Interruption simulée');
+    return range(...args);
+  };
+  assert.throws(()=>run(op),/Interruption/);
+  assert.equal(l[1][0],0);assert.equal(c[1][8],'');assert.equal(a.length,2);
+  sheets.Mouvements.getRange=range;
+  assert.equal(run(op).ok,true);assert.equal(j.length,2);assert.equal(a.length,2);
+});
+
+test('Publipostage • réintégration historique avec reprise des indicateurs de paiement, sans envoi',()=>{
+  const {run,l,c,a}=fixture();
+  const exit=operation('Démission',{actif:false,situation:'Démission'});
+  assert.equal(run(exit).ok,true);
+  c.pop(); // Ancien fonctionnement du classeur, contact supprimé après archivage.
+  const back=operation('Réintégration',{actif:true,situation:'Actif'},exit.after,'movement-02');
+  assert.equal(run(back).ok,true);assert.equal(c.length,2);
+  assert.equal(l[1][0],1);assert.equal(c[1][24],14);
+  assert.equal(c[1][6],1);assert.equal(c[1][9],1);assert.equal(c[1][11],1);
+  assert.equal(c[1][8],'');assert.equal(c[1][25],'2026-01');assert.ok(a[1][24]);
+  assert.equal(run(back).ok,true);assert.equal(c.length,2);
+});

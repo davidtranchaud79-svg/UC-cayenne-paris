@@ -90,9 +90,14 @@
               <div class="hub-group-head"><div class="hub-group-icon" aria-hidden="true"><span data-icon="users"></span></div><div><span class="hub-group-eyebrow">01 · Gestion associative</span><h3 id="hub-quotidien-title">Vie de la Cayenne</h3><p>Membres, réunions, agapes et documents officiels.</p></div></div>
               <div class="hub-cards"><button type="button" class="hub-app-card" data-hub-card data-hub-search="Événements et présences Créer les réunions, suivre les inscriptions et le pointage. reunions presence excuses événements pointage" id="hubEvents" data-go="events" data-access-module="presences"><span class="hub-app-icon" aria-hidden="true"><span data-icon="calendar"></span></span><span class="hub-app-text"><strong>Événements et présences</strong><span>Créer les réunions, suivre les inscriptions et le pointage.</span></span><span class="hub-app-go" aria-hidden="true"><span data-icon="arrow"></span></span></button>
               <button type="button" class="hub-app-card" data-hub-card data-hub-search="Organisation des agapes Menus, repas, bénévoles et préparation du lundi. agapes repas menu bénévoles lundi" id="hubAgapes" data-go="agapes" data-access-module="agapes"><span class="hub-app-icon" aria-hidden="true"><span data-icon="heart"></span></span><span class="hub-app-text"><strong>Organisation des agapes</strong><span>Menus, repas, bénévoles et préparation du lundi.</span></span><span class="hub-app-go" aria-hidden="true"><span data-icon="arrow"></span></span></button>
+              <button type="button" id="hubRegistry" class="hub-app-card hub-app-featured" data-hub-card data-bureau-administrator data-hub-search="Registre des membres admission saisie mouvements mutation rang départ démission décès coordonnées réintégration historique archives anomalies synchronisation listing DG 1er en ville premier en ville jeunes" data-go="registre">
+                <span class="hub-app-icon" aria-hidden="true"><span data-icon="users"></span></span>
+                <span class="hub-app-text"><strong>Registre des membres</strong><span>Saisir les mouvements et contrôler les listes, dont le 1er en ville.</span></span>
+                <span class="hub-app-go" aria-hidden="true"><span data-icon="arrow"></span></span>
+              </button>
               <button type="button" class="hub-app-card" data-hub-card data-hub-search="Membres et mots de passe Ajouter un membre, gérer les codes et les accès personnels. membres listing gestion mots de passe compte" id="hubMembers" data-go="member-management" data-bureau-administrator><span class="hub-app-icon" aria-hidden="true"><span data-icon="users"></span></span><span class="hub-app-text"><strong>Membres et mots de passe</strong><span>Ajouter un membre, gérer les codes et les accès personnels.</span></span><span class="hub-app-go" aria-hidden="true"><span data-icon="arrow"></span></span></button>
               <button type="button" class="hub-app-card" data-hub-card data-hub-search="Listing et publipostage Contacts, factures et mouvements des membres. publipostage contacts mouvement membres facture" data-go="listing-publipostage" data-access-module="contacts"><span class="hub-app-icon" aria-hidden="true"><span data-icon="file"></span></span><span class="hub-app-text"><strong>Listing et publipostage</strong><span>Répertoire HTML consultable, sans modifier les données.</span></span><span class="hub-app-go" aria-hidden="true"><span data-icon="arrow"></span></span></button>
-              <a class="hub-app-card" data-hub-card data-hub-search="Gestion des mouvements démissions mutations compagnon publipostage html" href="https://script.google.com/macros/s/AKfycbzizmUyykmBOBCxqFS2a2DHduPYVp44oeudXclyTrE-Zny0o5A0MXec5kbw20JfsXwo/exec" target="_blank" rel="noopener noreferrer" aria-label="Ouvrir l’interface HTML de gestion des mouvements" data-access-module="mouvements" data-access-mode="open" data-bureau-launch="mouvements"><span class="hub-app-icon" aria-hidden="true"><span data-icon="file"></span></span><span class="hub-app-text"><strong>Gestion des mouvements</strong><span>Interface HTML dédiée aux mouvements et évolutions du listing.</span></span><span class="hub-app-go" aria-hidden="true"><span data-icon="external"></span></span></a>
+              <a class="hub-app-card" data-hub-card data-hub-search="Gestion des mouvements démissions mutations compagnon publipostage html" href="https://script.google.com/macros/s/AKfycbzizmUyykmBOBCxqFS2a2DHduPYVp44oeudXclyTrE-Zny0o5A0MXec5kbw20JfsXwo/exec" target="_blank" rel="noopener noreferrer" aria-label="Ouvrir l’interface HTML de gestion des mouvements" data-access-module="mouvements" data-access-mode="open" data-bureau-launch="mouvements"><span class="hub-app-icon" aria-hidden="true"><span data-icon="file"></span></span><span class="hub-app-text"><strong>Mouvements du publipostage</strong><span>Outil du publipostage. Pour mettre à jour plusieurs listes, utilisez le registre.</span></span><span class="hub-app-go" aria-hidden="true"><span data-icon="external"></span></span></a>
               <button type="button" class="hub-app-card" data-hub-card data-hub-search="Listing DG 2027 Situation des compagnons, mutations et démissions. dg listing 2027 mutation" data-go="listing-dg" data-access-module="listing_dg"><span class="hub-app-icon" aria-hidden="true"><span data-icon="sheet"></span></span><span class="hub-app-text"><strong>Listing DG 2027</strong><span>Consultation HTML des statuts, métiers et mouvements.</span></span><span class="hub-app-go" aria-hidden="true"><span data-icon="arrow"></span></span></button></div>
             </section>
             <section class="hub-group" data-hub-group aria-labelledby="hub-finances-title">
@@ -136,7 +141,7 @@
           <div class="directory-controls"><label class="sr-only" for="bureauContactsSearch">Rechercher un membre</label><input id="bureauContactsSearch" type="search" autocomplete="off" placeholder="Nom, prénom, statut ou e-mail"><button id="bureauContactsReload" type="button" class="btn secondary">Actualiser</button></div>
           <p id="bureauContactsStatus" class="small" role="status" aria-live="polite">Ouvrez votre session pour consulter le répertoire.</p>
           <div id="bureauContactsRows" class="directory-cards"></div>
-          <div class="directory-bottom"><a class="btn secondary" href="https://script.google.com/macros/s/AKfycbzizmUyykmBOBCxqFS2a2DHduPYVp44oeudXclyTrE-Zny0o5A0MXec5kbw20JfsXwo/exec" target="_blank" rel="noopener noreferrer" data-access-module="mouvements" data-access-mode="open" data-bureau-launch="mouvements">Ouvrir la gestion HTML des mouvements <span data-icon="external"></span></a></div>
+          <div class="directory-bottom"><button type="button" class="btn" data-go="registre" hidden>Registre des membres</button> <a class="btn secondary" href="https://script.google.com/macros/s/AKfycbzizmUyykmBOBCxqFS2a2DHduPYVp44oeudXclyTrE-Zny0o5A0MXec5kbw20JfsXwo/exec" target="_blank" rel="noopener noreferrer" data-access-module="mouvements" data-access-mode="open" data-bureau-launch="mouvements">Ouvrir la gestion HTML des mouvements <span data-icon="external"></span></a></div>
         </div>
       </section>
       <section id="screen-listing-dg" class="screen" aria-label="Répertoire HTML DG 2027">
@@ -145,7 +150,7 @@
           <div class="directory-controls"><label class="sr-only" for="bureauDgSearch">Rechercher dans le listing DG</label><input id="bureauDgSearch" type="search" autocomplete="off" placeholder="Nom, statut, métier ou situation"><button id="bureauDgReload" type="button" class="btn secondary">Actualiser</button></div>
           <p id="bureauDgStatus" class="small" role="status" aria-live="polite">Ouvrez votre session pour consulter le listing.</p>
           <div id="bureauDgRows" class="directory-cards"></div>
-          <p class="small">Les évolutions de statut, mutations, démissions ou décès sont à confirmer avant toute écriture dans le listing DG.</p>
+          <button type="button" class="btn secondary" data-go="registre" hidden>Registre des membres</button>
         </div>
       </section>
       <section id="screen-dashboard" class="screen" aria-label="Vue d’ensemble">
@@ -200,7 +205,7 @@
       <section id="screen-member-management" class="screen" aria-label="Ajouter, modifier ou supprimer un membre">
         <div id="memberManagementLocked" class="empty"><strong>Gestion réservée au bureau</strong><p>Ouvrez l’espace bureau avec votre code pour ajouter un membre ou gérer son départ.</p></div>
         <div class="access-management" id="memberAccessPanel" hidden>
-          <div class="section-head"><div><h2>Ajouter et gérer les membres</h2><p>Fiche, code personnel et accès au suivi des présences.</p></div><button id="sendAllAccessCodes" class="btn" type="button" data-protected disabled><span data-icon="arrow"></span>Envoyer tous les codes d’accès</button></div>
+          <div class="section-head"><div><h2>Ajouter et gérer les membres</h2><p>Accès au suivi des présences. Pour une admission ou un départ, utilisez le registre.</p><button class="btn secondary" type="button" data-go="registre" hidden>Registre des membres</button></div><button id="sendAllAccessCodes" class="btn" type="button" data-protected disabled><span data-icon="arrow"></span>Envoyer tous les codes d’accès</button></div>
           <p class="small muted">Lorsqu’un code est créé ou remplacé, il est envoyé automatiquement au membre si son adresse email est valide. L’envoi global remplace uniquement les codes temporaires ; les mots de passe personnels déjà choisis sont conservés.</p>
           <div id="accessNotice" class="notice" role="status" hidden></div>
           <div id="bulkAccessSummary" class="notice" role="status" hidden></div>
@@ -293,6 +298,9 @@
           <div class="panel panel-pad" id="integrationComparison" hidden><h3>Rapprochement Listing → Présences</h3><p id="integrationComparisonSummary"></p><div id="integrationComparisonDetails"></div></div>
         </div>
       </section>
+      <section id="screen-registre" class="screen" aria-label="Registre des membres" data-registry-state="<?= registryState ?>">
+        <?!= include('RegistryUI'); ?>
+      </section>
       <?!= include('BureauAccess'); ?>
       <?!= include('AgapesAdmin'); ?>
       <?!= include('DeviceHelp'); ?>
@@ -302,8 +310,8 @@
   <?!= include('AdminTools'); ?>
   <?!= include('BureauAccessJs'); ?>
   <script>
-  const initialAdminScreen=location.hash==='#member-management'?'member-management':location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#past'?'past':location.hash==='#agapes'?'agapes':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':location.hash==='#integrations'?'integrations':location.hash==='#dashboard'?'dashboard':location.hash==='#listing-publipostage'?'listing-publipostage':location.hash==='#listing-dg'?'listing-dg':location.hash==='#access-admin'?'access-admin':'applications';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false,bureauAuth:{personal:false,administrator:false,actor:'',key:'',modules:{}}};
-  const titles={'access-admin':['Administration des accès','Attribuez à chaque personne ses droits et son code personnel.'],applications:['Mes applications','Tous les outils de gestion du Bureau des compagnons.'],dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],past:['Événements passés','Retrouvez les présences enregistrées et préparez vos comptes rendus.'],agapes:['Organisation des agapes','Menus, bénévoles et travail du lundi dès 18 h.'],members:['Les membres','Un suivi lisible, personne par personne.'],'member-management':['Ajouter / supprimer un membre','Gérez les fiches et les accès des membres de la Cayenne.'], 'listing-publipostage':['Contacts du publipostage','Répertoire HTML en lecture seule.'], 'listing-dg':['Listing DG 2027','Répertoire HTML en lecture seule.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],integrations:['Pilotage des applications','Contrôle des classeurs, raccordements et points à corriger.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
+  const initialAdminScreen=location.hash==='#registre'?'registre':location.hash==='#member-management'?'member-management':location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#past'?'past':location.hash==='#agapes'?'agapes':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':location.hash==='#integrations'?'integrations':location.hash==='#dashboard'?'dashboard':location.hash==='#listing-publipostage'?'listing-publipostage':location.hash==='#listing-dg'?'listing-dg':location.hash==='#access-admin'?'access-admin':'applications';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false,bureauAuth:{personal:false,administrator:false,actor:'',key:'',modules:{}}};
+  const titles={registre:['Registre des membres','Enregistrez une seule fois les mouvements de la Cayenne.'],'access-admin':['Administration des accès','Attribuez à chaque personne ses droits et son code personnel.'],applications:['Mes applications','Tous les outils de gestion du Bureau des compagnons.'],dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],past:['Événements passés','Retrouvez les présences enregistrées et préparez vos comptes rendus.'],agapes:['Organisation des agapes','Menus, bénévoles et travail du lundi dès 18 h.'],members:['Les membres','Un suivi lisible, personne par personne.'],'member-management':['Ajouter / supprimer un membre','Gérez les fiches et les accès des membres de la Cayenne.'], 'listing-publipostage':['Contacts du publipostage','Répertoire HTML en lecture seule.'], 'listing-dg':['Listing DG 2027','Répertoire HTML en lecture seule.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],integrations:['Pilotage des applications','Contrôle des classeurs, raccordements et points à corriger.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
   Ui.mountIcons();
   let attendanceRoster=null, attendanceRequest=0;
   // Les statistiques et données métier conservent toute l’année. Seules les listes sont filtrées.
@@ -700,6 +708,8 @@
     if(!titles[screen])return;
     if(state.token&&!bureauScreenAllowed(screen)){Ui.notice('adminNotice','Cette fonction n’est pas autorisée pour votre profil.');return;}
     if(screen==='access-admin'&&!isBureauAdministrator()){Ui.notice('adminNotice','Connectez-vous avec un accès administrateur pour gérer les profils.');return;}
+    if(screen==='registre'&&!isBureauAdministrator())return;
+    if(state.currentScreen==='registre'&&screen!=='registre')MemberRegistryUI.clear();
     if(state.currentScreen==='access-admin'&&screen!=='access-admin')clearBureauAccessAdmin();
     state.currentScreen=screen;
     try{history.replaceState(null,'','#'+screen);}catch(_){/* La navigation reste locale si le navigateur refuse l’historique. */}
@@ -707,9 +717,10 @@
     document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.screen===screen;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
     document.getElementById('screenTitle').textContent=titles[screen][0];document.getElementById('screenSubtitle').textContent=titles[screen][1];document.getElementById('breadcrumbTitle').textContent=titles[screen][0];
     document.getElementById('openNewMember').hidden=!['members','member-management'].includes(screen);
-    document.getElementById('headerNewEvent').hidden=['applications','past','members','member-management','integrations','settings','access-admin'].includes(screen);
+    document.getElementById('headerNewEvent').hidden=['applications','past','members','member-management','integrations','settings','access-admin','registre'].includes(screen);
     if(screen==='past')renderPastEvents();
     if(screen==='settings'&&isBureauAdministrator()){loadYouthProfiles();loadBureauTestStatus();}
+    if(screen==='registre')MemberRegistryUI.open();
     if(screen==='access-admin'&&isBureauAdministrator())loadBureauAccessAdmin();
     if(screen==='agapes'&&bureauCan('agapes')&&window.agapesAdminLoad)window.agapesAdminLoad();
     if(screen==='integrations'&&bureauCan('integrations'))loadIntegrations();
@@ -771,6 +782,7 @@
       .addEventListener('click',()=>loadBureauDirectory(screen));
   });
   function clearBureauDirectories(){
+    MemberRegistryUI.clear();
     for(const cfg of Object.values(bureauDirectoryConfig)){
       bureauDirectoryRequests[cfg.kind]++;
       bureauDirectoryCache[cfg.kind]=null;
@@ -842,7 +854,7 @@
       prepareBureauLinks();
       document.getElementById('adminPin').value='';document.getElementById('adminEmail').value='';
       const requestedView=document.body.dataset.bureauView;
-      if(['access-admin','agapes','integrations','past'].includes(requestedView)&&bureauScreenAllowed(requestedView))state.currentScreen=requestedView;
+      if(['access-admin','agapes','integrations','past','registre'].includes(requestedView)&&bureauScreenAllowed(requestedView))state.currentScreen=requestedView;
       if(!bureauScreenAllowed(state.currentScreen))state.currentScreen='applications';
       if(isBureauAdministrator()){loadDashboard();loadMemberAccess();loadBureauCodeSecurity();}
       else{openLimitedBureau();if(bureauCan('presences'))loadDashboard();}

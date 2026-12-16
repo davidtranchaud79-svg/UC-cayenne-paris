@@ -16,7 +16,7 @@ test('le Bureau propose les applications en première page après identification
   assert.match(html,/id="bureauModuleSearch"/);
   assert.equal((html.match(/data-hub-group/g)||[]).filter(Boolean).length>=5,true);
   assert.match(html,/data-go="access-admin"/);
-  assert.equal((html.match(/<[^>]+ data-hub-card /g)||[]).length,23);
+  assert.equal((html.match(/<[^>]+ data-hub-card /g)||[]).length,24);
   assert.equal((html.match(/data-bureau-launch="premier_en_ville"/g)||[]).length,1);
 });
 

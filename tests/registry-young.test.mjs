@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+
+const source=readFileSync(new URL('../src/RegistryYoung.gs',import.meta.url),'utf8');
+const headers=['ID jeune','Secteur','Nom','Prénom','Métier','Statut','Province','Date admission','Parrain','N° adhérent','Email','Téléphone','Entrée / visite Union','Entreprise','Adresse entreprise','Chef ou responsable','Bureau des jeunes','Situation','Dernière mise à jour','Version','Ordre automatique des jeunes (technique)'];
+const person={id:'UC-123',nom:'Martin',prenom:'Andréa',metier:'Charpentier',province:'',statut:'Aspirant',actif:true,
+  secteur:'Bâtiment',jeune:true,cayenne:'Paris',situation:'Actif',email:'a@example.test',telephone:'0123456789',youngId:'J-2020-001',contactId:'25'};
+const initial=[person.youngId,person.secteur,person.nom,person.prenom,person.metier,person.statut,'','2020-01-01','P','N',
+  person.email,person.telephone,'M','N','O','P','Oui','Confirmé','2025-01-01',6,35];
+const op=(type,changes,before=person)=>({id:'m-1',actor:'test',date:'2026-12-01',type,before,after:{...before,...changes},fields:Object.keys(changes)});
+function fixture(empty=false){
+  const grid=[[...headers]],links=[['ID jeune','N Mat listing','Base listing JSON','Base suivi JSON']];
+  if (!empty) {grid.push([...initial]);links.push([person.youngId,25,'original','original']);}
+  const writes=[],formulas=new Set();
+  function sheet(data){
+    return {
+      getLastRow:()=>data.length,getMaxRows:()=>1000,
+      getRange(r,c,h=1,w=1){
+        const map=f=>Array.from({length:h},(_,i)=>Array.from({length:w},(_,j)=>f(r+i-1,c+j-1)));
+        return {
+          getDisplayValues:()=>map((i,j)=>String(data[i]?.[j]??'')),
+          getDisplayValue:()=>String(data[r-1]?.[c-1]??''),
+          getFormulas:()=>map((i,j)=>formulas.has(j+1)?'=1':''),
+          setValues(rows){
+            writes.push({r,c,h,w});
+            assert.equal(rows.length,h);
+            map((i,j)=>{
+              const value=rows[i-r+1][j-c+1];
+              assert.ok(value!=null);
+              assert.doesNotMatch(String(value),/^=/);
+              (data[i]??=[])[j]=value;
+            });
+          }
+        };
+      }
+    };
+  }
+  const book={getSheetByName(name){
+    if (name==='Jeunes')return sheet(grid);
+    if (name==='Liaison publipostage')return sheet(links);
+    throw Error('Aucun accès autorisé à '+name);
+  }};
+  const regNorm_=v=>String(v||'').normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const ctx=vm.createContext({
+    regNorm_,regName_:(nom,prenom)=>regNorm_(nom)+'|'+regNorm_(prenom),
+    regSafe_:v=>typeof v==='string'&&v.startsWith('=')?"'"+v:v,
+    regRole_:s=>s==='Vétéran'?'Compagnon vétéran':s, regDate_:s=>new Date(s+'T12:00:00Z')
+  });
+  vm.runInContext(source,ctx);
+  return {grid,links,formulas,writes,apply:(operation,preview=false)=>ctx.registryYoung_(book,operation,preview)};
+}
+
+test('1er en ville · passage Compagnon, historique conservé, rejeu et annulation',()=>{
+  const {grid,writes,apply,links}=fixture();
+  const passage=op('Changement de rang',{statut:'Compagnon',jeune:false});
+  assert.equal(apply(passage,true).ok,true);
+  assert.equal(writes.length,0);
+  assert.equal(apply(passage).ids.youngId,person.youngId);
+  assert.equal(grid[1][5],'Compagnon');
+  assert.equal(grid[1][17],'Archivé — Compagnon');
+  assert.equal(grid[1][19],7);
+  const count=writes.length;
+  assert.equal(apply(passage).ok,true);
+  assert.equal(writes.length,count);
+  assert.ok(apply(op('Annulation',{statut:'Aspirant',jeune:true},passage.after)).ok);
+  assert.equal(grid[1][19],8);
+  assert.equal(grid[1][17],'Confirmé');
+  for(let i=0;i<initial.length;i++) if(i!==18&&i!==19)assert.equal(grid[1][i],initial[i]);
+  assert.deepEqual(links[1],[person.youngId,25,'original','original']);
+});
+
+test('1er en ville · départ, réintégration de la même fiche et aucune suppression',()=>{
+  for (const type of ['Mutation','Décès','Démission']) {
+    const {apply,grid}=fixture();
+    const out=op(type,{actif:false,jeune:false,situation:type});
+    assert.ok(apply(out).ok);
+    assert.equal(grid[1][17],'Archivé — retrait');
+    assert.equal(grid[1][5],initial[5]);
+    assert.equal(apply(op('Coordonnées',{telephone:'0102030405'})).ok,false);
+    assert.ok(apply(op('Réintégration',{statut:'Sociétaire',actif:true,jeune:true,situation:'Actif'},out.after)).ok);
+    assert.equal(grid.length,2);
+    assert.equal(grid[1][17],'Confirmé');
+    assert.equal(grid[1][5],'Sociétaire');
+    assert.equal(grid[1][0],initial[0]);
+  }
+});
+
+test('1er en ville · admission, identifiant stable et liaison différée sans doublons',()=>{
+  const {grid,writes,apply,links}=fixture(true);
+  const admission=op('Admission',{...person,youngId:'',contactId:'',statut:'Visiteur',metier:'=3+8'},null);
+  assert.ok(apply(admission,true).ok);
+  assert.equal(writes.length,0);
+  const entry=apply(admission);
+  assert.ok(entry.ok);
+  assert.equal(grid[1][0],entry.ids.youngId);
+  assert.equal(grid[1][4],"'=3+8");
+  assert.equal(grid[1][5],'Visiteur');
+  assert.equal(grid[1][7].toISOString(),'2026-12-01T12:00:00.000Z');
+  assert.equal(grid[1][19],1);
+  assert.equal(links.length,1);
+  admission.after.contactId='134';
+  assert.ok(apply(admission).ok);
+  assert.ok(apply(admission).ok);
+  assert.deepEqual(links[1],[entry.ids.youngId,134]);
+  assert.equal(links.length,2);
+  assert.equal(grid.length,2);
+  assert.equal(writes.length,2);
+  const cancel=op('Annulation',{actif:false,jeune:false},admission.after);
+  assert.ok(apply(cancel).ok);
+  assert.equal(grid[1][17],'Archivé — retrait');
+});
+
+test('1er en ville · vérification du secteur et ambiguïtés sans écriture',()=>{
+  const fresh=fixture(true);
+  assert.equal(fresh.apply(op('Admission',{...person,youngId:'',secteur:'Autre'},null)).ok,false);
+  assert.equal(fresh.apply(op('Synchronisation',{})).ok,false);
+  assert.equal(fresh.writes.length,0);
+  for(const mutate of [
+    f=>f.grid[0][17]='Mauvaise colonne',
+    f=>f.grid.push([...initial]),
+    f=>f.links[1][1]=77,
+    f=>f.grid[1][0]='J-écrasé',
+    f=>f.grid[1][2]='Autre nom',
+    f=>f.grid[1][5]='Visiteur',
+    f=>f.formulas.add(6),
+    f=>f.grid[1][19]='inconnu'
+  ]) {
+    const f=fixture();mutate(f);
+    assert.equal(f.apply(op('Changement de rang',{statut:'Sociétaire'})).ok,false);
+    assert.equal(f.writes.length,0);
+  }
+});
+
+test('1er en ville · seules les coordonnées demandées changent, préservation des écarts',()=>{
+  const {apply,grid,writes}=fixture();
+  grid[1][5]='Sociétaire';grid[1][17]='Situation à confirmer';
+  grid[1][10]='autre@example.test';grid[1][6]='Province conservée';
+  assert.equal(apply(op('Coordonnées',{email:'misajour@example.test'})).ok,false);
+  assert.equal(writes.length,0);
+  assert.equal(apply(op('Coordonnées',{telephone:'0100000000'})).ok,true);
+  assert.equal(grid[1][5],'Sociétaire');
+  assert.equal(grid[1][17],'Situation à confirmer');
+  assert.equal(grid[1][10],'autre@example.test');
+  assert.equal(grid[1][11],'0100000000');
+  assert.ok(apply(op('Synchronisation',{})).ok);
+  assert.equal(grid[1][5],'Aspirant');
+  assert.equal(grid[1][6],'Province conservée');
+  assert.equal(grid[1][10],person.email);
+  assert.equal(grid[1][17],'Confirmé');
+});
+
+test('1er en ville · confirmer un dossier en attente puis annuler sans le classer en départ',()=>{
+  const f=fixture();
+  f.grid[1][17]='Situation à confirmer';
+  const review={...person,situation:'À confirmer',actif:false,jeune:false,suiviJeune:true};
+  const confirm=op('Confirmation',{actif:true,jeune:true,situation:'Actif'},review);
+  assert.ok(f.apply(confirm).ok);
+  assert.equal(f.grid[1][17],'Confirmé');
+  const cancel=op('Annulation',{actif:false,jeune:false,situation:'À confirmer'},confirm.after);
+  assert.ok(f.apply(cancel).ok);
+  assert.equal(f.grid[1][17],'Situation à confirmer');
+  assert.equal(f.grid.length,2);
+});
+
+test('1er en ville · une légère variante du nom exige les deux liens et les coordonnées concordantes',()=>{
+  const move=op('Changement de rang',{statut:'Sociétaire'});
+  for(const reset of [f=>f.links.pop(),f=>f.grid[1][10]='autre@example.test',f=>f.grid[1][11]='']) {
+    const f=fixture();
+    f.grid[1][2]='Martins';reset(f);
+    assert.equal(f.apply(move).ok,false);
+    assert.equal(f.writes.length,0);
+  }
+  const f=fixture();
+  f.grid[1][2]='Martins';
+  assert.ok(f.apply(move).ok);
+  assert.equal(f.grid[1][2],'Martins');
+  assert.equal(f.grid[1][5],'Sociétaire');
+});

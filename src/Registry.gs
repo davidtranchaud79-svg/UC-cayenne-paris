@@ -1,0 +1,275 @@
+// Registre privé. Les feuilles d'origine ne font autorité ni sur les droits ni sur les mouvements.
+// Seul le journal du registre est rejoué. Les vues peuvent être reconstruites après interruption.
+let regStage_='Start';
+const REG_SOURCES_ = {
+  presence:['Présences et excuses','7916776b1409984de44d0736b2e353d42f8d904fd10b3997b37060d84b46ff18'],
+  contacts:['Listing et publipostage','ea0c471ad8205023086375cd077b77d4f599423abc1004eb258fdcb0d92a8a94'],
+  young:['Suivi 1er en ville','03ec9dbfb648818866351a451dcf2d8a39263ac59c5bcc94038ff9be6e45aeca'],
+  dg:['Listing DG 2027','8078c39ce47d9120dcd128f4a91d766adbf521c372f2ae7ff01a9cb76e0baf83'],
+  external:['Listing externe 2027','4f46f5d6025a9ed0316fa88bfc4f8ac48a9cbea10d37c4f09e9354b9efe6faa3']
+};
+const REG_ROLES_=['Visiteur','Sociétaire','Aspirant','Compagnon','Compagnon vétéran','Mère / Dh'];
+const REG_COORDS_=['email','telephone','adresse','cp','ville','metier','secteur','province'];
+const REG_NAMES_={presence:'Présences et bureaux',contacts:'Listing et contacts',young:'1er en ville',dg:'DG 2027',external:'Liste externe 2027'};
+function regUuid_(){return Utilities.getUuid();}
+function regNorm_(s){return clean_(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');}
+function regName_(nom,prenom){return regNorm_(nom)+'|'+regNorm_(prenom);}
+function regRole_(s){
+  const n=regNorm_(s).replace(/^COMPAGNONS/,'COMPAGNON');
+  if(['MERE','MEREDH','DAMEHOTESSE'].includes(n))return 'Mère / Dh';
+  if(n==='VETERAN')return 'Compagnon vétéran';
+  return REG_ROLES_.find(x=>regNorm_(x)===n)||clean_(s);
+}
+function regSafe_(s){return typeof s==='string'&&/^[\s]*[=+@'-]/.test(s)?"'"+s:s;}
+function regDate_(iso){return Utilities.parseDate(iso+' 12:00','Europe/Paris','yyyy-MM-dd HH:mm');}
+function regDay_(date){return Utilities.formatDate(date||new Date(),'Europe/Paris','yyyy-MM-dd');}
+function regProp_(){return PropertiesService.getScriptProperties();}
+function regKey_(n){return 'uc.registry.v1.'+n;}
+function regGet_(n){return regProp_().getProperty(regKey_(n))||'';}
+function regSet_(n,v){regProp_().setProperty(regKey_(n),String(v));}
+function regAuth_(token){
+  const s=assertAdmin_(token);
+  if(!s||s.administrator!==true||s.test||!s.personal||!s.key)throw new Error('Utilisez votre accès personnel administrateur du Bureau des compagnons.');
+  return s;
+}
+function regBooks_(){
+  const cfg=getSpreadsheet_().getSheetByName('INTEGRATIONS_CAYENNE').getRange(2,1,1,2).getDisplayValues()[0];
+  if(cfg[0]!=='REGISTRE_PRIVE'||accessHash_(cfg[1])!=='15f5246978c9e07e1a6c0ec5e6483cfb0f7878ce087bcdce56ce289d1d51f026')
+    throw new Error('Le registre privé des applications doit être vérifié.');
+  const sheet=SpreadsheetApp.openById(cfg[1]).getSheetByName('INTEGRATIONS_CAYENNE');
+  const rows=sheet.getRange(2,1,Math.min(50,sheet.getLastRow()-1),2).getDisplayValues();
+  const books={};
+  Object.keys(REG_SOURCES_).forEach(function(k){
+    const src=REG_SOURCES_[k],hits=rows.filter(r=>r[0]===src[0]);
+    if(hits.length!==1||accessHash_(hits[0][1])!==src[1])return;
+    try{books[k]=k==='presence'?getSpreadsheet_():SpreadsheetApp.openById(hits[0][1]);}catch(_){}
+  });
+  return books;
+}
+function regReadSource_(book,tab,gid,header,groups,expected){
+  const sheet=book&&book.getSheetByName(tab);
+  if(!sheet||sheet.getSheetId()!==gid)throw new Error('Source non reconnue');
+  const n=sheet.getLastRow()-header;
+  if(n<0||n>2500)throw new Error('Taille de source inattendue');
+  const rows=Array.from({length:n},()=>[]),head=[];
+  groups.forEach(function(g){
+    const values=sheet.getRange(header,g[0],n+1,g[1]).getDisplayValues();
+    values.forEach((v,i)=>v.forEach((cell,j)=>{(i?rows[i-1]:head)[g[0]-1+j]=clean_(cell);}));
+  });
+  if(Object.keys(expected).some(i=>head[i]!==expected[i]))throw new Error('En-têtes modifiés');
+  return rows;
+}
+function regData_(books){
+  // Pas d'entretiens, de notes, de colonnes de paiement ou de secrets d'accès.
+  const data={missing:[]};
+  const source=function(field,k,tab,gid,header,groups,cols){
+    try{data[field]=regReadSource_(books[k],tab,gid,header,groups,cols);}
+    catch(_){data[field]=[];data.missing.push(tab+' ('+REG_NAMES_[k]+')');}
+  };
+  source('presence','presence','MEMBRES',101001,3,[[1,7],[9,1]],{0:'Nom',1:'Prenom',2:'Statut',6:'Actif',8:'ID_Membre'});
+  source('listing','contacts','listing 2026',922757281,1,[[1,13]],{0:'Actif (1/0)',3:'Prénom',4:'Nom',12:'N Mat (liaison)'});
+  source('contacts','contacts','Contacts',1275803827,1,[[3,4],[17,9]],{2:'Nom',3:'Prénom',24:'Identifiant membre interne'});
+  source('young','young','Jeunes',6400102,1,[[1,7],[11,2],[18,1]],{0:'ID jeune',2:'Nom',3:'Prénom',5:'Statut',17:'Situation'});
+  source('links','young','Liaison publipostage',1606318393,1,[[1,2]],{0:'ID jeune',1:'N Mat listing'});
+  source('dg','dg','listing 2027 dg',188426246,6,[[2,11]],{1:'Nom',2:'Prénom',4:'Situation 2027'});
+  source('moves','dg','Mouvements',506151768,6,[[2,6],[9,3]],{1:'Nom',2:'Prénom',3:'Mouvement'});
+  source('external','external','listing 2026',1769495468,1,[[1,5],[9,1],[13,1]],{0:'Actif (1/0)',3:'Prénom',4:'Nom'});
+  return data;
+}
+function regPrivateBook_(key,title,initial){
+  const id=regGet_(key);
+  if(!id&&!initial)throw new Error('Aucun registre initialisé. Contrôlez les sources avant de continuer.');
+  const book=id?SpreadsheetApp.openById(id):SpreadsheetApp.create(title);
+  if(!id)regSet_(key,book.getId());
+  if(!book.getOwner()||book.getOwner().getEmail().toLowerCase()!==Session.getEffectiveUser().getEmail().toLowerCase()||
+     book.getEditors().some(u=>u.getEmail()!==book.getOwner().getEmail())||book.getViewers().length)
+    throw new Error('Le registre technique doit rester privé et appartenir au compte de déploiement.');
+  return book;
+}
+function regMain_(initial){return regPrivateBook_('book','Cayenne de Paris — Registre central des membres',initial);}
+function regTable_(book,name,head,first){
+  let s=book.getSheetByName(name);
+  if(s)return s;
+  if(first&&book.getSheets().length===1&&!book.getSheets()[0].getLastRow())s=book.getSheets()[0].setName(name);
+  else s=book.insertSheet(name);
+  s.setFrozenRows(1);
+  s.getRange(1,1,1,head.length).setValues([head]).setFontWeight('bold').setFontColor('#542335').setBackground('#f3e8eb');
+  s.setColumnWidths(1,head.length,160);
+  s.setRowHeight(1,34);
+  return s;
+}
+function regFill_(sheet,rows,width){
+  const old=sheet.getLastRow()-1;
+  if(rows.length+1>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),rows.length+1-sheet.getMaxRows());
+  if(rows.length)sheet.getRange(2,1,rows.length,width).setValues(rows.map(r=>r.map(regSafe_)));
+  if(old>rows.length)sheet.getRange(rows.length+2,1,old-rows.length,width).clearContent();
+}
+function regTables_(book){
+  const directory=regTable_(book,'Répertoire',['N° permanent','Nom','Prénom','Rang','Situation','Cayenne','1er en ville','Métier','Secteur','E-mail','Téléphone','Adresse','Code postal','Ville','Province'],true);
+  const youth=regTable_(book,'1er en ville',['Identifiant jeune','Nom','Prénom','Rang','Secteur','Métier','Suivi','N° permanent']);
+  const issues=regTable_(book,'Contrôles',['N° permanent','Nom','Prénom','Point à vérifier']);
+  const history=regTable_(book,'Historique',['Date d’effet','Nom','Prénom','Mouvement','Responsable','État','N° mouvement','Détail technique']);
+  const base=regTable_(book,'Base initiale',['N° permanent','État d’origine']);
+  directory.setColumnWidth(10,260).setColumnWidth(12,265);
+  issues.setColumnWidth(4,640);history.setColumnWidth(7,300).hideColumns(8);base.hideSheet();
+  return {directory,youth,issues,history,base};
+}
+function regProjection_(book,members){
+  const list=members.slice().sort((a,b)=>a.nom.localeCompare(b.nom,'fr')||a.prenom.localeCompare(b.prenom,'fr'));
+  regFill_(book.getSheetByName('Répertoire'),list.map(m=>[m.id,m.nom,m.prenom,m.statut,m.situation,m.cayenne,m.youngId||'',m.metier,m.secteur,m.email,m.telephone,m.adresse,m.cp,m.ville,m.province].map(clean_)),15);
+  regFill_(book.getSheetByName('1er en ville'),list.filter(m=>m.youngId||m.jeune).map(m=>[m.youngId||'À relier',m.nom,m.prenom,m.statut,m.secteur,m.metier,m.jeune?'En cours':m.situation==='À confirmer'?'À confirmer':'Archivé',m.id].map(clean_)),8);
+  const issues=[];
+  list.forEach(m=>(m.issues||[]).forEach(note=>issues.push([m.id,m.nom,m.prenom,note])));
+  regFill_(book.getSheetByName('Contrôles'),issues,4);
+}
+function regStatus_(e){
+  if(e.legacy)return 'Historique importé';
+  if(e.pending)return 'À reprendre';
+  return e.results.some(x=>!x.ok)?'À vérifier':'Terminé';
+}
+function regEventRow_(e){
+  return [e.date||'Non daté',e.nom,e.prenom,e.type,e.actor,regStatus_(e),e.id,JSON.stringify(e)].map(regSafe_);
+}
+function regJournal_(book){
+  const base=book.getSheetByName('Base initiale'),journal=book.getSheetByName('Historique');
+  if(!base||!journal||base.getLastRow()<2)throw new Error('Registre incomplet. Opération interrompue.');
+  const members=base.getRange(2,2,base.getLastRow()-1,1).getValues().map(r=>JSON.parse(r[0]));
+  const map=new Map(members.map(m=>[m.id,m]));
+  if(map.size!==members.length)throw new Error('Identifiants du registre en double.');
+  const history=journal.getLastRow()<2?[]:journal.getRange(2,8,journal.getLastRow()-1,1).getValues().map(r=>JSON.parse(r[0]));
+  const latest=new Map();
+  history.forEach(function(e,i){
+    if(e.legacy)return;
+    const m=map.get(e.memberId);
+    if((m?m.revision:'')!==(e.before?e.before.revision:'')||e.after.id!==e.memberId)
+      throw new Error('Ordre du journal incohérent. Vérifier la dernière sauvegarde.');
+    map.set(e.memberId,e.after);
+    latest.set(e.memberId,{event:e,row:i+2});
+  });
+  return {members:Array.from(map.values()),history:history,latest:latest};
+}
+
+function regDailySave_(journal,force){
+  const day=regDay_();
+  if(!force&&regGet_('saved')===day)return;
+  // Deuxième classeur, privé également. Les lignes sont des instantanés, pas des formules.
+  const backup=regPrivateBook_('backup','Cayenne de Paris — Sauvegardes du registre central',true);
+  const sheet=regTable_(backup,'Sauvegardes',['Date à Paris','Fiches','Mouvements','Empreinte SHA-256','Instantané compressé (gzip, base64)'],true);
+  const raw=JSON.stringify({schema:1,members:journal.members,history:journal.history});
+  const encoded=Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(raw,'application/json')).getBytes());
+  const row=[day,journal.members.length,journal.history.length,accessHash_(raw)].concat(encoded.match(/.{1,38000}/g));
+  const n=sheet.getLastRow()+1;
+  if(row.length>sheet.getMaxColumns())sheet.insertColumnsAfter(sheet.getMaxColumns(),row.length-sheet.getMaxColumns());
+  if(n>sheet.getMaxRows())sheet.insertRowsAfter(n-1,100);
+  sheet.getRange(n,1,1,row.length).setNumberFormat('@').setValues([row]);
+  const stored=sheet.getRange(n,5,1,row.length-4).getValues()[0].join('');
+  if(stored!==encoded)throw new Error('Contrôle de la sauvegarde impossible.');
+  regSet_('saved',day);
+}
+function regInit_(){
+  regStage_='Read';
+  const data=regData_(regBooks_());
+  if(data.missing.length||!data.presence.length||!data.listing.length||!data.dg.length||!data.young.length||!data.moves.length)
+    throw new Error('Lecture des listes incomplète. Aucun lancement partiel du registre.');
+  regStage_='Match';
+  const seed=regSeed_(data);
+  // Ne jamais recommencer une migration sur un registre déjà exploité.
+  if(!seed.members.length||new Set(seed.members.map(m=>m.id)).size!==seed.members.length||
+     seed.members.filter(m=>m.youngId).length!==data.young.filter(r=>r[0]&&r[2]&&r[3]).length||
+     seed.history.length!==data.moves.filter(r=>r[1]&&r[2]&&r[3]).length)throw new Error('Rapprochement incomplet, vérifier les identités.');
+  regStage_='Private';
+  const book=regMain_(true),sheets=regTables_(book);
+  if(sheets.history.getLastRow()>1){
+    const previous=regJournal_(book);
+    if(previous.history.some(e=>!e.legacy))throw new Error('Registre déjà en service. Réinitialisation refusée.');
+  }
+  regStage_='Store';
+  regFill_(sheets.base,seed.members.map(m=>[m.id,JSON.stringify(m)]),2);
+  regFill_(sheets.history,seed.history.map(regEventRow_),8);
+  regStage_='Views';
+  regProjection_(book,seed.members);
+  SpreadsheetApp.flush();
+  regStage_='Verify';
+  const actual=regJournal_(book);
+  if(actual.members.length!==seed.members.length||actual.history.length!==seed.history.length)throw new Error('Relecture du registre incomplète.');
+  regStage_='Backup';
+  regDailySave_(actual,true);
+  regSet_('checked',new Date().toISOString());
+  regSet_('ready',book.getId());
+}
+function regMaintenance_(){
+  return accessLocked_(function(){
+    if(!regGet_('ready')){regInit_();return;}
+    const book=regMain_(),journal=regJournal_(book);
+    regDailySave_(journal,false);
+    const data=regData_(regBooks_());
+    if(data.missing.length)throw new Error('Une source est indisponible.');
+    regProjection_(book,regAudit_(journal.members,data));
+    regSet_('checked',new Date().toISOString());
+    regSet_('problem','');
+  });
+}
+function regClock_(){
+  try{regMaintenance_();}catch(_){regSet_('problem','Contrôle automatique incomplet. Vérifiez les sources et la dernière sauvegarde.');}
+}
+function regEnsure_(){
+  const now=Date.now();
+  if(regGet_('ready')&&Number(regGet_('next'))>now)return regGet_('clock')==='1'?'Ready':'Manual';
+  if(Number(regGet_('tryAfter'))>now)return 'Waiting';
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(150))return 'Waiting';
+  try{
+    if(Number(regGet_('tryAfter'))>now)return 'Waiting';
+    regSet_('tryAfter',now+60000);
+    // Appelé uniquement avec les identifiants fixes du déploiement, sans paramètre utilisateur.
+    if(!regGet_('ready'))regInit_();
+    try{
+      if(!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='regClock_'))
+        ScriptApp.newTrigger('regClock_').timeBased().atHour(3).everyDays(1).inTimezone('Europe/Paris').create();
+      regSet_('clock','1');regSet_('next',now+86400000);
+    }catch(_){regSet_('clock','0');regSet_('next',now+3600000);}
+    return regGet_('clock')==='1'?'Ready':'Manual';
+  }catch(_){return regStage_;}
+  finally{lock.releaseLock();}
+}
+function regOpen_(){
+  if(!regGet_('ready')||regGet_('ready')!==regGet_('book'))throw new Error('Registre en préparation. Actualisez dans une minute.');
+  return regMain_();
+}
+function regCanUndo_(e){
+  return !e.legacy&&!['Annulation','Synchronisation','Confirmation'].includes(e.type)&&
+    (!e.before||e.before.situation!=='Mutation à dater');
+}
+function regCanRetry_(e){return !e.legacy&&(e.pending||e.results.some(r=>!r.ok));}
+function regPublicHistory_(journal){
+  return journal.history.slice().reverse().map(function(e){
+    const last=journal.latest.get(e.memberId),current=last&&last.event.id===e.id;
+    return {id:e.id,memberId:e.memberId||'',nom:e.nom,prenom:e.prenom,type:e.type,date:e.date||'',actor:e.actor||'Historique DG',
+      reason:e.reason||'',results:e.results||[],canUndo:!!current&&regCanUndo_(e),canRetry:!!current&&regCanRetry_(e)};
+  });
+}
+function getMemberRegistry(token){
+  regAuth_(token);
+  return accessLocked_(function(){
+    regAuth_(token);
+    const book=regOpen_(),journal=regJournal_(book),notices=[];
+    let members=journal.members;
+    try{
+      const data=regData_(regBooks_());
+      if(!data.missing.length)members=regAudit_(members,data);
+      if(data.missing.length)notices.push('Sources non contrôlées • '+data.missing.join(', '));
+    }catch(_){notices.push('Rapprochement en direct indisponible. Les fiches affichées proviennent du registre privé.');}
+    const history=regPublicHistory_(journal);
+    const visible=members.map(function(m){
+      const o=Object.assign({},m,{issues:(m.issues||[]).slice()});
+      delete o.presenceKey;delete o.youngId;delete o.contactId;
+      const last=journal.latest.get(m.id);
+      if(last&&regCanRetry_(last.event))o.issues.push('Mise à jour incomplète. Voir le dernier mouvement pour la relancer.');
+      return o;
+    });
+    if(regGet_('clock')!=='1')notices.push('Planification automatique à contrôler.');
+    if(regGet_('problem'))notices.push(regGet_('problem'));
+    if(!regGet_('saved')||Date.now()-regDate_(regGet_('saved')).getTime()>40*3600000)notices.push('Sauvegarde quotidienne à vérifier.');
+    return {members:visible,history:history,checkedAt:new Date().toISOString(),backup:regGet_('saved'),canWrite:true,notice:notices.join(' ')};
+  });
+}

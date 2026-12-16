@@ -1,0 +1,207 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {JSDOM, VirtualConsole} from 'jsdom';
+
+const read = name=>readFileSync(new URL('../src/'+name+'.html',import.meta.url),'utf8');
+const page=read('Admin').replace(/<\?!= include\('([A-Za-z]+)'\); \?>/g,(_,name)=>read(name));
+const person={id:'M-1',nom:'Martin',prenom:'Éloïse',actif:true,statut:'Aspirant',situation:'Actif',jeune:true,suiviJeune:true,
+  secteur:'Métiers de bouche',cayenne:'Paris',email:'exemple@example.test',revision:'v1',issues:[]};
+const moved={id:'M-2',nom:'Durand',prenom:'Maxime',actif:false,statut:'Compagnon',situation:'Mutation à dater',suiviJeune:true,
+  revision:'v2',issues:['Date à vérifier <img src=x>']};
+const pending={...person,id:'M-3',nom:'Bernard',prenom:'Léon',statut:'Visiteur',actif:false,jeune:false,situation:'À confirmer'};
+const history=[{id:'H-1',memberId:person.id,nom:person.nom,prenom:person.prenom,date:'2026-03-05',type:'Admission',
+  canUndo:true,canRetry:true,results:[{label:'1er en ville',ok:false,message:'Contrôle demandé'}]}];
+
+function fixture(t,opts={}){
+  const login={token:'TEST',personal:true,administrator:true,actor:'Bureau',modules:{},...opts.login};
+  const data={members:opts.members||[person,moved,pending],history,canWrite:opts.canWrite!==false,checkedAt:'2026-03-05T05:10:00Z'};
+  const calls=[],queue=[],errors=[];
+  const virtualConsole=new VirtualConsole();
+  virtualConsole.on('jsdomError',e=>errors.push(e.message));
+  const html=page.replace('<?= bureauInitialTab ?>',opts.initial??'registre').replace('<?= registryState ?>','ready');
+  const dom=new JSDOM(html,{url:'https://test.invalid/',runScripts:'dangerously',virtualConsole,beforeParse(w){
+    w.HTMLElement.prototype.scrollIntoView=()=>{};
+    w.google={script:{get run(){
+      let ok=()=>{},fail=()=>{};
+      const api=new Proxy({},{get(_,method){
+        if(method==='withSuccessHandler')return callback=>{ok=callback;return api;};
+        if(method==='withFailureHandler')return callback=>{fail=callback;return api;};
+        return (...args)=>{
+          calls.push([method,...structuredClone(args)]);
+          queue.push({method,run(){
+            const results={
+              loginBureau:login,getBootstrapConfig:{activeYear:2026,eventTypes:[],eventTemplates:[],statuses:[],cayennes:[],urls:{}},
+              getDashboardData:{year:2026,kpis:{},events:[],calendar:[],members:[],monthly:[],causes:[]},
+              listMemberAccess:[],getBureauCredentialSecurityStatus:{codes:{}},logoutAccess:{},
+              getMemberRegistry:data,
+              previewRegistryMovement:{summary:'Vérifiez <script> la saisie',impacts:['1er en ville','Présences'],confirmation:'SIMULATION',warnings:['Alerte <img>'],blocked:opts.blocked},
+              applyRegistryMovement:{message:'Une liste à contrôler',partial:true}
+            };
+            assert.ok(Object.hasOwn(results,method),'API inconnue '+String(method));
+            if(opts.fail===method)fail(new Error('SESSION_EXPIRED'));
+            else ok(structuredClone(results[method]));
+          }});
+        };
+      }});
+      return api;
+    }}};
+  }});
+  t.after(()=>{dom.window.close();assert.deepEqual(errors,[]);});
+  const doc=dom.window.document;
+  const q=selector=>doc.querySelector(selector);
+  function flush(stop){while(queue.length&&queue[0].method!==stop)queue.shift().run();}
+  function fill(selector,value){
+    const field=q(selector);
+    field.value=value;
+    field.dispatchEvent(new dom.window.Event(field.tagName==='SELECT'?'change':'input',{bubbles:true}));
+  }
+  function click(selector){assert.ok(q(selector),selector);q(selector).click();}
+  const requests=method=>calls.filter(row=>row[0]===method);
+  flush();
+  fill('#adminPin','EXEMPLE');
+  q('#accessForm').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
+  flush(opts.stop);
+  return {q,click,fill,flush,requests};
+}
+
+test('Registre · lien direct, recherche, 1er en ville, archives et historique bornés à la session',t=>{
+  const {q,click,fill,requests,flush}=fixture(t);
+  assert.equal(q('.screen.active').id,'screen-registre');
+  assert.equal(q('#registryNew').hidden,false);
+  assert.equal(q('#refreshDashboard').hidden,true);
+  assert.equal(requests('getMemberRegistry').length,1);
+  click('[data-filter=young]');
+  assert.equal(q('#registryCount').textContent,'3 fiches');
+  assert.match(q('#registryYoungSummary').textContent,/3 dossiers liés · 0 à relier.*1 en suivi, 1 à confirmer et 1 ancien dossier/);
+  fill('#registrySearch','eloi');
+  assert.match(q('#registryList').textContent,/Éloïse/);
+  fill('#registrySearch','');
+  click('[data-filter=archive]');
+  click('[data-member="M-2"]');
+  assert.match(q('#registryPanel').textContent,/Dossier conservé/);
+  assert.equal(q('#registryPanel img'),null);
+  click('[data-operation="Mutation"]');
+  assert.equal(q('#registryField-date').value,'');
+  fill('#registryField-date','2026-01-02');
+  fill('#registryField-destination','Nice');
+  click('#registryPreview');flush();
+  const [,payload]=requests('previewRegistryMovement')[0];
+  assert.equal(payload.destination,'Nice');
+  assert.equal(payload.revision,'v2');
+  assert.equal(q('#registryPanel img, #registryPanel script'),null);
+  click('#lockSession');flush();
+  assert.doesNotMatch(q('#screen-registre').textContent,/Éloïse|Durand|Nice/);
+  assert.equal(q('#registryPanel').textContent,'');
+  assert.equal(requests('applyRegistryMovement').length,0);
+});
+
+test('Registre · aucun accès hors habilitation, écriture personnelle uniquement',t=>{
+  const limited=fixture(t,{login:{administrator:false,modules:{contacts:'read'}}});
+  assert.equal(limited.q('#hubRegistry').hidden,true);
+  assert.equal(limited.q('.screen.active').id,'screen-applications');
+  assert.equal(limited.requests('getMemberRegistry').length,0);
+  for(const opts of [{login:{personal:false}},{login:{test:true}}]){
+    const a=fixture(t,opts);
+    assert.equal(a.q('#registryNew').hidden,true);
+    a.click('#registryNew');
+    assert.equal(a.q('#registryForm'),null);
+    assert.equal(a.requests('getMemberRegistry').length,0);
+    a.click('#registryLogin');a.flush();
+    assert.equal(a.q('#accessPanel').hidden,false);
+  }
+  const viewer=fixture(t,{canWrite:false});
+  viewer.click('[data-member="M-1"]');
+  assert.equal(viewer.q('[data-operation]'),null);
+});
+
+test('Registre · admission, secteur des jeunes, vérification sans écriture et confirmation unique',t=>{
+  const {q,click,fill,requests,flush}=fixture(t,{initial:''});
+  click('#hubRegistry');flush();
+  click('#registryNew');
+  fill('#registryField-prenom','Camille');
+  fill('#registryField-nom','Dupré');
+  fill('#registryField-statut','Sociétaire');
+  assert.equal(q('#registryField-secteur').required,true);
+  click('#registryPreview');flush();
+  assert.equal(requests('previewRegistryMovement').length,0);
+  fill('#registryField-secteur','Bâtiment');
+  click('#registryPreview');flush();
+  const [,payload,token]=requests('previewRegistryMovement')[0];
+  assert.equal(token,'TEST');
+  assert.equal(payload.type,'Admission');
+  assert.deepEqual(payload.changes,{prenom:'Camille',nom:'Dupré',statut:'Sociétaire',secteur:'Bâtiment'});
+  assert.equal(Object.hasOwn(payload,'id'),false);
+  assert.equal(requests('applyRegistryMovement').length,0);
+  assert.match(q('#registryPanel').textContent,/1er en ville/);
+  click('#registryConfirm');click('#registryConfirm');
+  assert.deepEqual(requests('applyRegistryMovement'),[['applyRegistryMovement',{...payload,confirmation:'SIMULATION'},token]]);
+  flush();
+  assert.equal(requests('getMemberRegistry').length,2);
+  assert.match(q('#registryNotice').textContent,/Une liste à contrôler/);
+  assert.equal(q('[data-filter=history]').getAttribute('aria-pressed'),'true');
+});
+
+test('Registre · vérifier un dossier incertain, bloquer une validation et préserver les champs saisis',t=>{
+  const {q,click,requests,flush}=fixture(t,{blocked:true});
+  click('[data-filter=issues]');click('[data-member="M-3"]');
+  assert.equal(q('[data-operation="Synchronisation"]'),null);
+  click('[data-operation="Confirmation"]');
+  assert.equal(q('#registryField-secteur').value,'Métiers de bouche');
+  click('#registryPreview');flush();
+  assert.deepEqual(requests('previewRegistryMovement')[0][1].changes,{statut:'Visiteur',secteur:'Métiers de bouche'});
+  assert.equal(q('#registryConfirm'),null);
+  assert.match(q('#registryPanel').textContent,/À confirmer/);
+  click('#registryBack');
+  assert.equal(q('#registryField-statut').value,'Visiteur');
+  assert.equal(requests('applyRegistryMovement').length,0);
+});
+
+test('Registre · changement de coordonnées minimal, relance et annulation liées au mouvement',t=>{
+  const {click,fill,requests,flush}=fixture(t);
+  click('[data-member="M-1"]');click('[data-operation="Coordonnées"]');
+  fill('#registryField-telephone','0100000000');
+  click('#registryPreview');flush();
+  assert.deepEqual(requests('previewRegistryMovement')[0][1].changes,{telephone:'0100000000'});
+  click('#registryBack');click('#registryBack');
+  click('[data-operation="Relance"]');click('#registryPreview');flush();
+  assert.equal(requests('previewRegistryMovement')[1][1].eventId,'H-1');
+  click('#registryBack');click('#registryBack');
+  click('[data-operation="Annulation"]');click('#registryPreview');flush();
+  assert.equal(requests('previewRegistryMovement').length,2);
+  fill('#registryField-reason','Erreur de fiche');
+  click('#registryPreview');flush();
+  assert.equal(requests('previewRegistryMovement')[2][1].eventId,'H-1');
+  assert.equal(requests('applyRegistryMovement').length,0);
+});
+
+test('Registre · réponses tardives écartées après verrouillage et expiration',t=>{
+  const a=fixture(t,{stop:'getMemberRegistry'});
+  a.click('#lockSession');a.flush();
+  assert.doesNotMatch(a.q('#screen-registre').textContent,/Éloïse/);
+  const b=fixture(t,{fail:'previewRegistryMovement'});
+  b.click('[data-member="M-1"]');b.click('[data-operation="Synchronisation"]');b.click('#registryPreview');b.flush();
+  assert.equal(b.q('#accessPanel').hidden,false);
+  assert.doesNotMatch(b.q('#screen-registre').textContent,/Éloïse/);
+});
+
+test('Registre · dossier sans lien, homonyme et changement de rang vers le 1er en ville',t=>{
+  const members=[{...person,ambiguous:true},{...pending,actif:true,situation:'Actif',jeune:true,suiviJeune:false},
+    {...moved,situation:'Actif',actif:true,secteur:'',suiviJeune:false}];
+  const {q,click,fill,requests,flush}=fixture(t,{members});
+  click('[data-filter=young]');
+  assert.match(q('#registryYoungSummary').textContent,/1 dossier lié · 1 à relier/);
+  assert.match(q('[data-member="M-3"]').textContent,/À relier/);
+  click('[data-member="M-1"]');
+  assert.match(q('#registryPanel').textContent,/Plusieurs identités/);
+  assert.equal(q('[data-operation]'),null);
+  click('#registryBack');click('[data-filter=active]');click('[data-member="M-2"]');
+  click('[data-operation="Changement de rang"]');
+  fill('#registryField-statut','Aspirant');
+  assert.equal(q('#registryField-secteur').required,true);
+  click('#registryPreview');
+  assert.equal(requests('previewRegistryMovement').length,0);
+  fill('#registryField-secteur','Métiers de bouche');
+  click('#registryPreview');flush();
+  assert.deepEqual(requests('previewRegistryMovement')[0][1].changes,{statut:'Aspirant',secteur:'Métiers de bouche'});
+});

@@ -10,9 +10,9 @@ function bureauCan(module,mode='read'){
 window.bureauCan=bureauCan;
 const bureauScreenModules={dashboard:'presences',events:'presences',past:'presences',members:'presences',reports:'presences',agapes:'agapes','listing-publipostage':'contacts','listing-dg':'listing_dg',integrations:'integrations'};
 function bureauScreenAllowed(screen){
-  if(!state.token)return screen!=='access-admin';
+  if(!state.token)return !['access-admin','registre'].includes(screen);
   if(screen==='applications')return true;
-  if(['settings','member-management','access-admin'].includes(screen))return isBureauAdministrator();
+  if(['settings','member-management','access-admin','registre'].includes(screen))return isBureauAdministrator();
   return !!bureauScreenModules[screen]&&bureauCan(bureauScreenModules[screen]);
 }
 function bureauCardAllowed(card){
@@ -33,8 +33,8 @@ function applyBureauPermissions(){
   const present=!!state.token&&bureauCan('presences');
   if(typeof syncPastAccess==='function')syncPastAccess(present,canWrite);
   document.querySelector('.admin-nav').hidden=!state.token;
-  document.getElementById('adminYear').closest('.year-control').hidden=!present&&!(state.currentScreen==='agapes'&&bureauCan('agapes'));
-  document.getElementById('refreshDashboard').hidden=!present;
+  document.getElementById('adminYear').closest('.year-control').hidden=state.currentScreen==='registre'||!present&&!(state.currentScreen==='agapes'&&bureauCan('agapes'));
+  document.getElementById('refreshDashboard').hidden=!present||state.currentScreen==='registre';
   document.querySelector('.quick-panel').hidden=!canWrite;
   document.querySelectorAll('[data-focus="eventForm"]').forEach(node=>node.hidden=!canWrite);
   const canAgapes=bureauCan('agapes','manage');
@@ -44,7 +44,7 @@ function applyBureauPermissions(){
   document.querySelectorAll('[data-confidential-event]').forEach(node=>node.hidden=!!state.token&&!isBureauAdministrator());
   document.querySelectorAll('[data-report-event]').forEach(node=>{if(state.token&&!isBureauAdministrator()){node.removeAttribute('role');node.removeAttribute('tabindex');}});
   const causes=document.getElementById('dashboardCauses').closest('.panel');if(causes)causes.hidden=!!state.token&&!isBureauAdministrator();
-  document.getElementById('headerNewEvent').hidden=['applications','past','members','member-management','integrations','settings','access-admin','listing-publipostage','listing-dg'].includes(state.currentScreen)||!canWrite;
+  document.getElementById('headerNewEvent').hidden=['applications','past','members','member-management','integrations','settings','access-admin','registre','listing-publipostage','listing-dg'].includes(state.currentScreen)||!canWrite;
   document.getElementById('eventForm').hidden=!!state.token&&!canWrite;
   document.querySelectorAll('[data-edit-calendar],[data-toggle-calendar],[data-delete-calendar],[data-agenda-upload],[data-agenda-delete],[data-event-id]').forEach(node=>{node.hidden=!!state.token&&!canWrite;});
   ['generateAll','saveAttendance'].forEach(id=>{const node=document.getElementById(id);node.hidden=!!state.token&&!canWrite;if(!canWrite)node.disabled=true;});
