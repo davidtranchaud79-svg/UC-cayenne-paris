@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.16.1',
+  version: '2026.12.16.2',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -776,123 +776,158 @@ function getYouthEventImportInfo(token) {
   };
 }
 
-function prepareYouthImportSheet_(sheet) {
-  if (!sheet) throw new Error('Onglet IMPORT_JEUNES introuvable dans le fichier du Bureau des jeunes.');
-  const width = youthEventImportHeaders_().length;
-  if (sheet.getMaxColumns() < width) sheet.insertColumnsAfter(sheet.getMaxColumns(), width - sheet.getMaxColumns());
-  if (sheet.getMaxColumns() > width) sheet.deleteColumns(width + 1, sheet.getMaxColumns() - width);
-  sheet.getRange(6,1,1,width).setValues([youthEventImportHeaders_()]);
-  sheet.getRange('A7:A600').insertCheckboxes();
-  const templates=getEventTemplates_().filter(function(t){return clean_(t.type)!=='Réunion compagnon';}).map(function(t){return clean_(t.name);}).filter(Boolean);
-  if(templates.length)setListValidation_(sheet.getRange('B7:B600'),templates);
-  const dateRule=SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(false).build();
-  sheet.getRange('C7:C600').setDataValidation(dateRule).setNumberFormat('yyyy-mm-dd');
-  sheet.getRange('E7:F600').setNumberFormat('hh:mm');
-  setListValidation_(sheet.getRange('H7:H600'),['Standard','Repas et aide','Réception']);
-  setListValidation_(sheet.getRange('I7:I600'),getOptionList_('H',UC_APP.defaults.eventTypes).filter(function(type){return clean_(type)!=='Réunion compagnon';}));
-  setListValidation_(sheet.getRange('J7:J600'),getOptionList_('E',UC_APP.defaults.cayennes));
-  sheet.getRange('O7:O600').setNumberFormat('yyyy-mm-dd hh:mm');
-  return sheet;
-}
 function getYouthImportSheet_() {
   const ss = SpreadsheetApp.openById(UC_APP.defaults.youthImportSpreadsheetId);
-  return prepareYouthImportSheet_(ss.getSheetByName('IMPORT_JEUNES'));
+  const sheet = ss.getSheetByName('IMPORT_JEUNES');
+  if (!sheet) throw new Error('Onglet IMPORT_JEUNES introuvable dans le fichier du Bureau des jeunes.');
+  // Never recreate checkboxes while reading. insertCheckboxes resets checked rows.
+  const headers = youthEventImportHeaders_();
+  const actual = sheet.getRange(6,1,1,headers.length).getValues()[0];
+  if (!headers.every(function(h,i) { return clean_(actual[i]) === h; })) {
+    throw new Error('Les colonnes de la ligne 6 ont changé. Rétablissez les en-têtes du modèle avant de continuer.');
+  }
+  return sheet;
+}
+
+function previewYouthEventsImport(token) {
+  assertYouthRight_(token, 'import');
+  return processYouthEventsImport_(true);
 }
 
 function importYouthEventsFromSheet(token) {
   assertYouthRight_(token, 'import');
   setupSystemIfMissing_();
-  const result = accessLocked_(function() {
-    const importSheet = getYouthImportSheet_();
-    const firstRow = 7, width = youthEventImportHeaders_().length, lastRow = importSheet.getLastRow();
-    if (lastRow < firstRow) return {ok:true, imported:0, skipped:0, errors:0, eventIds:[]};
+  return accessLocked_(function() { return processYouthEventsImport_(false); });
+}
 
-    const values = importSheet.getRange(firstRow,1,lastRow-firstRow+1,width).getValues();
-    const templates = getEventTemplates_();
-    const allowedTypes = getOptionList_('H', UC_APP.defaults.eventTypes).filter(function(type){ return clean_(type) !== 'Réunion compagnon'; });
-    const allowedCayennes = getOptionList_('E', UC_APP.defaults.cayennes);
-    const calendarSheet = getSpreadsheet_().getSheetByName(UC_APP.sheets.calendrier);
-    const table = getTableData_(UC_APP.sheets.calendrier);
-    const headers = calendarSheet.getRange(table.headerRow,1,1,calendarSheet.getLastColumn()).getValues()[0].map(clean_);
-    const existing = calendarRows_();
-    const usedIds = new Set(existing.map(function(e){ return clean_(e.ID_Evenement); }).filter(Boolean));
-    const duplicateKeys = new Map();
-    existing.forEach(function(e){ duplicateKeys.set(formatDate_(e.Date)+'|'+slug_(e.Titre), clean_(e.ID_Evenement)); });
-
-    const records = [], importedIds = [];
-    let imported = 0, skipped = 0, errors = 0;
-    const now = new Date();
-
-    values.forEach(function(row, index) {
-      if (!eventImportSelected_(row[0])) return;
-      const line = firstRow + index;
-      try {
-        if (clean_(row[13])) {
-          row[0] = false; row[11] = 'OK'; row[12] = 'Déjà importé : ' + clean_(row[13]); skipped++; return;
-        }
-
-        const templateRef = clean_(row[1]);
-        const template = templates.filter(function(t){ return t.id === templateRef || t.name === templateRef; })[0] || {};
-        if (templateRef && !template.id) throw new Error('Modèle inconnu.');
-
-        const date = eventImportDate_(row[2]);
-        const title = clean_(row[3] || template.defaultTitle || template.name);
-        const start = eventImportTime_(row[4]) || clean_(template.start);
-        const end = eventImportTime_(row[5]) || clean_(template.end);
-        const place = clean_(row[6] || template.place || 'Cayenne de Paris');
-        const modalites = clean_(row[7] || template.modalites || 'Standard');
-        const type = clean_(row[8] || template.type || 'Autre');
-        const cayenne = clean_(row[9] || template.cayenne || 'Paris');
-        const comment = clean_(row[10] || template.comment);
-
-        if (!date) throw new Error('Date obligatoire au format AAAA-MM-JJ.');
-        if (!title) throw new Error('Nom de l’événement obligatoire, directement ou via un modèle.');
-        if (type === 'Réunion compagnon') throw new Error('Le Bureau des jeunes ne peut pas importer une Réunion compagnon.');
-        if (!allowedTypes.includes(type)) throw new Error('Type d’événement invalide pour le Bureau des jeunes.');
-        if (!allowedCayennes.includes(cayenne)) throw new Error('Cayenne invalide.');
-        if (!['Standard','Repas et aide','Réception'].includes(modalites)) throw new Error('Choix proposés aux membres invalide.');
-        if (title.length > 200 || comment.length > 2000 || place.length > 300) throw new Error('Texte trop long.');
-        [start,end].forEach(function(time){ if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('Horaire invalide.'); });
-
-        const duplicateKey = formatDate_(date)+'|'+slug_(title);
-        if (duplicateKeys.has(duplicateKey)) {
-          const existingId = duplicateKeys.get(duplicateKey);
-          row[0] = false; row[11] = 'OK'; row[12] = 'Déjà présent dans CALENDRIER'; row[13] = existingId; skipped++; return;
-        }
-
-        const event = {
-          ID_Evenement:eventImportId_(date,title,usedIds), Annee:date.getFullYear(), Date:date, Titre:title, Type_Evenement:type,
-          Heure_Debut:start, Heure_Fin:end, Lieu:place, Cayenne:cayenne, Categorie_CR:'Événement', Actif:'Oui',
-          Commentaire:comment, Modalites:modalites, Public_Statuts:'Sociétaire ; Aspirant ; Compagnon', Public_Cayennes:'',
-          Version:Utilities.getUuid(), Modifie_Le:now
-        };
-        const recordRow = headers.map(function(header){
-          if (header === 'Date') return formatDate_(date);
-          return Object.prototype.hasOwnProperty.call(event,header) ? sheetLiteral_(event[header]) : '';
-        });
-        records.push(recordRow); importedIds.push(event.ID_Evenement); duplicateKeys.set(duplicateKey,event.ID_Evenement);
-        row[0] = false; row[11] = 'OK'; row[12] = 'Importé : ' + title; row[13] = event.ID_Evenement; row[14] = now; imported++;
-      } catch (error) {
-        row[11] = 'ERREUR'; row[12] = 'Ligne ' + line + ' · ' + clean_(error.message || error).slice(0, 240); errors++;
-      }
-    });
-
-    if (records.length) {
-      const start = calendarSheet.getLastRow()+1;
-      // Prevent Google Sheets from converting a literal 19:00 into a
-      // time-only Date anchored in 1899 (Paris had a +00:09:21 offset).
-      calendarSheet.getRange(start,3,records.length,1).setNumberFormat('@');
-      calendarSheet.getRange(start,6,records.length,2).setNumberFormat('@');
-      calendarSheet.getRange(start,1,records.length,headers.length).setValues(records);
+// Group consecutive rows, preserving unchecked rows and all user inputs in B:K.
+// Store outcomes before clearing successful checkboxes, so a retry is safe.
+function writeYouthImportResults_(sheet, updates) {
+  for (let i=0; i<updates.length;) {
+    const start = updates[i].line, width = updates[i].values.length, state = updates[i].values[0];
+    const values = [];
+    while (i<updates.length && updates[i].line === start + values.length && updates[i].values.length === width && updates[i].values[0] === state) {
+      values.push(updates[i++].values);
     }
-    importSheet.getRange(firstRow,1,values.length,width).setValues(values);
-    return {ok:errors===0, imported:imported, skipped:skipped, errors:errors, eventIds:importedIds};
+    sheet.getRange(start,12,values.length,width).setValues(values);
+    if (state === 'OK') {
+      sheet.getRange(start,1,values.length,1).setValues(values.map(function() { return [false]; }));
+    }
+  }
+}
+
+function processYouthEventsImport_(preview) {
+  const sheet = getYouthImportSheet_(), first = 7, count = sheet.getLastRow() - first + 1;
+  const values = count > 0 ? sheet.getRange(first,1,count,youthEventImportHeaders_().length).getValues() : [];
+  const result = {ok:true, imported:0, ready:0, skipped:0, errors:0, eventIds:[], rows:[]};
+  if (!values.some(function(r) { return eventImportSelected_(r[0]); })) {
+    result.message = 'Aucune ligne cochée. Cochez « À importer » dans le tableau.';
+    return result;
+  }
+
+  const templates = getEventTemplates_().filter(function(t) { return clean_(t.type) !== 'Réunion compagnon'; });
+  const allowedTypes = getOptionList_('H', UC_APP.defaults.eventTypes);
+  const allowedCayennes = getOptionList_('E', UC_APP.defaults.cayennes);
+  const usedIds = new Set(), duplicateKeys = new Map(), batch = new Map();
+  calendarRows_().forEach(function(e) {
+    usedIds.add(clean_(e.ID_Evenement));
+    duplicateKeys.set(formatDate_(e.Date)+'|'+slug_(e.Titre), clean_(e.ID_Evenement));
+  });
+  const events = [], updates = [], now = new Date();
+  values.forEach(function(row,index) {
+    if (!eventImportSelected_(row[0])) return;
+    const line = first + index;
+    const info = {line:line, date:'', title:clean_(row[3]).slice(0,200), status:'', message:''};
+    result.rows.push(info);
+    try {
+      const raw = row[2];
+      const date = eventImportDate_(typeof raw === 'string' ? raw.trim().replace(/^(\d{2})\/(\d{2})\/(\d{4})$/, '$3-$2-$1') : raw);
+      if (date) info.date = formatDate_(date).split('-').reverse().join('/');
+      if (row[13] !== false && clean_(row[13])) {
+        info.status = 'Déjà importé';
+        info.message = 'Cette ligne a déjà un identifiant. Utilisez une ligne vide pour un nouvel événement.';
+        result.skipped++;
+        updates.push({line:line,values:['OK', 'Déjà importé · '+clean_(row[13])]});
+        return;
+      }
+      const ref = clean_(row[1]);
+      const template = ref ? templates.find(function(t) { return t.id === ref || t.name === ref; }) : {};
+      if (!template) throw new Error('Modèle inconnu ou interdit au Bureau des jeunes.');
+      const title = clean_(row[3] || template.defaultTitle || template.name);
+      info.title = title.slice(0,200);
+      const start = eventImportTime_(row[4]) || clean_(template.start);
+      const end = eventImportTime_(row[5]) || clean_(template.end);
+      const place = clean_(row[6] || template.place || 'Cayenne de Paris');
+      const modalites = clean_(row[7] || template.modalites || 'Standard');
+      const type = clean_(row[8] || template.type || 'Autre');
+      const cayenne = clean_(row[9] || template.cayenne || 'Paris');
+      const comment = clean_(row[10] || template.comment);
+      if (!date) throw new Error('Date obligatoire entre 2020 et 2100, au format JJ/MM/AAAA ou AAAA-MM-JJ.');
+      if (!title) throw new Error('Indiquez le nom de l’événement ou choisissez un modèle.');
+      if (type === 'Réunion compagnon') throw new Error('Le Bureau des jeunes ne peut pas importer une Réunion compagnon.');
+      if (!allowedTypes.includes(type)) throw new Error('Type d’événement invalide pour le Bureau des jeunes.');
+      if (!allowedCayennes.includes(cayenne)) throw new Error('Cayenne invalide.');
+      if (!['Standard','Repas et aide','Réception'].includes(modalites)) throw new Error('Choix proposés aux membres invalide.');
+      if (title.length > 200 || comment.length > 2000 || place.length > 300) throw new Error('Limites de caractères dépassées (nom 200, lieu 300, commentaire 2 000).');
+      [start,end].forEach(function(time) { if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('Horaire invalide. Utilisez le format 19:00.'); });
+
+      const key = formatDate_(date)+'|'+slug_(title);
+      if (duplicateKeys.has(key)) {
+        info.status = 'Doublon';
+        info.message = batch.has(key) ? 'Même date et même nom que la ligne '+batch.get(key)+'.' : 'Un événement de même nom existe déjà à cette date.';
+        result.skipped++;
+        updates.push({line:line,values:['OK', 'Doublon · '+info.message, sheetLiteral_(duplicateKeys.get(key))]});
+        return;
+      }
+      batch.set(key,line);
+      info.status = preview ? 'Prêt' : 'Importé';
+      info.message = [type, [start,end].filter(Boolean).join(' – '),place].filter(Boolean).join(' · ');
+      if (preview) { duplicateKeys.set(key,''); return; }
+      const event = {
+        ID_Evenement:eventImportId_(date,title,usedIds), Annee:date.getFullYear(), Date:date, Titre:title, Type_Evenement:type,
+        Heure_Debut:start, Heure_Fin:end, Lieu:place, Cayenne:cayenne, Categorie_CR:'Événement', Actif:'Oui',
+        Commentaire:comment, Modalites:modalites, Public_Statuts:'Sociétaire ; Aspirant ; Compagnon', Public_Cayennes:'',
+        Version:Utilities.getUuid(), Modifie_Le:now
+      };
+      events.push(event);
+      result.eventIds.push(event.ID_Evenement);
+      duplicateKeys.set(key,event.ID_Evenement);
+      updates.push({line:line,values:['OK','Importé · '+title,event.ID_Evenement,now]});
+    } catch (error) {
+      info.status = 'Erreur';
+      info.message = clean_(error.message || error).slice(0,240);
+      result.errors++;
+      updates.push({line:line,values:['ERREUR','Ligne '+line+' · '+info.message]});
+    }
   });
 
-  if (result.eventIds.length) queueFollowup_(result.eventIds);
-  result.message = result.imported + ' événement(s) importé(s), ' + result.skipped + ' ignoré(s), ' + result.errors + ' erreur(s).' +
-    (result.skipped ? ' Les lignes ignorées affichent maintenant leur motif dans « Résultat import » (déjà importé ou doublon date + titre).' : '') +
-    (result.errors ? ' Corrigez les lignes marquées ERREUR puis recochez-les.' : '');
+  if (events.length) {
+    const calendar = getSpreadsheet_().getSheetByName(UC_APP.sheets.calendrier);
+    const table = getTableData_(UC_APP.sheets.calendrier);
+    const headers = calendar.getRange(table.headerRow,1,1,calendar.getLastColumn()).getValues()[0].map(clean_);
+    const records = events.map(function(event) {
+      return headers.map(function(h) {
+        if (h === 'Date') return formatDate_(event.Date);
+        return Object.prototype.hasOwnProperty.call(event,h) ? sheetLiteral_(event[h]) : '';
+      });
+    });
+    const firstNew = calendar.getLastRow()+1;
+    const extra = firstNew + records.length - 1 - calendar.getMaxRows();
+    if (extra > 0) calendar.insertRowsAfter(calendar.getMaxRows(),extra);
+    // Keep literal time values, avoiding historical timezone offsets in 1899.
+    calendar.getRange(firstNew,3,records.length,1).setNumberFormat('@');
+    calendar.getRange(firstNew,6,records.length,2).setNumberFormat('@');
+    calendar.getRange(firstNew,1,records.length,headers.length).setValues(records);
+    result.imported = records.length;
+    queueFollowup_(result.eventIds);
+  }
+  if (!preview) writeYouthImportResults_(sheet,updates);
+  result.ok = result.errors === 0;
+  result.ready = result.rows.length - result.skipped - result.errors;
+  result.message = (preview ? 'Prêts à importer · '+result.ready : 'Événements créés · '+result.imported) +
+    '   |   Ignorés · '+result.skipped+'   |   Erreurs · '+result.errors+'.' +
+    (result.errors ? ' Corrigez les lignes en erreur dans le tableau.' : '') +
+    (result.imported ? ' Sélectionnez l’année des événements pour les retrouver dans le calendrier.' : '');
   return result;
 }
 

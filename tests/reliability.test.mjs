@@ -591,3 +591,127 @@ test('member telephone writes use plain text and leave other cells, formulas and
   assert.deepEqual(f.members.grid[3],before);
   assert.equal(f.formats.length,formatStart);
 });
+
+function youthImportFixture(rows) {
+  const f=fixture();
+  f.c.setupSystemIfMissing_();
+  const external=f.makeSheet('IMPORT_JEUNES',[['Import des jeunes'],[],[],[],[],Array.from(f.c.youthEventImportHeaders_()),...rows]);
+  let reads=0;
+  f.c.SpreadsheetApp.openById=id=>{
+    assert.equal(id,vm.runInContext('UC_APP.defaults.youthImportSpreadsheetId',f.c));
+    reads++;
+    return {getSheetByName:name=>name==='IMPORT_JEUNES'?external:null};
+  };
+  f.writes.length=0;
+  f.formats.length=0;
+  return {...f,external,reads:()=>reads};
+}
+function youthImportRow(title,date='2027-01-19',extra={}) {
+  const row=[true,'',date,title,'18:30','21:00','Cayenne de Paris','Repas et aide','Cours en Cayenne','Paris','Cours du soir','','','',''];
+  return Object.assign(row,extra);
+}
+
+test('Import jeunes • la prévisualisation est sans écriture et respecte les cases, les dates françaises et les doublons',()=>{
+  const f=youthImportFixture([
+    youthImportRow('Cours du soir','19/01/2027'),
+    youthImportRow('Ignoré','2027-01-20',{0:false,10:'=1+2'}),
+    youthImportRow('Cours du soir'),
+    youthImportRow('Déjà traité','2027-01-21',{13:'EVT-DEJA'}),
+    youthImportRow(''),
+    youthImportRow('Date impossible','31/02/2027'),
+    youthImportRow('Réunion non autorisée','2027-02-01',{8:'Réunion compagnon'})
+  ]);
+  const before=structuredClone(f.external.grid),calendar=structuredClone(f.calendar.grid);
+  const preview=f.c.previewYouthEventsImport(f.youth);
+  assert.deepEqual(Array.from(preview.rows,r=>[r.line,r.status]),[
+    [7,'Prêt'],[9,'Doublon'],[10,'Déjà importé'],[11,'Erreur'],[12,'Erreur'],[13,'Erreur']
+  ]);
+  assert.equal(preview.errors,3);assert.equal(preview.skipped,2);
+  assert.equal(preview.rows[0].title,'Cours du soir');
+  assert.equal(preview.rows[0].date,'19/01/2027');
+  assert.ok(preview.rows.filter(r=>r.status==='Erreur').every(r=>r.message));
+  assert.deepEqual(f.external.grid,before);assert.deepEqual(structuredClone(f.calendar.grid),calendar);
+  assert.equal(f.writes.length,0);assert.equal(f.formats.length,0);assert.equal(f.sent.length,0);
+});
+
+test('Import jeunes • la validation ne modifie que les colonnes de suivi des lignes cochées et reste idempotente',()=>{
+  const f=youthImportFixture([
+    youthImportRow('Cours du soir','19/01/2027',{15:'=1+1'}),
+    youthImportRow('Pas de sélection','2027-01-20',{0:false,10:'=A7',12:'À conserver'}),
+    youthImportRow('Cours du soir'),
+    youthImportRow('Déjà traité','2027-01-21',{13:'EVT-DEJA'}),
+    youthImportRow('Horaire impossible','2027-02-02',{4:'24:10'})
+  ]);
+  const before=structuredClone(f.external.grid);
+  const result=f.c.importYouthEventsFromSheet(f.youth);
+  assert.equal(result.imported,1);assert.equal(result.skipped,2);assert.equal(result.errors,1);
+  assert.deepEqual(Array.from(result.rows,r=>r.status),['Importé','Doublon','Déjà importé','Erreur']);
+  const created=f.c.calendarRows_().filter(e=>e.Titre==='Cours du soir');
+  assert.equal(created.length,1);assert.equal(f.c.formatDate_(created[0].Date),'2027-01-19');
+  assert.equal(created[0].Modalites,'Repas et aide');
+  assert.equal(created[0].Public_Statuts,'Sociétaire ; Aspirant ; Compagnon');assert.equal(created[0].Public_Cayennes,'');
+  assert.equal(f.external.grid[6][0],false);assert.equal(f.external.grid[6][13],created[0].ID_Evenement);
+  assert.equal(f.external.grid[6][15],'=1+1');
+  assert.deepEqual(f.external.grid[7],before[7]);
+  assert.equal(f.external.grid[9][13],'EVT-DEJA');
+  assert.equal(f.external.grid[10][11],'ERREUR');
+  for(const w of f.writes.filter(w=>w.name==='IMPORT_JEUNES')) {
+    assert.ok(w.row>=7);
+    w.values.forEach((v,i)=>{
+      assert.equal(before[w.row+i-1][0],true);
+      assert.ok((w.col===1&&v.length===1)||(w.col>=12&&w.col+v.length<=16));
+    });
+  }
+  f.external.grid.push(youthImportRow('Cours du soir'));
+  const again=f.c.importYouthEventsFromSheet(f.youth);
+  assert.equal(again.imported,0);assert.ok(again.rows.some(r=>r.line===12&&r.status==='Doublon'));
+  assert.equal(f.c.calendarRows_().filter(e=>e.Titre==='Cours du soir').length,1);
+  assert.equal(f.sent.length,0);
+});
+
+test('Import jeunes • le droit de créer seul ne donne ni accès à la prévisualisation ni au traitement',()=>{
+  const f=youthImportFixture([youthImportRow('À autoriser')]);
+  const key=f.c.memberKey_(f.c.getRowsAsObjects_('MEMBRES').find(m=>m.Statut==='Aspirant'));
+  const issued=f.c.manageMemberCode(key,'issue',f.bureau);
+  f.c.saveYouthProfile({key,enabled:true,rights:['events']},f.bureau);
+  const {token}=f.c.loginYouthBureau(issued.code);
+  assert.throws(()=>f.c.previewYouthEventsImport(token),/Droit insuffisant/);
+  assert.throws(()=>f.c.importYouthEventsFromSheet(token),/Droit insuffisant/);
+  assert.equal(f.reads(),0);
+  f.c.saveYouthProfile({key,enabled:true,rights:['import']},f.bureau);
+  assert.equal(f.c.previewYouthEventsImport(token).rows[0].status,'Prêt');
+  f.c.saveYouthProfile({key,enabled:true,rights:['events']},f.bureau);
+  assert.throws(()=>f.c.importYouthEventsFromSheet(token),/Droit insuffisant/);
+  assert.equal(f.external.grid[6][0],true);
+});
+
+test('Import jeunes • un en-tête déplacé bloque la lecture et la validation sans réparer automatiquement le tableau',()=>{
+  const f=youthImportFixture([youthImportRow('Ne pas publier')]);
+  f.external.grid[5][2]='Autre colonne';
+  const before=structuredClone(f.external.grid);
+  assert.throws(()=>f.c.previewYouthEventsImport(f.youth));
+  assert.throws(()=>f.c.importYouthEventsFromSheet(f.youth));
+  assert.deepEqual(f.external.grid,before);assert.equal(f.writes.length,0);
+});
+
+test('Import jeunes • modèle seul, sélection vide et résultats successifs sur des lignes voisines',()=>{
+  const f=youthImportFixture([
+    youthImportRow('','2027-01-21',{0:false,1:'Réunion des jeunes — 19 h à confirmer',4:'',5:'',8:''}),
+    youthImportRow('','2027-01-22',{0:false}),
+    youthImportRow('Archivé','2027-01-23',{0:false,13:'EVT-ARCHIVE'}),
+    youthImportRow('Atelier','2027-01-24',{0:false,13:false})
+  ]);
+  assert.equal(f.c.previewYouthEventsImport(f.youth).rows.length,0);
+  assert.equal(f.c.importYouthEventsFromSheet(f.youth).imported,0);
+  assert.equal(f.writes.filter(w=>w.name==='IMPORT_JEUNES').length,0);
+  for(const row of f.external.grid.slice(6)) row[0]=true;
+  const preview=f.c.previewYouthEventsImport(f.youth);
+  assert.equal(preview.ready,2);assert.equal(preview.imported,0);
+  assert.ok(preview.rows[0].title);assert.match(preview.rows[0].message,/19:00/);
+  const result=f.c.importYouthEventsFromSheet(f.youth);
+  assert.equal(result.imported,2);
+  assert.deepEqual(f.external.grid.slice(6).map(row=>row[0]),[false,true,false,false]);
+  assert.equal(f.external.grid[7][11],'ERREUR');
+  assert.equal(f.external.grid[8][13],'EVT-ARCHIVE');
+  assert.equal(f.sent.length,0);
+});

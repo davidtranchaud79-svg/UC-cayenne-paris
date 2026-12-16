@@ -4,6 +4,29 @@
   <base target="_top">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <?!= include('Styles'); ?>
+  <style>
+    .youth-bulk-shortcut{display:flex;align-items:center;gap:14px;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap}
+    .youth-bulk-shortcut p,#youthImportPanel p{color:var(--muted);font-size:14px;margin-top:6px}
+    #youthImportPanel .button-row{margin-top:16px;flex-wrap:wrap}
+    #youthImportPanel .btn,.youth-bulk-shortcut .btn{min-height:44px;white-space:normal;text-align:center}
+    .youth-bulk-check{margin-top:22px;border-top:1px solid var(--line);padding-top:22px}
+    #youthImportNotice{margin:18px 0 0;overflow-wrap:anywhere}
+    #youthImportRows{list-style:none;padding:0;margin:0}
+    #youthImportRows li{padding:14px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+    #youthImportRows li:last-child{border:0;padding-bottom:0}
+    #youthImportRows .bulk-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--muted);font-size:13px;margin-bottom:5px}
+    #youthImportRows .bulk-badge{padding:3px 10px;border-radius:20px;font-weight:650;color:var(--amber);background:var(--amber-soft)}
+    #youthImportRows .bulk-ok{color:var(--green);background:var(--green-soft)}
+    #youthImportRows .bulk-error{color:var(--red);background:var(--wine-soft)}
+    @media(min-width:701px) and (max-width:940px){
+      .admin-nav.youth-nav:has([data-youth-screen="import"]:not([hidden])){grid-template-columns:repeat(5,minmax(0,1fr))}
+    }
+    @media(max-width:700px){
+      .admin-nav.youth-nav:has([data-youth-screen="import"]:not([hidden])){grid-template-columns:repeat(3,minmax(0,1fr))}
+      .admin-nav.youth-nav .nav-btn{flex-direction:column;gap:3px;line-height:1.15;padding:6px 3px}
+      .youth-bulk-shortcut .btn,#youthImportPanel .btn{width:100%}
+    }
+  </style>
 </head>
 <body>
   <?!= include('Ui'); ?>
@@ -14,6 +37,7 @@
       <nav hidden class="admin-nav youth-nav" aria-label="Navigation du Bureau des jeunes">
         <button class="nav-btn active" type="button" data-youth-screen="overview" aria-current="page"><span data-icon="grid"></span><span>Vue d’ensemble</span></button>
         <button class="nav-btn" type="button" data-youth-screen="events"><span data-icon="calendar"></span><span>Événements</span></button>
+        <button class="nav-btn" type="button" data-youth-screen="import" hidden><span data-icon="sheet"></span><span>Import en masse</span></button>
         <button class="nav-btn" type="button" data-youth-screen="attendance"><span data-icon="check-circle"></span><span>Pointage</span></button>
         <button class="nav-btn" type="button" data-youth-screen="members"><span data-icon="users"></span><span>Membres</span></button>
       </nav>
@@ -66,6 +90,10 @@
         <div class="session-bar"><span class="dot"></span><span id="youthSessionStatus">Accès Bureau des jeunes actif</span><button class="text-button" type="button" id="youthLogout"><span data-icon="logout"></span>Verrouiller l’espace</button></div>
 
         <section id="youthOverviewScreen" class="screen active" data-youth-panel="overview" aria-label="Vue d’ensemble">
+          <div id="youthImportShortcut" class="panel panel-pad youth-bulk-shortcut" hidden>
+            <div><h2>Ajouter plusieurs événements</h2><p>Préparez vos dates dans le tableau et vérifiez les lignes avant l’import.</p></div>
+            <button type="button" id="youthOpenImport" class="btn" data-youth-go="import"><span data-icon="sheet"></span>Import en masse</button>
+          </div>
           <div id="youthCashActions" class="panel panel-pad" style="margin-bottom:22px"><span class="tag wine"><span data-icon="sheet"></span>Caisse des jeunes</span><h2 style="margin-top:12px">Entrées et sorties</h2><p>Enregistrez une recette ou une dépense avec le nombre de pièces et de billets reçus ou sortis.</p><a class="btn block" style="margin-top:14px" target="_blank" rel="noopener" href="https://script.google.com/macros/s/AKfycbxURmn9zYxQbBV5P1GiQCvhYrBTgS3MgSJYm1tLuH9Jay1XZIgu2oREPyP1ZuWVnX4/exec?page=mouvements">Entrées et sorties <span data-icon="external"></span></a><a class="btn secondary block" style="margin-top:10px" target="_blank" rel="noopener" href="https://script.google.com/macros/s/AKfycbxURmn9zYxQbBV5P1GiQCvhYrBTgS3MgSJYm1tLuH9Jay1XZIgu2oREPyP1ZuWVnX4/exec?page=comptage">Compter la caisse <span data-icon="external"></span></a><p class="small" style="margin-top:12px">Le comptage sert à vérifier toutes les espèces présentes dans la caisse.</p></div>
           <div class="kpi-grid" id="youthOverviewKpis"></div>
           <div class="dashboard-grid">
@@ -80,16 +108,28 @@
           </div>
         </section>
 
-        <section id="youthEventsScreen" class="screen" data-youth-panel="events" aria-label="Gestion des événements" hidden>
-          <div class="panel panel-pad" id="youthImportPanel" style="margin-bottom:22px">
-            <div class="section-head"><div><h2>Import massif d’événements</h2><p>Le tableau d’import reprend exactement les champs de création ci-dessous : date, nom, début, fin, lieu, choix proposés, type, Cayenne et commentaire. Il reste séparé du classeur principal.</p></div></div>
+        <section id="youthImportPanel" class="screen panel panel-pad" data-youth-panel="import" aria-label="Import en masse des événements" hidden>
+          <h2>Préparer le tableau</h2>
+          <p>À partir de la ligne 7, indiquez la date, puis le nom de l’événement ou un modèle. Cochez « À importer » pour chaque événement à créer.</p>
+          <div class="button-row">
+            <a id="youthImportLink" class="btn secondary" href="https://docs.google.com/spreadsheets/d/1I3XwVdrc0K7XXkCtvA9E3rzjnhXIBADkA-oXOF9_eTc/edit#gid=1440531549" target="_blank" rel="noopener noreferrer">Ouvrir le tableau d’import <span data-icon="external"></span></a>
+            <a id="youthImportExamples" class="btn secondary" href="https://docs.google.com/spreadsheets/d/1I3XwVdrc0K7XXkCtvA9E3rzjnhXIBADkA-oXOF9_eTc/edit#gid=163075121" target="_blank" rel="noopener noreferrer">Exemples <span data-icon="external"></span></a>
+          </div>
+          <div class="youth-bulk-check">
+            <h2>Vérifier et importer</h2>
+            <p>Le contrôle affiche les lignes cochées sans créer d’événement. Corrigez les erreurs dans le tableau, puis relancez le contrôle.</p>
+            <p>Les doublons de date et de nom sont ignorés. Les réunions de compagnons ne peuvent pas être importées ici.</p>
             <div class="button-row">
-              <a id="youthImportLink" class="btn secondary" href="https://docs.google.com/spreadsheets/d/1I3XwVdrc0K7XXkCtvA9E3rzjnhXIBADkA-oXOF9_eTc/edit" target="_blank" rel="noopener">Ouvrir le tableau d’import</a>
+              <button id="youthPreviewImport" class="btn secondary" type="button"><span data-icon="check-circle"></span>Contrôler les lignes cochées</button>
               <button id="youthImportEvents" class="btn" type="button">Importer les lignes cochées</button>
             </div>
-            <p class="small" style="margin-top:12px">Cochez « À importer » dans le tableau, puis revenez ici. Les Réunions compagnon sont bloquées automatiquement. Les mêmes règles que le formulaire ci-dessous sont appliquées et les doublons date + titre sont ignorés.</p>
-            <div id="youthImportNotice" class="notice" role="status" hidden style="margin-top:14px"></div>
           </div>
+          <div id="youthImportNotice" class="notice" role="status" aria-live="polite" hidden></div>
+          <ul id="youthImportRows" aria-label="Résultats par ligne" hidden></ul>
+        </section>
+
+        <section id="youthEventsScreen" class="screen" data-youth-panel="events" aria-label="Gestion des événements" hidden>
+          <button type="button" id="youthEventsImport" data-youth-go="import" class="btn secondary" style="margin-bottom:20px" hidden><span data-icon="sheet"></span>Import en masse</button>
           <div class="event-management">
             <form id="youthEventForm" class="panel panel-pad event-form">
               <div class="event-form-head"><span class="tag wine" id="youthEventMode" style="margin-bottom:12px"><span data-icon="plus"></span>Création d’un événement</span><h2 id="youthEventFormTitle">Créer un nouvel événement</h2><p id="youthEventFormHelp">Saisissez les informations d’un nouvel événement. Pour modifier un rendez-vous existant, cliquez sur « Modifier » dans le calendrier.</p><button id="youthCreateNewEvent" class="btn secondary compact" type="button" style="margin-top:12px">Créer un autre événement</button></div>
@@ -192,12 +232,17 @@
 <script>
 const youth={token:'',session:{shared:true,actor:'',rights:[]},members:[],dashboard:null,editing:null,eventEditing:null,busy:false,docBusy:false,epoch:0,screen:'overview',year:'',attendanceRoster:null,attendanceRequest:0,eventDetailsRequest:0};
 function canYouth(right){return youth.session&&youth.session.shared===true||(youth.session&&Array.isArray(youth.session.rights)&&youth.session.rights.includes(right));}
-function youthScreenAllowed(name){return name==='overview'||(name==='events')||(name==='attendance'&&canYouth('attendance'))||(name==='members'&&canYouth('members'));}
+function youthScreenAllowed(name){return name==='overview'||name==='events'||(name==='import'&&!!youth.token&&canYouth('import'))||(name==='attendance'&&canYouth('attendance'))||(name==='members'&&canYouth('members'));}
 function showYouthTools(visible){
   document.querySelector('.youth-nav').hidden=!visible;
   document.getElementById('youthYear').closest('.year-control').hidden=!visible;
   document.getElementById('youthRefresh').hidden=!visible;
-  document.getElementById('newYouthEvent').hidden=!visible||!canYouth('events');
+  document.getElementById('newYouthEvent').hidden=!visible||!canYouth('events')||youth.screen==='import';
+  const canImport=visible&&canYouth('import');
+  document.querySelector('[data-youth-screen="import"]').hidden=!canImport;
+  document.getElementById('youthImportShortcut').hidden=!canImport;
+  document.getElementById('youthEventsImport').hidden=!canImport;
+  if(!canImport)clearYouthImport();
 }
 function applyYouthPermissions(){
   const attendanceNav=document.querySelector('[data-youth-screen="attendance"]'),membersNav=document.querySelector('[data-youth-screen="members"]');
@@ -205,7 +250,6 @@ function applyYouthPermissions(){
   showYouthTools(!!youth.token);
   document.getElementById('youthPreparePanel').hidden=!canYouth('events');
   document.getElementById('youthEventForm').hidden=!canYouth('events');
-  document.getElementById('youthImportPanel').hidden=!canYouth('import');
   document.getElementById('showYouthNewMember').hidden=!canYouth('members');
   document.getElementById('youthNewMemberDetails').hidden=!canYouth('members');
   document.querySelectorAll('[data-youth-event-edit]').forEach(button=>button.hidden=!canYouth('events'));
@@ -214,13 +258,14 @@ function applyYouthPermissions(){
   document.getElementById('youthSessionStatus').textContent='Accès actif · '+(youth.session.actor||'Bureau des jeunes');
   if(!youthScreenAllowed(youth.screen))youth.screen='overview';
 }
-const youthTitles={overview:['Vue d’ensemble','La vie des Sociétaires et Aspirants, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],attendance:['Pointage','Présences réelles des Sociétaires et Aspirants.'],members:['Les membres','Un suivi lisible des Sociétaires et Aspirants.']};
+const youthTitles={import:['Import en masse','Ajoutez plusieurs événements au calendrier du Bureau des jeunes.'],overview:['Vue d’ensemble','La vie des Sociétaires et Aspirants, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],attendance:['Pointage','Présences réelles des Sociétaires et Aspirants.'],members:['Les membres','Un suivi lisible des Sociétaires et Aspirants.']};
 const esc=Ui.escape;Ui.mountIcons();
 function notice(message,type='error'){Ui.notice('youthNotice',message,type);}
 function setScreen(name){
   if(!youthTitles[name]||!youthScreenAllowed(name))return;youth.screen=name;
   document.querySelectorAll('[data-youth-panel]').forEach(panel=>{const active=panel.dataset.youthPanel===name;panel.hidden=!active;panel.classList.toggle('active',active);});
   document.querySelectorAll('[data-youth-screen]').forEach(button=>{const active=button.dataset.youthScreen===name;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
+  document.getElementById('newYouthEvent').hidden=!youth.token||name==='import'||!canYouth('events');
   document.getElementById('youthScreenTitle').textContent=youthTitles[name][0];
   document.getElementById('youthScreenSubtitle').textContent=youthTitles[name][1];
   document.getElementById('youthBreadcrumbTitle').textContent=youthTitles[name][0];
@@ -228,7 +273,13 @@ function setScreen(name){
 function lockYouth(revoke=true){closeBureauReset();const token=youth.token;youth.epoch++;youth.token='';youth.session={shared:true,actor:'',rights:[]};youth.members=[];youth.dashboard=null;youth.editing=null;youth.eventEditing=null;youth.attendanceRequest++;youth.eventDetailsRequest++;youth.attendanceRoster=null;
   clearYouthPdfs();showYouthTools(false);
   finishAction();youth.docBusy=false;
-  Ui.loading('youthImportEvents',false);Ui.loading('youthRefresh',false);
+  Ui.loading('youthRefresh',false);
+  document.getElementById('youthSessionStatus').textContent='Accès Bureau des jeunes';
+  document.getElementById('youthNotice').replaceChildren();document.getElementById('youthNotice').hidden=true;
+  document.getElementById('youthEditForm').reset();document.getElementById('youthNewForm').reset();
+  document.getElementById('youthEditTitle').textContent='Modifier le membre';
+  document.getElementById('youthAttendanceEvent').replaceChildren();
+  document.getElementById('youthAttendanceNotice').replaceChildren();document.getElementById('youthAttendanceNotice').hidden=true;
   document.getElementById('youthEventSearch').value='';
   document.getElementById('youthSpace').hidden=true;document.getElementById('youthLogin').hidden=false;document.getElementById('youthPin').value='';document.getElementById('youthEmail').value='';Ui.loading('youthLoginBtn',false);document.getElementById('youthMembers').textContent='';document.getElementById('youthEvents').textContent='';document.getElementById('youthDashboardEvents').textContent='';document.getElementById('youthFollowUps').textContent='';document.getElementById('youthAttendanceRoster').textContent='';document.getElementById('youthAttendanceSummary').textContent='';document.getElementById('youthEditForm').hidden=true;clearYouthEventForm();setScreen('overview');if(revoke&&token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
 function loadYouth(){if(!youth.token)return;const epoch=youth.epoch;Ui.loading('youthRefresh',true,'Actualisation…');if(!canYouth('members')){youth.members=[];loadYouthDashboard();return;}google.script.run.withSuccessHandler(rows=>{if(epoch!==youth.epoch)return;youth.members=rows;loadYouthDashboard();}).withFailureHandler(error=>{if(epoch!==youth.epoch)return;Ui.loading('youthRefresh',false);notice(error.message||error);if(String(error.message||error).includes('SESSION_EXPIRED'))lockYouth(false);}).listYouthMemberAccess(youth.token);}
@@ -376,18 +427,54 @@ if(!payload.id&&document.getElementById('youthEventAgapesEnabled').checked){
   payload.agapes={enabled:true,active:true,start:'18:00',entree:document.getElementById('youthAgapesEntree').value,plat:document.getElementById('youthAgapesPlat').value,dessert:document.getElementById('youthAgapesDessert').value,target:document.getElementById('youthAgapesTarget').value||6};
 }
 return payload;}
-function importYouthEvents(){
-  if(!youth.token||document.getElementById('youthImportEvents').disabled)return;
-  const epoch=youth.epoch;Ui.loading('youthImportEvents',true,'Import…');
-  google.script.run.withSuccessHandler(result=>{
-    if(epoch!==youth.epoch)return;Ui.loading('youthImportEvents',false);
-    Ui.notice('youthImportNotice',result.message,result.errors?'error':'ok');
-    if(result.imported)loadYouthDashboard();
+function setYouthImportBusy(action){
+  for(const [id,label] of [['youthPreviewImport','Contrôle…'],['youthImportEvents','Import…']]){
+    Ui.loading(id,id===action,label);
+    document.getElementById(id).disabled=!!action;
+  }
+}
+function clearYouthImport(){
+  setYouthImportBusy(null);
+  for(const id of ['youthImportRows','youthImportNotice']){
+    const node=document.getElementById(id);node.replaceChildren();node.hidden=true;
+  }
+}
+function renderYouthImport(result,preview){
+  const list=document.getElementById('youthImportRows');
+  const rows=Array.isArray(result.rows)?result.rows:[];
+  const message=result.message||(!rows.length?'Aucune ligne cochée.':'');
+  Ui.notice('youthImportNotice',(preview?'Contrôle terminé. ':'Import terminé. ')+message,result.errors?'error':'ok');
+  list.hidden=!rows.length;
+  for(const row of rows){
+    const item=document.createElement('li');
+    const status=row.status||'';
+    const color=status==='Erreur'?'bulk-error':(['Prêt','Importé'].includes(status)?'bulk-ok':'');
+    item.innerHTML='<div class="bulk-head"><span class="bulk-badge '+color+'">'+esc(status)+'</span><span>Ligne '+esc(row.line)+'</span><span>'+esc(row.date||'')+'</span></div><strong>'+esc(row.title||'Sans titre')+'</strong>'+(row.message?'<p>'+esc(row.message)+'</p>':'');
+    list.appendChild(item);
+  }
+}
+function importYouthEvents(preview=false){
+  if(!youth.token||!canYouth('import')||document.getElementById('youthImportEvents').disabled)return;
+  if(!preview&&!confirm('Ajouter au calendrier les événements valides actuellement cochés dans le tableau ? Les lignes sont relues au moment de l’import.'))return;
+  const epoch=youth.epoch,token=youth.token;
+  const current=()=>epoch===youth.epoch&&token===youth.token&&canYouth('import');
+  clearYouthImport();
+  setYouthImportBusy(preview?'youthPreviewImport':'youthImportEvents');
+  const run=google.script.run.withSuccessHandler(result=>{
+    if(!current())return;
+    setYouthImportBusy(null);
+    renderYouthImport(result,preview);
+    if(!preview&&result.imported)loadYouthDashboard();
   }).withFailureHandler(error=>{
-    if(epoch!==youth.epoch)return;Ui.loading('youthImportEvents',false);
+    if(!current())return;
+    setYouthImportBusy(null);
+    if(String(error.message||error).includes('SESSION_EXPIRED')){
+      lockYouth(false);notice('Votre session a expiré. Reconnectez-vous pour poursuivre.');return;
+    }
     Ui.notice('youthImportNotice',error.message||error);
-    if(String(error.message||error).includes('SESSION_EXPIRED'))lockYouth(false);
-  }).importYouthEventsFromSheet(youth.token);
+  });
+  if(preview)run.previewYouthEventsImport(token);
+  else run.importYouthEventsFromSheet(token);
 }
 function fileToPayload(file,done){if(!file)return;if(file.type!=='application/pdf'||!/\.pdf$/i.test(file.name)){notice('Choisissez un fichier PDF.');return;}if(file.size>4*1024*1024){notice('Le PDF est trop volumineux. Limite : 4 Mo.');return;}const reader=new FileReader();reader.onload=()=>done({name:file.name,mimeType:file.type,data:String(reader.result||'')});reader.onerror=()=>notice('Impossible de lire ce PDF.');reader.readAsDataURL(file);}
 function uploadYouthDocument(kind,eventId,file){if(youth.docBusy)return;fileToPayload(file,payload=>{youth.docBusy=true;const epoch=youth.epoch;const success=result=>{if(epoch!==youth.epoch)return;youth.docBusy=false;notice(result.message,'ok');loadYouthDashboard();};const failure=error=>{if(epoch!==youth.epoch)return;youth.docBusy=false;notice(error.message||error);};const run=google.script.run.withSuccessHandler(success).withFailureHandler(failure);if(kind==='agenda')run.saveYouthAgendaPdf(eventId,payload,youth.token);else run.saveYouthReportPdf(eventId,payload,youth.token);});}
@@ -506,7 +593,13 @@ document.querySelectorAll('[data-youth-screen]').forEach(button=>button.addEvent
 document.getElementById('youthSearch').addEventListener('input',renderMembers);
 document.getElementById('youthStatus').addEventListener('change',renderMembers);
 document.getElementById('youthEventSearch').addEventListener('input',()=>{renderEvents();applyYouthPermissions();});
-document.getElementById('youthImportEvents').addEventListener('click',importYouthEvents);
+document.querySelectorAll('[data-youth-go="import"]').forEach(button=>button.addEventListener('click',()=>{
+  if(!youthScreenAllowed('import'))return;
+  setScreen('import');
+  document.getElementById('youthScreenTitle').scrollIntoView({block:'start'});
+}));
+document.getElementById('youthPreviewImport').addEventListener('click',()=>importYouthEvents(true));
+document.getElementById('youthImportEvents').addEventListener('click',()=>importYouthEvents(false));
 document.getElementById('youthAttendanceEvent').addEventListener('change',clearYouthAttendance);
 document.getElementById('loadYouthAttendance').addEventListener('click',loadYouthAttendance);
 document.getElementById('saveYouthAttendance').addEventListener('click',saveYouthAttendance);
