@@ -19,17 +19,29 @@ test('les deux portes dirigent vers les connexions serveur distinctes', () => {
   assert.match(youth,/code du Bureau des jeunes/);
   assert.doesNotMatch(companions,/data-vault=/);
   assert.doesNotMatch(youth,/data-vault=/);
-  assert.doesNotMatch(youth,/\?page=admin/);
+  assert.ok(youth.includes('class="primary" href="'+app+'?page=jeunes"'));
 });
 
-test('les anciens favoris sont redirigés vers les bureaux désormais habilités',()=>{
+test('chaque raccourci installé ou ancien favori fait un seul saut vers le bon formulaire protégé',()=>{
   const companion=read('bureau.html'),youth=read('bureau-jeunes.html');
-  assert.match(companion,/location\.hash==='#bureau-jeunes'/);
-  assert.match(companion,/location\.replace\('bureau-jeunes\.html'\)/);
-  assert.match(companion,/legacySections=\['#finance','#locatif','#premier-en-ville'\]/);
-  assert.match(companion,/location\.hash==='#integrations'\?'#integrations':''/);
-  assert.match(youth,/location\.hash==='#premier-en-ville'/);
-  assert.match(youth,/location\.replace\('bureau\.html#premier-en-ville'\)/);
+  function open(html,hash){
+    const script=html.match(/<script>([\s\S]*?)<\/script>/)[1],destinations=[];
+    vm.runInNewContext(script,{location:{hash,replace:target=>destinations.push(target)}});
+    return destinations;
+  }
+  for(const hash of ['','#finance','#locatif','#premier-en-ville','#inconnu']){
+    assert.deepEqual(open(companion,hash),[app+'?page=admin']);
+  }
+  assert.deepEqual(open(companion,'#integrations'),[app+'?page=admin&vue=integrations']);
+  assert.deepEqual(open(companion,'#bureau-jeunes'),[app+'?page=jeunes']);
+  assert.deepEqual(open(youth,'#premier-en-ville'),[app+'?page=admin']);
+  assert.deepEqual(open(youth,''),[app+'?page=jeunes']);
+  for(const [html,role] of [[companion,'admin'],[youth,'jeunes']]){
+    assert.ok(html.includes('http-equiv="refresh" content="0;url='+app+'?page='+role+'"'));
+    assert.ok(html.includes('href="'+app+'?page=admin"'));
+    assert.ok(html.includes('href="'+app+'?page=jeunes"'));
+    assert.doesNotMatch(html,/href="bureau(?:-jeunes)?\.html"/);
+  }
 });
 
 test('les codes des deux Bureaux ne sont pas interchangeables côté serveur',()=>{

@@ -759,7 +759,8 @@
       state.bureauAuth={personal:result.personal===true,administrator:result.administrator===true||(result.personal!==true&&result.administrator===undefined),actor:result.actor||'Bureau principal',youthEnabled:result.youthEnabled===true,key:result.key||result.profile?.key||'',modules:result.modules||{},launchTargets:result.launchTargets||{}};
       prepareBureauLinks();
       document.getElementById('adminPin').value='';document.getElementById('adminEmail').value='';
-      if(isBureauAdministrator()&&document.body.dataset.bureauView==='access-admin')state.currentScreen='access-admin';
+      const requestedView=document.body.dataset.bureauView;
+      if(['access-admin','agapes','integrations'].includes(requestedView)&&bureauScreenAllowed(requestedView))state.currentScreen=requestedView;
       if(!bureauScreenAllowed(state.currentScreen))state.currentScreen='applications';
       if(isBureauAdministrator()){loadDashboard();loadMemberAccess();loadBureauCodeSecurity();}
       else{openLimitedBureau();if(bureauCan('presences'))loadDashboard();}

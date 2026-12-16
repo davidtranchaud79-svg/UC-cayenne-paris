@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.16.7',
+  version: '2026.12.16.8',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -117,7 +117,11 @@ function doGet(e) {
   template.adminUrl = urls.adminUrl;
   template.youthUrl = urls.youthUrl;
   template.appVersion = UC_APP.version;
-  template.bureauInitialTab = page === 'admin' && e.parameter.vue === 'acces' ? 'access-admin' : '';
+  // Le serveur transmet uniquement le nom d’un écran connu. Les droits restent
+  // vérifiés après connexion, y compris si le lien est enregistré en favori.
+  const bureauView = page === 'admin' ? String(e.parameter.vue || '') : '';
+  template.bureauInitialTab = bureauView === 'acces' ? 'access-admin'
+    : ['agapes', 'integrations'].includes(bureauView) ? bureauView : '';
   template.bureauCredentialFlow = page === 'mot-de-passe-bureau' ? 'reset' : 'activation';
   // L'accueil commun évite une boucle vers les portes d'entrée qui demandent leur code.
   template.homeUrl = UC_APP.defaults.landingPageUrl;

@@ -9,20 +9,20 @@
   <meta name="description" content="Ouvrez le Bureau des compagnons avec son code d’accès, contrôlé par l’application Google Apps Script.">
   <link rel="icon" href="assets/icons/favicon-32.png">
   <link rel="manifest" href="site.webmanifest">
-  <link rel="stylesheet" href="assets/css/portail-adaptatif.css">
   <script>
     (() => {
       const destination="https://script.google.com/macros/s/AKfycbwRbj-nFZWsktiKDQoc_l1dey_IKIe_QVi1ptfQtnHKlCZ3DxuF3EMTNdZbntT_3lTH2w/exec?page=admin";
       try{
-        if(location.hash==='#bureau-jeunes'){location.replace('bureau-jeunes.html');return;}
+        if(location.hash==='#bureau-jeunes'){location.replace('https://script.google.com/macros/s/AKfycbwRbj-nFZWsktiKDQoc_l1dey_IKIe_QVi1ptfQtnHKlCZ3DxuF3EMTNdZbntT_3lTH2w/exec?page=jeunes');return;}
         const legacySections=['#finance','#locatif','#premier-en-ville'];
         // Les anciens favoris « Comptabilité » retrouvent le tableau de bord et ses liens directs.
-        const suffix=location.hash==='#integrations'?'#integrations':'';
+        const suffix=location.hash==='#integrations'?'&vue=integrations':'';
         location.replace(destination+suffix);
       }catch(_){ /* Le lien de secours reste disponible sans script. */ }
     })();
   </script>
   <noscript><meta http-equiv="refresh" content="0;url=https://script.google.com/macros/s/AKfycbwRbj-nFZWsktiKDQoc_l1dey_IKIe_QVi1ptfQtnHKlCZ3DxuF3EMTNdZbntT_3lTH2w/exec?page=admin"></noscript>
+  <link rel="stylesheet" href="assets/css/portail-adaptatif.css">
   <style>
     :root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#302d35;background:#f7f4f3}
     *{box-sizing:border-box}
@@ -48,7 +48,7 @@
     <a class="primary" href="https://script.google.com/macros/s/AKfycbwRbj-nFZWsktiKDQoc_l1dey_IKIe_QVi1ptfQtnHKlCZ3DxuF3EMTNdZbntT_3lTH2w/exec?page=admin">Saisir mon code et ouvrir le bureau</a>
     <p class="secondary">Le chargement automatique ne fonctionne pas ? Utilisez le bouton ci-dessus.</p>
     <p class="secondary"><a href="installer.html">Installer un raccourci sur cet appareil</a></p>
-    <p class="secondary"><a href="bureau-jeunes.html">Bureau des jeunes</a> · <a href="./">Accueil général</a></p>
+    <p class="secondary"><a href="https://script.google.com/macros/s/AKfycbwRbj-nFZWsktiKDQoc_l1dey_IKIe_QVi1ptfQtnHKlCZ3DxuF3EMTNdZbntT_3lTH2w/exec?page=jeunes">Bureau des jeunes</a> · <a href="./">Accueil général</a></p>
   </main>
 </body>
 </html>

@@ -22,7 +22,11 @@ test('Installation mobile et ordinateur avec option native facultative', () => {
   assert.match(page, /beforeinstallprompt/);
   assert.match(page, /addEventListener\('appinstalled'/);
   assert.match(page, /uniquement sur l.appareil utilisé/);
-  assert.match(page, /href="bureau\.html"/);
+  assert.doesNotMatch(page, /href="bureau(?:-jeunes)?\.html"/);
+  const deployed = read('src/Code.gs').match(/webAppUrl:\s*'([^']+)'/)[1];
+  for (const role of ['admin','jeunes']) {
+    assert.ok(page.includes('href="'+deployed+'?page='+role+'"'));
+  }
 });
 
 test('Manifeste PWA valide avec identité stable et icônes', () => {

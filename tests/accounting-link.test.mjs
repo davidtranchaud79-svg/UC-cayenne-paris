@@ -28,6 +28,6 @@ test('Le lien comptable n’apparaît que dans le hub après connexion',()=>{
 test('Un ancien favori #finance ouvre les applications, pas le diagnostic',()=>{
   const gate=read('bureau.html');
   assert.match(gate,/legacySections=\['#finance','#locatif','#premier-en-ville'\]/);
-  assert.match(gate,/location\.hash==='#integrations'\?'#integrations':''/);
+  assert.match(gate,/location\.hash==='#integrations'\?'&vue=integrations':''/);
   assert.match(gate,/location\.replace\(destination\+suffix\)/);
 });

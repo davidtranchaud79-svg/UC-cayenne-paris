@@ -394,3 +394,132 @@ test('Bureau • le passage aux archives ne perd ni le pointage ni le menu en co
    q('#calendarPeriod [data-period="archives"]').click();assert.match(q('#eventsRoot').textContent,/Atelier/);
  }finally{a.dom.window.close();}
 });
+
+import vm from 'node:vm';
+
+// Cas de navigation. Le serveur réel compose les URL de session. Seuls le profil
+// et la base privée de la caisse sont simulés, sans requête vers Google.
+function navigationSession(modules,administrator=false,personal=true) {
+  const app=vm.createContext({});
+  vm.runInContext(read('BureauProfiles.gs'),app);
+  app.assertBureauSession_=()=>({personal,administrator,modules,actor:'Test'});
+  app.youthGrant_=()=>({enabled:administrator});
+  app.bureauCashDeployment_=()=> 'https://script.google.com/macros/s/TEST_SALES/exec';
+  return {token:'TEST-NAVIGATION',...app.getBureauSessionInfo('TEST-NAVIGATION')};
+}
+function followNative(a,link,expected){
+  const before=a.calls.length;
+  assert.ok(link&&!link.closest('[hidden]'),link?.textContent);
+  assert.equal(link.href,expected,link.textContent);
+  assert.equal(link.target,'_blank');
+  assert.match(link.rel,/noopener/);
+  assert.match(link.rel,/noreferrer/);
+  assert.ok(!link.href.includes('TEST-NAVIGATION'));
+  const child=link.querySelector('strong')||link;
+  const event=new a.dom.window.MouseEvent('click',{bubbles:true,cancelable:true});
+  child.dispatchEvent(event);
+  assert.equal(event.defaultPrevented,false,link.textContent);
+  assert.equal(a.calls.length,before,'Aucun appel serveur pour le lancement');
+  assert.equal(a.popups.length,0);
+  assert.equal(a.doc.querySelector('#adminNotice a'),null);
+}
+
+for(const variant of [
+  {width:390,personal:true,administrator:true},
+  {width:1366,personal:false,administrator:true},
+  {width:390,personal:true,administrator:false}
+])test('Accès HTML — cartes et raccourcis du Bureau à '+variant.width+' px, '+(variant.personal?'personnel':'commun')+(variant.administrator?' administrateur':' habilité'),t=>{
+  const catalog=vm.runInNewContext(read('BureauProfiles.gs')+'\nbureauAllModules_()');
+  const login=navigationSession(catalog,variant.administrator,variant.personal);
+  const a=fixture({login,getIntegrationsAudit:()=>({modules:[]})});
+  t.after(()=>a.dom.window.close());
+  Object.defineProperty(a.dom.window,'innerWidth',{value:variant.width});
+  a.login();
+  const q=selector=>a.doc.querySelector(selector);
+  const all=selector=>Array.from(a.doc.querySelectorAll(selector));
+  const allow=variant.administrator;
+  const labels=variant.width<=700?'.nav-short':'.nav-full';
+  const launch=login.launchTargets;
+  assert.equal(new URL(launch.sumup).search,'?module=sumup');
+  assert.equal(new URL(launch.caisse_compagnons).search,'?page=compagnons');
+  assert.equal(new URL(launch.caisse_jeunes).search,'?page=mouvements');
+  assert.equal(new URL(launch.inventaire).search,'?page=inventaire');
+  assert.equal(new URL(launch.reservations).search,'?view=admin');
+  const external=all('[data-hub-card][data-bureau-launch]:not([hidden])');
+  assert.equal(external.length,allow?13:12);
+  for(const link of external){
+    const key=link.dataset.destination||link.dataset.bureauLaunch;
+    const url=launch[key];
+    assert.match(url,/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec(?:\?|$)/);
+    if(link.dataset.defaultHref)assert.equal(link.dataset.defaultHref,url,'Les cibles de secours et de session doivent correspondre');
+    followNative(a,link,url);
+  }
+  followNative(a,q('.hub-hero-link'),launch.comptabilite);
+  if(allow){
+    followNative(a,q('[data-bureau-youth]'),'https://script.google.com/macros/s/TEST/exec?page=jeunes');
+    followNative(a,q('[data-hub-card][href*="outils-compagnons"]'),'https://davidtranchaud79-svg.github.io/UC-cayenne-paris/outils-compagnons.html');
+  }
+  const go=button=>{
+    const target=button.dataset.go||button.dataset.screen;
+    const child=button.querySelector(labels)||button.querySelector('strong')||button;
+    child.click();
+    assert.equal(q('.screen.active').id,'screen-'+target);
+    a.flush();
+    assert.equal(q('.screen.active').id,'screen-'+target);
+  };
+  const nav=all('button[data-screen]:not([hidden])');
+  assert.equal(nav.length,allow?10:7);
+  for(const button of nav)go(button);
+  go(q('[data-screen="applications"]'));
+  for(const card of all('[data-hub-card][data-go]:not([hidden])')){
+    go(card);
+    if(card.dataset.go==='listing-publipostage')followNative(a,q('.directory-bottom a'),launch.mouvements);
+    if(card.dataset.go==='integrations')followNative(a,q('#integrationOpenAccounting'),launch.comptabilite);
+    go(q('[data-screen="applications"]'));
+  }
+  assert.equal(a.calls.some(c=>c.method==='getBureauLaunchTarget'),false);
+  assert.equal(a.popups.length,0);
+  q('#lockSession').click();a.flush();
+  assert.equal(q('[data-bureau-launch][href]'),null);
+});
+
+test('Pilotage — répertoires et présences dans la session, autres modules via liens HTML directs',t=>{
+  const login=navigationSession({},true);
+  const internals=[['Listing et publipostage','listing-publipostage'],['Listing DG 2027','listing-dg'],['Présences et excuses','events'],['Bureau des compagnons','applications']];
+  const links=Object.entries(login.launchTargets);
+  const modules=internals.map(([name,screen])=>({name,appUrl:'https://script.google.com/macros/s/TEST/exec?page=admin#'+screen}))
+    .concat(links.map(([name,appUrl])=>({name,appUrl})));
+  const a=fixture({login,getIntegrationsAudit:()=>({modules})});
+  t.after(()=>a.dom.window.close());
+  const q=selector=>a.doc.querySelector(selector);
+  a.login();
+  for(let i=0;i<internals.length;i++){
+    q('[data-screen="integrations"]').click();a.flush();
+    const card=q('#integrationGrid').children[i];
+    assert.equal(card.querySelector('a'),null);
+    card.querySelector('button').click();
+    assert.equal(q('.screen.active').id,'screen-'+internals[i][1]);
+    a.flush();
+  }
+  q('[data-screen="integrations"]').click();a.flush();
+  const external=q('#integrationGrid').querySelectorAll('a');
+  assert.equal(external.length,links.length);
+  links.forEach(([,url],i)=>followNative(a,external[i],url));
+  q('#lockSession').click();a.flush();
+  assert.equal(q('#integrationGrid a'),null);
+});
+
+test('Les liens directs des agapes et du pilotage ouvrent la bonne vue après authentification et respectent les habilitations',t=>{
+  for(const initialTab of ['agapes','integrations']){
+    for(const enabled of [true,false]){
+      const login=navigationSession(enabled?{[initialTab]:'read'}:{contacts:'read'});
+      const a=fixture({initialTab,login,getIntegrationsAudit:()=>({modules:[]})});
+      t.after(()=>a.dom.window.close());
+      assert.equal(a.doc.getElementById('accessPanel').hidden,false);
+      assert.equal(a.doc.getElementById('bureauModuleHub').hidden,true);
+      a.login();
+      assert.equal(a.doc.querySelector('.screen.active').id,'screen-'+(enabled?initialTab:'applications'));
+      assert.equal(a.popups.length,0);
+    }
+  }
+});

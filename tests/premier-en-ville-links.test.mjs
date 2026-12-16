@@ -28,5 +28,6 @@ test('la porte publique ne révèle pas les liens du suivi avant le code',()=>{
 test('les anciennes ancres 1er en ville conduisent à la connexion des compagnons',()=>{
   assert.match(read('bureau.html'),/#premier-en-ville/);
   assert.match(read('bureau.html'),/location\.replace\(destination\+suffix\)/);
-  assert.match(read('bureau-jeunes.html'),/location\.replace\('bureau\.html#premier-en-ville'\)/);
+  const app = read('src/Code.gs').match(/webAppUrl:\s*'([^']+)'/)[1];
+  assert.ok(read('bureau-jeunes.html').includes("if(location.hash==='#premier-en-ville'){location.replace('"+app+"?page=admin')"));
 });
