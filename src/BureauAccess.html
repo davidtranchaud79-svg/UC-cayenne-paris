@@ -33,7 +33,9 @@
                 <label><input type="checkbox" data-access-youth-right="members">Fiches des jeunes</label>
                 <label><input type="checkbox" data-access-youth-right="documents">Documents PDF</label>
                 <label><input type="checkbox" data-access-youth-right="import">Import des événements</label>
+                <label style="grid-column:1/-1"><input type="checkbox" data-access-youth-right="caisse_jeunes"><span>Caisse des jeunes · entrées, sorties et comptage</span></label>
               </div>
+              <div id="bureauYouthCashHelp" class="small access-admin-external-note" hidden></div>
               <p class="small">Le Bureau des jeunes reste limité aux données des Sociétaires et Aspirants. La gestion des codes et des autorisations est réservée aux administrateurs.</p>
             </fieldset>
             <fieldset class="access-admin-invitation"><legend>Invitation par e-mail</legend>
@@ -63,7 +65,7 @@
       </div>
       <section class="access-admin-policy" aria-labelledby="bureauAccessPolicyTitle">
         <h3 id="bureauAccessPolicyTitle">Passer aux accès personnels</h3>
-        <p>Un code commun permet toujours les droits étendus de son Bureau, même si le profil individuel est limité. Après avoir créé et testé votre accès administrateur personnel, vous pouvez désactiver les codes communs.</p>
+        <p>Les codes communs donnent des droits étendus. Le code commun du Bureau des jeunes ne donne pas accès à la caisse. Après avoir créé et testé votre accès administrateur personnel, vous pouvez désactiver les codes communs.</p>
         <form id="bureauAccessPolicyForm">
           <label class="remember-choice"><input id="bureauAccessSharedBureau" type="checkbox"><span>Conserver le code commun du Bureau principal et son profil test</span></label>
           <label class="remember-choice"><input id="bureauAccessSharedYouth" type="checkbox"><span>Conserver le code commun du Bureau des jeunes</span></label>

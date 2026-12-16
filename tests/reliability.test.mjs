@@ -715,3 +715,27 @@ test('Import jeunes • modèle seul, sélection vide et résultats successifs s
   assert.equal(f.external.grid[8][13],'EVT-ARCHIVE');
   assert.equal(f.sent.length,0);
 });
+
+test('Caisse jeunes — le serveur ne transmet les liens directs qu’au profil personnel habilité et relit le droit à chaque actualisation',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();
+  const key=f.c.memberKey_(f.c.getRowsAsObjects_('MEMBRES').find(m=>m.Statut==='Aspirant'));
+  const issued=f.c.manageMemberCode(key,'issue',f.bureau);
+  const before=f.sent.length; // L’émission du code membre est simulée par la fixture.
+  const save=rights=>f.c.saveYouthProfile({key,enabled:true,rights},f.bureau);
+  save(['attendance']);
+  const login=f.c.loginYouthBureau(issued.code);
+  const dashboard=()=>f.c.getYouthDashboardData(2026,login.token);
+  assert.equal(dashboard().youthCashLinks,undefined);
+  assert.equal(f.c.getYouthDashboardData(2026,f.youth).youthCashLinks,undefined);
+  save(['caisse_jeunes']);
+  const d=dashboard(),base=f.c.bureauLaunchTargets_().caisse_jeunes.split('?')[0];
+  assert.deepEqual(Array.from(d.youthRights),['caisse_jeunes']);
+  assert.deepEqual(Object.keys(d.youthCashLinks).sort(),['comptage','mouvements']);
+  assert.equal(d.youthCashLinks.mouvements,base+'?page=mouvements');
+  assert.equal(d.youthCashLinks.comptage,base+'?page=comptage');
+  assert.equal(JSON.stringify(d.youthCashLinks).includes(login.token),false);
+  assert.equal(JSON.stringify(d.youthCashLinks).includes('?page=acces'),false);
+  save([]);
+  assert.equal(dashboard().youthCashLinks,undefined);
+  assert.equal(f.sent.length,before);
+});

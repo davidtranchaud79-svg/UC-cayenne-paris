@@ -274,3 +274,36 @@ test('le registre de caisse est lu seulement pour un profil autorisé, la gestio
   assert.throws(()=>f.ctx.getBureauLaunchTarget('acces_caisse',cashier.token),/invalide/);
   assert.equal(f.ctx.loginBureau('COMMON-BUREAU-TEST').launchTargets.acces_caisse,base+'?page=acces');
 });
+
+test('Caisse jeunes — droit personnel indépendant du Bureau principal et du code commun',()=>{
+  const f=fixture(),admin=f.admin();
+  const common=f.ctx.loginYouthBureau('COMMON-YOUTH-TEST');
+  assert.equal(common.rights.includes('caisse_jeunes'),false);
+  assert.equal(f.ctx.getYouthSessionInfo(common.token).rights.includes('caisse_jeunes'),false);
+  assert.throws(()=>f.ctx.assertYouthRight_(common.token,'caisse_jeunes'),/insuffisant/);
+  f.ctx.assertYouthRight_(common.token,'import');
+  f.save('MEM-YOUNG',{enabled:false},{enabled:true,rights:['caisse_jeunes']},admin.token);
+  const code=f.issue('MEM-YOUNG',admin.token).code;
+  const login=f.ctx.loginYouthBureau(code);
+  assert.deepEqual(Array.from(login.rights),['caisse_jeunes']);
+  assert.equal(f.ctx.assertYouthRight_(login.token,'caisse_jeunes').key,'MEM-YOUNG');
+  assert.throws(()=>f.ctx.assertYouthRight_(login.token,'members'),/insuffisant/);
+  assert.throws(()=>f.ctx.assertYouthRight_(login.token,'events'),/insuffisant/);
+  assert.throws(()=>f.ctx.loginBureau(code),/incorrect|non autorisé/);
+  assert.throws(()=>f.ctx.listBureauAccessProfiles(login.token),/SESSION_EXPIRED/);
+  f.save('MEM-YOUNG',{enabled:false},{enabled:true,rights:['attendance']},admin.token);
+  assert.throws(()=>f.ctx.assertYouthRight_(login.token,'caisse_jeunes'),/insuffisant/);
+  assert.equal(f.sent.length,0);
+});
+
+test('Caisse jeunes — le lien de gestion Google exige un administrateur du Bureau principal',()=>{
+  const f=fixture(),admin=f.admin();
+  const targets=f.ctx.getBureauSessionInfo(admin.token).launchTargets;
+  assert.ok(targets.acces_caisse_jeunes.endsWith('/exec?page=acces'));
+  assert.equal(targets.acces_caisse_jeunes,targets.caisse_jeunes.replace('?page=mouvements','?page=acces'));
+  f.save('MEM-OP',{modules:{caisse_jeunes:'open'}});
+  const session=f.ctx.loginBureau(f.issue('MEM-OP').code);
+  assert.deepEqual(Object.keys(session.launchTargets),['caisse_jeunes']);
+  assert.equal(session.launchTargets.caisse_jeunes,targets.caisse_jeunes);
+  assert.throws(()=>f.ctx.getBureauLaunchTarget('acces_caisse_jeunes',session.token),/invalide/);
+});

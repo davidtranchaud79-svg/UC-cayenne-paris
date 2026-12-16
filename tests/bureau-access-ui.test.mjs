@@ -16,7 +16,7 @@ function fixture(options={}){
  const info=options.login||{token:'BUREAU_SESSION',personal:false,administrator:true,actor:'Bureau principal',key:'',modules:{}};
  const config={activeYear:2026,statuses:['Compagnon','Aspirant','Sociétaire'],cayennes:['Paris','Autre'],eventTypes:['JEP'],eventTemplates:[],urls:{}};
  const dashboard={year:2026,kpis:{},events:[{id:'event-one',title:'Rendez-vous',date:'13/12/2026',type:'JEP',agenda:{eligible:true,available:true}}],calendar:[{id:'event-one',title:'Rendez-vous',date:'13/12/2026',type:'JEP',agenda:{eligible:true,available:true}}],members:[],monthly:[],causes:[]};
- const dom=new JSDOM(render(),{url:'https://preview.invalid/',runScripts:'dangerously',virtualConsole:virtual,beforeParse(window){
+ const dom=new JSDOM(render().replace('<?= bureauInitialTab ?>',options.initialTab||''),{url:'https://preview.invalid/',runScripts:'dangerously',virtualConsole:virtual,beforeParse(window){
    window.HTMLElement.prototype.scrollIntoView=function(){};window.confirm=()=>true;
    window.open=()=>{const popup={opener:null,location:{href:''},closed:false,close(){this.closed=true;}};popups.push(popup);return popup;};
    window.google={script:{get run(){let success=()=>{},failure=()=>{};const runner=new Proxy({}, {get(_,method){
@@ -223,4 +223,85 @@ test('agenda, rapports et PDF restent utilisables au premier clic sur mobile',()
  assert.equal(q('[data-event-details]').hidden,false);
  q('[data-confidential-event]').click();assert.equal(q('[data-event-details]').hidden,true);
  q('#lockSession').click();assert.deepEqual(freed,['blob:test']);a.dom.window.close();
+});
+
+const youthCashAccess='https://script.google.com/macros/s/YOUTH-CASH/exec?page=acces';
+const cashAdminLogin={token:'TEST-ADMIN',personal:true,administrator:true,key:'MEM-ADMIN',modules:{},launchTargets:{acces_caisse_jeunes:youthCashAccess}};
+
+test('Caisse des jeunes — droit distinct et lien Google conservé après retrait du raccourci',t=>{
+ const a=fixture({login:cashAdminLogin});t.after(()=>a.dom.window.close());
+ a.login();a.openAdmin();a.select('MEM-ONE');
+ const help=a.doc.getElementById('bureauYouthCashHelp');
+ const checkbox=a.doc.querySelector('[data-access-youth-right="caisse_jeunes"]');
+ assert.equal(checkbox.disabled,true);
+ a.change('bureauAccessYouthEnabled',true);checkbox.click();
+ a.change('bureauAccessSendInvitation',false);
+ a.submit('bureauAccessEditor');a.flush();
+ const saved=a.calls.find(c=>c.method==='saveBureauAccessProfile').args[0];
+ assert.deepEqual(Array.from(saved.youth.rights),['caisse_jeunes']);
+ assert.equal(saved.bureau.enabled,false);
+ assert.equal(saved.sendInvitation,false);
+ assert.equal(checkbox.checked,true);
+ checkbox.click();a.submit('bureauAccessEditor');a.flush();
+ assert.deepEqual(Array.from(a.calls.filter(c=>c.method==='saveBureauAccessProfile').at(-1).args[0].youth.rights),[]);
+ assert.match(help.textContent,/MEM-ONE@example.test/);
+ assert.match(help.textContent,/propriétaire/);
+ assert.match(help.textContent,/éditeur/);
+ const link=help.querySelector('a');
+ assert.equal(help.querySelectorAll('a').length,1);
+ assert.equal(link.href,youthCashAccess);
+ assert.equal(link.target,'_blank');assert.equal(link.rel,'noopener noreferrer');
+ const count=a.calls.length;
+ assert.equal(link.dispatchEvent(new a.dom.window.MouseEvent('click',{bubbles:true,cancelable:true})),true);
+ assert.equal(a.calls.length,count);
+ a.select('MEM-TWO');assert.doesNotMatch(help.textContent,/MEM-ONE/);
+ assert.match(help.textContent,/MEM-TWO@example.test/);
+ a.doc.getElementById('lockSession').click();a.flush();
+ assert.equal(help.textContent,'');assert.equal(help.querySelector('a'),null);
+});
+
+test('Caisse des jeunes — Réglages préserve les droits et permet de retirer aussi le raccourci',t=>{
+ const young={key:'MEM-TWO',prenom:'Alex',nom:'Exemple',statut:'Aspirant',cayenne:'Paris',email:'alex@example.test',hasAccess:true,enabled:true,rights:['attendance','caisse_jeunes']};
+ const a=fixture({login:cashAdminLogin,listYouthProfiles:()=>[young],saveYouthProfile:payload=>{young.rights=[...payload.rights];return {message:'Droits enregistrés.'};}});
+ t.after(()=>a.dom.window.close());
+ a.login();a.doc.querySelector('[data-screen="settings"]').click();a.flush();
+ const q=selector=>a.doc.querySelector('#youthProfilesList '+selector);
+ assert.equal(q('[data-youth-right="caisse_jeunes"]').checked,true);
+ q('[data-youth-right="events"]').click();q('[data-save-youth-profile]').click();a.flush();
+ assert.deepEqual(young.rights,['events','attendance','caisse_jeunes']);
+ q('[data-youth-right="caisse_jeunes"]').click();q('[data-save-youth-profile]').click();a.flush();
+ assert.deepEqual(young.rights,['events','attendance']);
+ assert.equal(q('[data-youth-cash-access]').href,youthCashAccess);
+ assert.match(q('[data-youth-cash-help]').textContent,/alex@example.test/);
+ a.doc.getElementById('lockSession').click();a.flush();
+ assert.equal(q('[data-youth-cash-access]'),null);
+});
+
+test('Caisse des jeunes — aucun autre lien de caisse utilisé et aucune adresse personnelle transmise',t=>{
+ for(const target of [undefined,youthCashAccess+'&email=test',youthCashAccess.replace('script.google.com','example.test')]){
+   const launchTargets={acces_caisse:'https://script.google.com/macros/s/OTHER/exec?page=acces',acces_caisse_jeunes:target};
+   const a=fixture({login:{...cashAdminLogin,launchTargets}});t.after(()=>a.dom.window.close());
+   a.login();a.openAdmin();a.select('MEM-ONE');
+   assert.equal(a.doc.querySelector('#bureauYouthCashHelp a'),null);
+   assert.match(a.doc.getElementById('bureauYouthCashHelp').textContent,/indisponible/);
+ }
+ const limited=fixture({login:{...cashAdminLogin,administrator:false,modules:{caisse_jeunes:'open'}}});
+ t.after(()=>limited.dom.window.close());
+ limited.login();limited.openAdmin();
+ assert.equal(limited.doc.querySelector('[data-youth-cash-access]'),null);
+});
+
+test('Lien direct de gestion — la fiche des droits reste réservée aux administrateurs après connexion',t=>{
+ const admin=fixture({login:cashAdminLogin,initialTab:'access-admin'});
+ t.after(()=>admin.dom.window.close());
+ assert.equal(admin.calls.some(c=>c.method==='listBureauAccessProfiles'),false);
+ admin.login();
+ assert.equal(admin.calls.some(c=>c.method==='listBureauAccessProfiles'),true);
+ assert.equal(admin.doc.getElementById('screen-access-admin').hidden,false);
+ admin.select('MEM-ONE');
+ assert.equal(admin.doc.querySelector('#bureauYouthCashHelp a').href,youthCashAccess);
+ const limited=fixture({login:{...cashAdminLogin,administrator:false,modules:{caisse_jeunes:'open'}},initialTab:'access-admin'});
+ t.after(()=>limited.dom.window.close());limited.login();
+ assert.equal(limited.calls.some(c=>c.method==='listBureauAccessProfiles'),false);
+ assert.equal(limited.doc.querySelector('#bureauYouthCashHelp a'),null);
 });

@@ -56,7 +56,39 @@ function applyBureauPermissions(){
   filterBureauModules();
 }
 function clearBureauAccessCode(){const field=document.getElementById('bureauAccessCode');if(field)field.value='';const panel=document.getElementById('bureauAccessCodePanel');if(panel)panel.hidden=true;}
+function youthCashAccessUrl(){
+  if(!isBureauAdministrator())return '';
+  const url=state.bureauAuth?.launchTargets?.acces_caisse_jeunes;
+  return typeof url==='string'&&/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec\?page=acces$/.test(url)?url:'';
+}
+function renderYouthCashHelp(root,profile){
+  root.replaceChildren();
+  root.hidden=!profile||!isBureauAdministrator();
+  if(root.hidden)return;
+  const note=document.createElement('p');
+  note.textContent='La case affiche les boutons de caisse sur le profil personnel. Pour ajouter ou retirer l’accès Google, utilisez le compte propriétaire de la caisse. L’ajout peut donner un accès éditeur au tableur.';
+  const email=document.createElement('strong');
+  email.textContent=String(profile.email||'').trim()||'Adresse e-mail non renseignée';
+  email.style.cssText='display:block;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;margin:8px 0';
+  root.append(note,email);
+  const url=youthCashAccessUrl();
+  if(!url){
+    const message=document.createElement('span');
+    message.textContent='Gestion des accès Google à la caisse indisponible pour cette session.';
+    root.appendChild(message);
+    return;
+  }
+  const link=document.createElement('a');
+  link.dataset.youthCashAccess='';link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+  link.className='btn secondary compact';link.style.cssText='min-height:44px;max-width:100%;white-space:normal;text-align:center';
+  link.textContent='Autoriser ou retirer un compte Google';
+  link.addEventListener('click',event=>{
+    if(!link.isConnected||link.closest('[hidden]')||link.href!==youthCashAccessUrl())event.preventDefault();
+  });
+  root.appendChild(link);
+}
 function clearBureauAccessAdmin(){
+  renderYouthCashHelp(document.getElementById('bureauYouthCashHelp'),null);
   bureauAccessState.request++;bureauAccessState.profiles=[];bureauAccessState.catalog=[];bureauAccessState.policy=null;bureauAccessState.selected='';bureauAccessState.busy=false;bureauAccessState.loaded=false;bureauAccessState.invitationChoiceTouched=false;clearBureauAccessCode();
   document.getElementById('bureauAccessPeople').replaceChildren();document.getElementById('bureauAccessModules').replaceChildren();
   document.getElementById('bureauAccessSearch').value='';document.getElementById('bureauAccessCount').textContent='';
@@ -141,6 +173,7 @@ function selectBureauAccessPerson(key){
   if(!isBureauAdministrator()||bureauAccessState.busy)return;
   clearBureauAccessCode();bureauAccessState.selected=key;bureauAccessState.invitationChoiceTouched=false;document.getElementById('bureauAccessCodeOptions').open=false;document.getElementById('bureauAccessNotice').hidden=true;document.getElementById('bureauAccessNotice').textContent='';
   const profile=selectedBureauAccessProfile();renderBureauAccessPeople();
+  renderYouthCashHelp(document.getElementById('bureauYouthCashHelp'),profile);
   const editor=document.getElementById('bureauAccessEditor');editor.hidden=!profile;document.getElementById('bureauAccessCredentials').hidden=!profile;document.getElementById('bureauAccessEmpty').hidden=!!profile;
   if(!profile)return;
   document.getElementById('bureauAccessName').textContent=[profile.prenom,profile.nom].filter(Boolean).join(' ');

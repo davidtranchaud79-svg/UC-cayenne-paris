@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 
 const read = name => readFileSync(new URL('../src/'+name+'.html',import.meta.url),'utf8');
 const html = read('Youth').replace(/<\?!= include\('([A-Za-z]+)'\); \?>/g,(_,name)=>read(name));
-function youthPage(rights,requests=[]){
+function youthPage(rights,requests=[],options={}){
   const calendar=[{id:'one',title:'Cours de dessin',date:'15/12/2026',type:'Cours',agenda:{eligible:true,available:true},report:{eligible:true,available:true}}];
   const dom=new JSDOM(html,{url:'https://example.test/',runScripts:'dangerously',beforeParse(win){
     win.HTMLElement.prototype.scrollIntoView=function(){};
@@ -16,8 +16,13 @@ function youthPage(rights,requests=[]){
         withFailureHandler(fn){failure=fn;return this;},
         getYouthAgendaPdf(id,token){requests.push({kind:'agenda',id,token,success,failure});},
         getYouthReportPdf(id,token){requests.push({kind:'report',id,token,success,failure});},
-        loginYouthBureau(){success({token:'TEST',rights,shared:false});},
-        getYouthDashboardData(){success({year:2026,calendar,events:calendar,eventTypes:['Cours']});},
+        listYouthMemberAccess(){success([]);},
+        loginYouthBureau(){success({token:'TEST',rights,shared:options.shared===true});},
+        getYouthDashboardData(){
+          const data={year:2026,calendar,events:calendar,eventTypes:['Cours'],...options.dashboard};
+          if(options.pending)options.pending.push(()=>success(data));
+          else success(data);
+        },
         logoutAccess(){}
       };
     }}};
@@ -63,7 +68,8 @@ test('Jeunes — les commandes suivent la session et les droits de création',t=
   assert.equal(doc.activeElement.id,'youthCalendar');
   assert.equal(byId('youthEventForm').hidden,true);
   assert.equal(doc.querySelector('[data-youth-event-edit]').hidden,true);
-  assert.deepEqual(Array.from(doc.querySelectorAll('#youthCashActions a'),link=>new URL(link.href).search),['?page=mouvements','?page=comptage']);
+  assert.equal(byId('youthCashActions').hidden,true);
+  assert.equal(doc.querySelector('#youthCashActions a[href]'),null);
   byId('youthLogout').click();
   assert.equal(doc.querySelector('.youth-nav').hidden,true);
   assert.equal(byId('youthRefresh').hidden,true);
@@ -113,4 +119,45 @@ test('Jeunes — le chargement PDF est annulé à la déconnexion',t=>{
   requests[0].success({data:'JVBERg=='});
   assert.equal(created,0);
   assert.equal(doc.querySelector('#youthEvents a'),null);
+});
+
+test('Caisse jeunes — les deux liens directs suivent les droits et disparaissent au verrouillage',t=>{
+  const base='https://script.google.com/macros/s/TEST-CASH/exec?page=';
+  const youthCashLinks={mouvements:base+'mouvements',comptage:base+'comptage'};
+  const options={dashboard:{youthRights:['caisse_jeunes'],youthCashLinks}};
+  const {dom,byId,doc,login}=youthPage(['caisse_jeunes'],[],options);
+  t.after(()=>dom.window.close());
+  const links=()=>Array.from(doc.querySelectorAll('#youthCashActions a[href]'),link=>link.href);
+  assert.deepEqual(links(),[]);
+  login();
+  assert.equal(byId('youthCashActions').hidden,false);
+  assert.deepEqual(links(),Object.values(youthCashLinks));
+  assert.equal(byId('youthPreparePanel').hidden,true);
+  assert.equal(byId('youthImportShortcut').hidden,true);
+  for(const a of doc.querySelectorAll('#youthCashActions a')){
+    assert.equal(a.target,'_blank');assert.match(a.rel,/noreferrer/);
+  }
+  options.dashboard={youthRights:[]};byId('youthRefresh').click();
+  assert.equal(byId('youthCashActions').hidden,true);assert.deepEqual(links(),[]);
+  options.dashboard={youthRights:['caisse_jeunes'],youthCashLinks};byId('youthRefresh').click();
+  assert.deepEqual(links(),Object.values(youthCashLinks));
+  byId('youthLogout').click();
+  assert.equal(byId('youthCashActions').hidden,true);assert.deepEqual(links(),[]);
+});
+
+test('Caisse jeunes — ni le code commun ni un retour ancien ne font apparaître les boutons',t=>{
+  const youthCashLinks={mouvements:'https://example.test/mouvements',comptage:'https://example.test/comptage'};
+  const dashboard={youthRights:['caisse_jeunes'],youthCashLinks};
+  const common=youthPage(['caisse_jeunes'],[],{shared:true,dashboard});
+  t.after(()=>common.dom.window.close());
+  common.login();assert.equal(common.byId('youthSpace').hidden,false);assert.equal(common.byId('youthCashActions').hidden,true);
+  assert.equal(common.doc.querySelector('#youthCashActions a[href]'),null);
+  const options={dashboard,pending:[]};
+  const {dom,doc,login,byId}=youthPage(['caisse_jeunes'],[],options);
+  t.after(()=>dom.window.close());
+  login();options.dashboard={youthRights:[]};
+  dom.window.loadYouthDashboard();
+  options.pending[1]();options.pending[0]();
+  assert.equal(byId('youthCashActions').hidden,true);
+  assert.equal(doc.querySelector('#youthCashActions a[href]'),null);
 });

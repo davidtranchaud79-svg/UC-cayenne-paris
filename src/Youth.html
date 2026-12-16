@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <?!= include('Styles'); ?>
   <style>
+    #youthCashActions{margin-bottom:20px}
+    #youthCashActions p{margin:6px 0 15px}
+    #youthCashActions .button-row{display:flex;flex-wrap:wrap;gap:12px}
+    #youthCashActions .btn{min-height:44px;white-space:normal;text-align:center;flex:1 1 210px}
     .youth-bulk-shortcut{display:flex;align-items:center;gap:14px;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap}
     .youth-bulk-shortcut p,#youthImportPanel p{color:var(--muted);font-size:14px;margin-top:6px}
     #youthImportPanel .button-row{margin-top:16px;flex-wrap:wrap}
@@ -94,7 +98,14 @@
             <div><h2>Ajouter plusieurs événements</h2><p>Préparez vos dates dans le tableau et vérifiez les lignes avant l’import.</p></div>
             <button type="button" id="youthOpenImport" class="btn" data-youth-go="import"><span data-icon="sheet"></span>Import en masse</button>
           </div>
-          <div id="youthCashActions" class="panel panel-pad" style="margin-bottom:22px"><span class="tag wine"><span data-icon="sheet"></span>Caisse des jeunes</span><h2 style="margin-top:12px">Entrées et sorties</h2><p>Enregistrez une recette ou une dépense avec le nombre de pièces et de billets reçus ou sortis.</p><a class="btn block" style="margin-top:14px" target="_blank" rel="noopener" href="https://script.google.com/macros/s/AKfycbxURmn9zYxQbBV5P1GiQCvhYrBTgS3MgSJYm1tLuH9Jay1XZIgu2oREPyP1ZuWVnX4/exec?page=mouvements">Entrées et sorties <span data-icon="external"></span></a><a class="btn secondary block" style="margin-top:10px" target="_blank" rel="noopener" href="https://script.google.com/macros/s/AKfycbxURmn9zYxQbBV5P1GiQCvhYrBTgS3MgSJYm1tLuH9Jay1XZIgu2oREPyP1ZuWVnX4/exec?page=comptage">Compter la caisse <span data-icon="external"></span></a><p class="small" style="margin-top:12px">Le comptage sert à vérifier toutes les espèces présentes dans la caisse.</p></div>
+          <section id="youthCashActions" class="panel panel-pad" hidden aria-labelledby="youthCashTitle">
+            <h2 id="youthCashTitle">Caisse des jeunes</h2>
+            <p class="small">Utilisez le compte Google autorisé pour la caisse. Le comptage permet de vérifier les espèces présentes.</p>
+            <div class="button-row">
+              <a class="btn" data-cash-page="mouvements" target="_blank" rel="noopener noreferrer">Entrées et sorties <span data-icon="external"></span></a>
+              <a class="btn secondary" data-cash-page="comptage" target="_blank" rel="noopener noreferrer">Compter la caisse <span data-icon="external"></span></a>
+            </div>
+          </section>
           <div class="kpi-grid" id="youthOverviewKpis"></div>
           <div class="dashboard-grid">
             <div class="panel panel-pad">
@@ -230,14 +241,29 @@
     </main>
   </div>
 <script>
-const youth={token:'',session:{shared:true,actor:'',rights:[]},members:[],dashboard:null,editing:null,eventEditing:null,busy:false,docBusy:false,epoch:0,screen:'overview',year:'',attendanceRoster:null,attendanceRequest:0,eventDetailsRequest:0};
-function canYouth(right){return youth.session&&youth.session.shared===true||(youth.session&&Array.isArray(youth.session.rights)&&youth.session.rights.includes(right));}
+const youth={token:'',session:{shared:true,actor:'',rights:[]},members:[],dashboard:null,editing:null,eventEditing:null,busy:false,docBusy:false,epoch:0,screen:'overview',year:'',attendanceRoster:null,attendanceRequest:0,eventDetailsRequest:0,dashboardRequest:0};
+function canYouth(right){
+  if(!youth.session)return false;
+  if(youth.session.shared===true)return right!=='caisse_jeunes';
+  return Array.isArray(youth.session.rights)&&youth.session.rights.includes(right);
+}
+function displayYouthCash(visible){
+  const card=document.getElementById('youthCashActions');
+  const links=youth.dashboard?.youthCashLinks;
+  const show=!!(visible&&youth.token&&youth.session.shared===false&&canYouth('caisse_jeunes')&&links?.mouvements&&links?.comptage);
+  card.hidden=!show;
+  card.querySelectorAll('a[data-cash-page]').forEach(link=>{
+    if(show)link.href=links[link.dataset.cashPage];
+    else link.removeAttribute('href');
+  });
+}
 function youthScreenAllowed(name){return name==='overview'||name==='events'||(name==='import'&&!!youth.token&&canYouth('import'))||(name==='attendance'&&canYouth('attendance'))||(name==='members'&&canYouth('members'));}
 function showYouthTools(visible){
   document.querySelector('.youth-nav').hidden=!visible;
   document.getElementById('youthYear').closest('.year-control').hidden=!visible;
   document.getElementById('youthRefresh').hidden=!visible;
   document.getElementById('newYouthEvent').hidden=!visible||!canYouth('events')||youth.screen==='import';
+  displayYouthCash(visible);
   const canImport=visible&&canYouth('import');
   document.querySelector('[data-youth-screen="import"]').hidden=!canImport;
   document.getElementById('youthImportShortcut').hidden=!canImport;
@@ -283,7 +309,22 @@ function lockYouth(revoke=true){closeBureauReset();const token=youth.token;youth
   document.getElementById('youthEventSearch').value='';
   document.getElementById('youthSpace').hidden=true;document.getElementById('youthLogin').hidden=false;document.getElementById('youthPin').value='';document.getElementById('youthEmail').value='';Ui.loading('youthLoginBtn',false);document.getElementById('youthMembers').textContent='';document.getElementById('youthEvents').textContent='';document.getElementById('youthDashboardEvents').textContent='';document.getElementById('youthFollowUps').textContent='';document.getElementById('youthAttendanceRoster').textContent='';document.getElementById('youthAttendanceSummary').textContent='';document.getElementById('youthEditForm').hidden=true;clearYouthEventForm();setScreen('overview');if(revoke&&token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
 function loadYouth(){if(!youth.token)return;const epoch=youth.epoch;Ui.loading('youthRefresh',true,'Actualisation…');if(!canYouth('members')){youth.members=[];loadYouthDashboard();return;}google.script.run.withSuccessHandler(rows=>{if(epoch!==youth.epoch)return;youth.members=rows;loadYouthDashboard();}).withFailureHandler(error=>{if(epoch!==youth.epoch)return;Ui.loading('youthRefresh',false);notice(error.message||error);if(String(error.message||error).includes('SESSION_EXPIRED'))lockYouth(false);}).listYouthMemberAccess(youth.token);}
-function loadYouthDashboard(){const epoch=youth.epoch;google.script.run.withSuccessHandler(data=>{if(epoch!==youth.epoch)return;youth.dashboard=data;youth.year=String(data.year);renderYearSelector();renderAll();Ui.loading('youthRefresh',false);document.getElementById('youthLogin').hidden=true;document.getElementById('youthSpace').hidden=false;}).withFailureHandler(error=>{if(epoch!==youth.epoch)return;Ui.loading('youthRefresh',false);notice(error.message||error);if(String(error.message||error).includes('SESSION_EXPIRED'))lockYouth(false);}).getYouthDashboardData(youth.year||'',youth.token);}
+function loadYouthDashboard(){
+  const epoch=youth.epoch,request=++youth.dashboardRequest;
+  const current=()=>epoch===youth.epoch&&request===youth.dashboardRequest;
+  google.script.run.withSuccessHandler(data=>{
+    if(!current())return;
+    if(Array.isArray(data.youthRights))youth.session.rights=data.youthRights;
+    youth.dashboard=data;youth.year=String(data.year);
+    renderYearSelector();renderAll();Ui.loading('youthRefresh',false);
+    document.getElementById('youthLogin').hidden=true;
+    document.getElementById('youthSpace').hidden=false;
+  }).withFailureHandler(error=>{
+    if(!current())return;
+    displayYouthCash(false);Ui.loading('youthRefresh',false);notice(error.message||error);
+    if(String(error.message||error).includes('SESSION_EXPIRED'))lockYouth(false);
+  }).getYouthDashboardData(youth.year||'',youth.token);
+}
 function renderYearSelector(){const select=document.getElementById('youthYear'),year=Number(youth.year||new Date().getFullYear());const years=[year-1,year,year+1];select.innerHTML=years.map(y=>'<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'</option>').join('');}
 function renderEventSelectors(){const d=youth.dashboard||{};document.getElementById('youthEventType').innerHTML=(d.eventTypes||[]).filter(x=>x!=='Réunion compagnon').map(x=>'<option>'+esc(x)+'</option>').join('');document.getElementById('youthEventCayenne').innerHTML=(d.cayennes||['Paris','Autre']).map(x=>'<option>'+esc(x)+'</option>').join('');}
 function renderAll(){renderEventSelectors();renderOverview();renderEvents();if(canYouth('attendance'))renderYouthAttendanceSummary();else{document.getElementById('youthAttendanceSummary').textContent='';document.getElementById('youthAttendanceEvent').innerHTML='<option value="">Choisir un événement</option>';}if(canYouth('members'))renderMembers();else document.getElementById('youthMembers').textContent='';applyYouthPermissions();setScreen(youth.screen);Ui.mountIcons();}

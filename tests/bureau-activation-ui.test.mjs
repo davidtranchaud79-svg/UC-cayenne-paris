@@ -10,7 +10,7 @@ function fixture(options={}){
   const calls=[],queue=[],history=[],errors=[];
   const html=read('src/BureauActivation.html').replace(/<\?!= include\('([A-Za-z]+)'\); \?>/g,(_,name)=>read('src/'+name+'.html'))
     .replaceAll('<?= adminUrl ?>','https://script.google.com/macros/s/TEST/exec?page=admin').replaceAll('<?= youthUrl ?>','https://script.google.com/macros/s/TEST/exec?page=jeunes')
-    .replaceAll('<?= homeUrl ?>','https://example.test/').replaceAll('<?= appVersion ?>','2026.12.16.2').replaceAll('<?= bureauCredentialFlow ?>',options.reset?'reset':'activation');
+    .replaceAll('<?= homeUrl ?>','https://example.test/').replaceAll('<?= appVersion ?>','2026.12.16.3').replaceAll('<?= bureauCredentialFlow ?>',options.reset?'reset':'activation');
   const virtual=new VirtualConsole();virtual.on('jsdomError',error=>errors.push(error));
   const dom=new JSDOM(html,{url:'https://script.google.com/activation-test',runScripts:'dangerously',virtualConsole:virtual,beforeParse(window){
     window.google={script:{url:{getLocation(callback){callback({hash:options.fragment===undefined?(options.reset?'reset=':'invite=')+fakeToken:options.fragment});}},history:{replace(...args){history.push(args);}},get run(){
@@ -78,8 +78,12 @@ test('la route publique sert seulement le formulaire, sans copier un token dans 
   const output={addMetaTag(){return this;},setTitle(value){title=value;return this;},setXFrameOptionsMode(){return this;}};
   const context=vm.createContext({HtmlService:{createTemplateFromFile(name){templateName=name;template={evaluate(){return output;}};return template;},XFrameOptionsMode:{ALLOWALL:'all'}}});
   vm.runInContext(read('src/Code.gs'),context);
+  context.doGet({parameter:{page:'admin',vue:'acces'}});
+  assert.equal(templateName,'Admin');assert.equal(template.bureauInitialTab,'access-admin');
+  context.doGet({parameter:{page:'admin',vue:fakeToken}});
+  assert.equal(template.bureauInitialTab,'');assert.equal(Object.values(template).includes(fakeToken),false);
   context.doGet({parameter:{page:'activation-bureau',invite:fakeToken}});
-  assert.equal(templateName,'BureauActivation');assert.match(title,/Créer mon accès Bureau/);assert.equal(Object.values(template).includes(fakeToken),false);assert.equal(template.appVersion,'2026.12.16.2');assert.equal(template.bureauCredentialFlow,'activation');
+  assert.equal(templateName,'BureauActivation');assert.match(title,/Créer mon accès Bureau/);assert.equal(Object.values(template).includes(fakeToken),false);assert.equal(template.appVersion,'2026.12.16.3');assert.equal(template.bureauCredentialFlow,'activation');
   context.doGet({parameter:{page:'mot-de-passe-bureau',reset:fakeToken}});assert.equal(templateName,'BureauActivation');assert.match(title,/Réinitialiser mon mot de passe Bureau/);assert.equal(template.bureauCredentialFlow,'reset');assert.equal(Object.values(template).includes(fakeToken),false);
 });
 

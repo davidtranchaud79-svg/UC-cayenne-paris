@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.16.2',
+  version: '2026.12.16.3',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -114,6 +114,7 @@ function doGet(e) {
   template.adminUrl = urls.adminUrl;
   template.youthUrl = urls.youthUrl;
   template.appVersion = UC_APP.version;
+  template.bureauInitialTab = page === 'admin' && e.parameter.vue === 'acces' ? 'access-admin' : '';
   template.bureauCredentialFlow = page === 'mot-de-passe-bureau' ? 'reset' : 'activation';
   // L'accueil commun évite une boucle vers les portes d'entrée qui demandent leur code.
   template.homeUrl = UC_APP.defaults.landingPageUrl;
@@ -741,7 +742,7 @@ function getDashboardData(year, adminPin) {
 }
 
 function getYouthDashboardData(year, token) {
-  assertYouthAdmin_(token);
+  const session = assertYouthAdmin_(token);
   setupSystemIfMissing_();
   const targetYear = Number(year || getSettings_().annee_active || UC_APP.defaults.activeYear);
   if (!Number.isInteger(targetYear) || targetYear < 2020 || targetYear > 2100) throw new Error('Année invalide.');
@@ -750,6 +751,13 @@ function getYouthDashboardData(year, token) {
     return member.Nom && member.Prenom && isActive_(member.Actif) && youthMemberAllowed_(member);
   });
   data.version = UC_APP.version;
+  // Revoir les droits à chaque actualisation, y compris si un profil vient d’être modifié.
+  const grant = session.shared === false && session.key ? youthGrant_(session.key) : null;
+  data.youthRights = grant ? (grant.enabled ? grant.rights : []) : youthSharedRightIds_();
+  if (grant && grant.enabled && grant.rights.includes('caisse_jeunes')) {
+    const mouvements = bureauLaunchTargets_().caisse_jeunes;
+    data.youthCashLinks = {mouvements:mouvements, comptage:mouvements.replace('?page=mouvements','?page=comptage')};
+  }
   data.eventTypes = getOptionList_('H', UC_APP.defaults.eventTypes).filter(function(type) { return clean_(type) !== 'Réunion compagnon'; });
   data.cayennes = getOptionList_('E', UC_APP.defaults.cayennes);
   data.calendar = calendarRows_()

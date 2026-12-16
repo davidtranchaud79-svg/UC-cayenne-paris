@@ -69,10 +69,14 @@ function youthRightsCatalog_() {
     {id:'attendance',label:'Faire le pointage réel'},
     {id:'members',label:'Gérer les Sociétaires et Aspirants'},
     {id:'documents',label:'Gérer les ordres du jour et comptes rendus PDF'},
-    {id:'import',label:'Importer des événements en masse'}
+    {id:'import',label:'Importer des événements en masse'},
+    {id:'caisse_jeunes',label:'Caisse des jeunes · entrées, sorties et comptage',personalOnly:true}
   ];
 }
 function youthRightIds_() { return youthRightsCatalog_().map(function(item){ return item.id; }); }
+function youthSharedRightIds_() {
+  return youthRightsCatalog_().filter(function(item){return !item.personalOnly;}).map(function(item){return item.id;});
+}
 function youthGrantKey_(memberKey) { return 'uc.youth.profile.' + accessHash_(clean_(memberKey)); }
 function youthGrant_(memberKey) {
   const raw = PropertiesService.getScriptProperties().getProperty(youthGrantKey_(memberKey));
@@ -91,14 +95,14 @@ function saveYouthGrant_(memberKey, enabled, rights) {
   return grant;
 }
 function youthSessionInfo_(session) {
-  if (session.shared) return {shared:true,actor:'Code commun du Bureau des jeunes',profile:null,rights:youthRightIds_()};
+  if (session.shared) return {shared:true,actor:'Code commun du Bureau des jeunes',profile:null,rights:youthSharedRightIds_()};
   const member = memberByKey_(session.key), grant = youthGrant_(session.key);
   return {shared:false,actor:clean_(member.Prenom + ' ' + member.Nom),profile:memberProfile_(member),rights:grant.rights};
 }
 function assertYouthRight_(token, right) {
   const session = assertYouthAdmin_(token);
   const info = youthSessionInfo_(session);
-  if (!info.shared && !info.rights.includes(clean_(right))) throw new Error('Droit insuffisant pour cette action. Le Bureau principal doit ajuster votre profil.');
+  if (!info.rights.includes(clean_(right))) throw new Error('Droit insuffisant pour cette action. Le Bureau principal doit ajuster votre profil.');
   return Object.assign({},session,{info:info});
 }
 function bureauTestHash_() { return clean_(PropertiesService.getScriptProperties().getProperty('uc.bureau.test.hash')); }
@@ -338,7 +342,7 @@ function loginYouthBureau(code) {
       const sharedHash=bureauSecretCheck_('jeunes',code);
       if(sharedHash){
         const token=createAccessSession_({role:'youth',version:sharedHash,shared:true});
-        return {token:token,shared:true,actor:'Code commun du Bureau des jeunes',rights:youthRightIds_(),profile:null};
+        return {token:token,shared:true,actor:'Code commun du Bureau des jeunes',rights:youthSharedRightIds_(),profile:null};
       }
     }
     return null;

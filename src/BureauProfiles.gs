@@ -146,6 +146,10 @@ function getBureauSessionInfo(token){
   Object.keys(targets).forEach(function(id){
     if(session.administrator||session.modules[id]==='open')info.launchTargets[id]=targets[id];
   });
+  // L’application de caisse vérifie elle-même le compte Google de son propriétaire.
+  if(session.administrator && !session.test) {
+    info.launchTargets.acces_caisse_jeunes=targets.caisse_jeunes.replace('?page=mouvements','?page=acces');
+  }
   if(session.administrator||session.modules.caisse_jourj==='open'){
     const base=bureauCashDeployment_();
     if(base){
