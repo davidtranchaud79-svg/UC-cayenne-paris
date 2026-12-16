@@ -245,6 +245,9 @@ test('la suppression des accès personnels ne laisse aucun ancien code réutilis
 test('le lancement externe contrôle le droit mais indique explicitement les autorisations indépendantes',()=>{
   const f=fixture();f.save('MEM-OP',{modules:{comptabilite:'open'}});const token=f.ctx.loginBureau(f.issue('MEM-OP').code).token;
   const result=f.ctx.getBureauLaunchTarget('comptabilite',token);
+  const links=f.ctx.getBureauSessionInfo(token).launchTargets;
+  assert.deepEqual(Object.keys(links),['comptabilite']);
+  assert.equal(links.comptabilite,result.url);
   assert.match(result.url,/^https:\/\/script\.google\.com\/macros\/s\//);
   assert.equal(result.external,true);assert.match(result.notice,/propres autorisations/);
   assert.throws(()=>f.ctx.getBureauLaunchTarget('quittances',token),/non autorisé/);

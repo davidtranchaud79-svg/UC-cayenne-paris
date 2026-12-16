@@ -139,7 +139,15 @@ function assertBureauAccess_(token,module,mode) {
   if(granted!==required&&!(required==='read'&&granted==='manage'))throw new Error('Accès non autorisé à cette fonction. Contactez un administrateur.');
   return session;
 }
-function getBureauSessionInfo(token){return bureauPublicSession_(assertBureauSession_(token));}
+function getBureauSessionInfo(token){
+  const session=assertBureauSession_(token),info=bureauPublicSession_(session);
+  const targets=bureauLaunchTargets_();
+  info.launchTargets={};
+  Object.keys(targets).forEach(function(id){
+    if(session.administrator||session.modules[id]==='open')info.launchTargets[id]=targets[id];
+  });
+  return info;
+}
 function bureauProfileVersion_(member) {
   const key=memberKey_(member),props=PropertiesService.getScriptProperties(),grant=bureauProfileGrant_(key),code=bureauPersonalCodeRecord_(key),password=bureauPasswordRecord_(key),invitation=bureauInvitationRecord_(key);
   return accessHash_(JSON.stringify([key,grant.revision,props.getProperty(youthGrantKey_(key))||'',code?code.revision:'',
@@ -282,7 +290,12 @@ function setBureauAccessPolicy(payload,token) {
 }
 function getBureauLaunchTarget(id,token) {
   assertBureauAccess_(token,clean_(id),'open');
-  const targets={
+  const targets=bureauLaunchTargets_();
+  if(!Object.prototype.hasOwnProperty.call(targets,id))throw new Error('Application introuvable.');
+  return {url:targets[id],external:true,notice:'Cette application conserve ses propres autorisations. Le portail autorise uniquement son ouverture depuis vos raccourcis.'};
+}
+function bureauLaunchTargets_(){
+  return {
     mouvements:'https://script.google.com/macros/s/AKfycbzizmUyykmBOBCxqFS2a2DHduPYVp44oeudXclyTrE-Zny0o5A0MXec5kbw20JfsXwo/exec',
     comptabilite:'https://script.google.com/macros/s/AKfycby_CbMAz1K0LCpPdtHny881HhFRsLHxqpQUcgadNL-pI1BY15TaVVYwMbenXomfL1KnNQ/exec',
     sumup:'https://script.google.com/macros/s/AKfycby_CbMAz1K0LCpPdtHny881HhFRsLHxqpQUcgadNL-pI1BY15TaVVYwMbenXomfL1KnNQ/exec?module=sumup',
@@ -295,6 +308,4 @@ function getBureauLaunchTarget(id,token) {
     caisse_jeunes:'https://script.google.com/macros/s/AKfycbxURmn9zYxQbBV5P1GiQCvhYrBTgS3MgSJYm1tLuH9Jay1XZIgu2oREPyP1ZuWVnX4/exec?page=mouvements',
     caisse_jourj:'https://davidtranchaud79-svg.github.io/UC-cayenne-paris/outils-compagnons.html#finance'
   };
-  if(!Object.prototype.hasOwnProperty.call(targets,id))throw new Error('Application introuvable.');
-  return {url:targets[id],external:true,notice:'Cette application conserve ses propres autorisations. Le portail autorise uniquement son ouverture depuis vos raccourcis.'};
 }

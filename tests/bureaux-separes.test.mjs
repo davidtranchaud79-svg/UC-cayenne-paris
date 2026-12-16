@@ -9,8 +9,8 @@ const app = 'https://script.google.com/macros/s/AKfycbwRbj-nFZWsktiKDQoc_l1dey_I
 test('les deux portes dirigent vers les connexions serveur distinctes', () => {
   const home=read('index.html'),companions=read('bureau.html'),youth=read('bureau-jeunes.html');
   assert.match(home,/id="bureaux"/);
-  assert.match(home,/href="bureau.html"/);
-  assert.match(home,/href="bureau-jeunes.html"/);
+  assert.ok(home.includes('href="'+app+'?page=admin"'));
+  assert.ok(home.includes('href="'+app+'?page=jeunes"'));
   assert.ok(companions.includes(app+'?page=admin'));
   assert.ok(youth.includes(app+'?page=jeunes'));
   assert.match(companions,/location\.replace\(destination\+suffix\)/);

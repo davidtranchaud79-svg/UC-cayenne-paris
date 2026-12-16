@@ -128,21 +128,22 @@ test('administrateur : les HTML s’ouvrent avec le lien natif sans onglet vide 
  a.dom.window.close();
 });
 
-test('profil limité : permission serveur confirmée, puis vrai lien HTML cliquable',()=>{
- const a=fixture({login:{token:'PERSONAL-SESSION',personal:true,administrator:false,actor:'Camille',key:'MEM-ONE',modules:{comptabilite:'open'}}});a.login();
- const link=a.doc.getElementById('bureauAccountingLink');
- const event=new a.dom.window.MouseEvent('click',{bubbles:true,cancelable:true});
- link.dispatchEvent(event);a.flush();
- assert.equal(event.defaultPrevented,true);
- assert.equal(a.calls.find(c=>c.method==='getBureauLaunchTarget')?.args[0],'comptabilite');
+test('profil limité : les liens accordés par le serveur ouvrent directement les HTML',()=>{
+ const launchTargets={comptabilite:'https://script.google.com/macros/s/EXTERNAL/exec',caisse_jeunes:'https://script.google.com/macros/s/CASH/exec?page=mouvements'};
+ const a=fixture({login:{token:'PERSONAL-SESSION',personal:true,administrator:false,actor:'Camille',key:'MEM-ONE',modules:{comptabilite:'open',caisse_jeunes:'open'},launchTargets}});a.login();
+ for(const id of Object.keys(launchTargets)){
+   const link=a.doc.querySelector('a[data-hub-card][data-bureau-launch="'+id+'"]');
+   assert.ok(link);
+   const event=new a.dom.window.MouseEvent('click',{bubbles:true,cancelable:true});
+   link.dispatchEvent(event);a.flush();
+   assert.equal(event.defaultPrevented,false);
+   assert.equal(link.href,launchTargets[id]);
+   assert.equal(link.target,'_blank');
+   assert.equal(link.rel,'noopener noreferrer');
+ }
+ assert.equal(a.calls.some(c=>c.method==='getBureauLaunchTarget'),false);
  assert.equal(a.popups.length,0);
- const notice=a.doc.getElementById('adminNotice');
- const approved=notice.querySelector('a');
- assert.ok(approved);
- assert.equal(approved.href,'https://script.google.com/macros/s/EXTERNAL/exec');
- assert.equal(approved.target,'_blank');
- assert.equal(approved.rel,'noopener noreferrer');
- assert.equal(approved.href.includes('PERSONAL-SESSION'),false);
+ assert.equal(a.doc.querySelector('#adminNotice a'),null);
  assert.equal(a.calls.some(c=>c.method==='getDashboardData'),false);
  a.dom.window.close();
 });
