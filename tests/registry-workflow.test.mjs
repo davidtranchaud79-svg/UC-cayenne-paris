@@ -154,3 +154,13 @@ test('registre • admission et changements interdits en présence d’une ambig
   assert.equal(calls.length,0);
   apply({...transfer,destination:'Nice'});assert.equal(get().history[0].canUndo,false);
 });
+test('registre • la présence d’un lecteur ou éditeur tiers arrête la mise à jour privée',()=>{
+  const {ctx,db,calls,get}=platform();
+  assert.equal(ctx.regEnsure_(),'Ready');
+  const book=[...db.values()][0];
+  book.getViewers=()=>[{getEmail:()=> 'reader@example.invalid'}];
+  assert.throws(get,/privé/);
+  book.getViewers=()=>[];book.getEditors=()=>[{getEmail:()=> 'editor@example.invalid'}];
+  assert.throws(get,/privé/);
+  assert.equal(calls.length,0);
+});

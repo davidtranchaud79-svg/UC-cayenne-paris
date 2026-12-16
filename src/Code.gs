@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.16.11',
+  version: '2026.12.16.12',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',

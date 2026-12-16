@@ -76,22 +76,76 @@ function regData_(books){
   source('external','external','listing 2026',1769495468,1,[[1,5],[9,1],[13,1]],{0:'Actif (1/0)',3:'Prénom',4:'Nom'});
   return data;
 }
+// Seuls les classeurs techniques créés par ce projet sont admissibles.
+// Drive vérifie aussi l'absence de droits hérités ou de lien de partage.
+function regDrivePrivate_(id){
+  if(typeof UrlFetchApp==='undefined'||!/^[a-zA-Z0-9_-]{20,100}$/.test(id))return null;
+  try{
+    const reply=UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+id+'?fields=id,ownedByMe,shared,trashed,permissions(type,role)',{
+      headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},followRedirects:false,muteHttpExceptions:true});
+    if(reply.getResponseCode()!==200)return null;
+    const file=JSON.parse(reply.getContentText());
+    if(file.id!==id||file.trashed||file.shared||file.ownedByMe===false)return false;
+    if(file.ownedByMe!==true||file.shared!==false)return null;
+    return !file.permissions||file.permissions.every(p=>p.type==='user'&&p.role==='owner');
+  }catch(_){return null;}
+}
+function regNewBook_(title,key){
+  regStage_='Create';
+  let book;
+  try{book=SpreadsheetApp.create(title);}
+  catch(error){
+    // Certaines sessions ne permettent pas la création via SpreadsheetApp.
+    // Ne jamais réessayer après une réponse perdue ou un délai dépassé.
+    if(!/permission|autorisa|access denied|droits|not allowed/i.test(String(error)))throw error;
+    regStage_='Drive';
+    const reply=UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files?fields=id',{
+      method:'post',headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},followRedirects:false,muteHttpExceptions:true,
+      contentType:'application/json',payload:JSON.stringify({name:title,mimeType:'application/vnd.google-apps.spreadsheet'})});
+    if(reply.getResponseCode()!==200)throw new Error('Création du registre indisponible.');
+    const file=JSON.parse(reply.getContentText());
+    if(!file.id)throw new Error('Identifiant du classeur absent.');
+    regSet_(key,file.id);
+    return file.id;
+  }
+  regStage_='SaveId';
+  const id=book.getId();
+  regSet_(key,id);
+  SpreadsheetApp.flush();
+  return id;
+}
 function regPrivateBook_(key,title,initial){
-  const id=regGet_(key);
+  let id=regGet_(key);
   if(!id&&!initial)throw new Error('Aucun registre initialisé. Contrôlez les sources avant de continuer.');
-  const book=id?SpreadsheetApp.openById(id):SpreadsheetApp.create(title);
-  if(!id)regSet_(key,book.getId());
-  if(!book.getOwner()||book.getOwner().getEmail().toLowerCase()!==Session.getEffectiveUser().getEmail().toLowerCase()||
-     book.getEditors().some(u=>u.getEmail()!==book.getOwner().getEmail())||book.getViewers().length)
+  if(!id)id=regNewBook_(title,key);
+  regStage_='Open';
+  const book=SpreadsheetApp.openById(id);
+  regStage_='Owner';
+  const privateFile=regDrivePrivate_(id);
+  if(privateFile===true)return book;
+  if(privateFile===false){regStage_='Sharing';throw new Error('Le registre doit rester privé.');}
+  const owner=book.getOwner(),me=clean_(Session.getEffectiveUser().getEmail()).toLowerCase();
+  if(!owner||!me||clean_(owner.getEmail()).toLowerCase()!==me)throw new Error('Le propriétaire du registre est à vérifier.');
+  regStage_='Editors';
+  const others=book.getEditors().filter(u=>clean_(u.getEmail()).toLowerCase()!==me);
+  regStage_='Readers';
+  if(others.length||book.getViewers().some(u=>clean_(u.getEmail()).toLowerCase()!==me)){
+    regStage_='Sharing';
     throw new Error('Le registre technique doit rester privé et appartenir au compte de déploiement.');
+  }
   return book;
 }
 function regMain_(initial){return regPrivateBook_('book','Cayenne de Paris — Registre central des membres',initial);}
 function regTable_(book,name,head,first){
+  regStage_='Tabs';
   let s=book.getSheetByName(name);
-  if(s)return s;
-  if(first&&book.getSheets().length===1&&!book.getSheets()[0].getLastRow())s=book.getSheets()[0].setName(name);
-  else s=book.insertSheet(name);
+  if(s&&s.getLastRow())return s;
+  if(!s){
+    if(first&&book.getSheets().length===1&&!book.getSheets()[0].getLastRow()){
+      s=book.getSheets()[0];s.setName(name);
+    }else s=book.insertSheet(name);
+  }
+  regStage_='Headers';
   s.setFrozenRows(1);
   s.getRange(1,1,1,head.length).setValues([head]).setFontWeight('bold').setFontColor('#542335').setBackground('#f3e8eb');
   s.setColumnWidths(1,head.length,160);
@@ -110,14 +164,16 @@ function regTables_(book){
   const issues=regTable_(book,'Contrôles',['N° permanent','Nom','Prénom','Point à vérifier']);
   const history=regTable_(book,'Historique',['Date d’effet','Nom','Prénom','Mouvement','Responsable','État','N° mouvement','Détail technique']);
   const base=regTable_(book,'Base initiale',['N° permanent','État d’origine']);
-  directory.setColumnWidth(10,260).setColumnWidth(12,265);
-  issues.setColumnWidth(4,640);history.setColumnWidth(7,300).hideColumns(8);base.hideSheet();
+  regStage_='Format';
+  directory.setColumnWidth(10,260);directory.setColumnWidth(12,265);
+  issues.setColumnWidth(4,640);history.setColumnWidth(7,300);history.hideColumns(8);
+  if(!base.isSheetHidden||!base.isSheetHidden())base.hideSheet();
   return {directory,youth,issues,history,base};
 }
 function regProjection_(book,members){
   const list=members.slice().sort((a,b)=>a.nom.localeCompare(b.nom,'fr')||a.prenom.localeCompare(b.prenom,'fr'));
   regFill_(book.getSheetByName('Répertoire'),list.map(m=>[m.id,m.nom,m.prenom,m.statut,m.situation,m.cayenne,m.youngId||'',m.metier,m.secteur,m.email,m.telephone,m.adresse,m.cp,m.ville,m.province].map(clean_)),15);
-  regFill_(book.getSheetByName('1er en ville'),list.filter(m=>m.youngId||m.jeune).map(m=>[m.youngId||'À relier',m.nom,m.prenom,m.statut,m.secteur,m.metier,m.jeune?'En cours':m.situation==='À confirmer'?'À confirmer':'Archivé',m.id].map(clean_)),8);
+  regFill_(book.getSheetByName('1er en ville'),list.filter(m=>m.youngId||m.jeune).map(m=>[m.youngId||'À relier',m.nom,m.prenom,m.statut,m.secteur,m.metier,!m.youngId?'À relier':m.jeune?'En cours':m.situation==='À confirmer'?'À confirmer':'Archivé',m.id].map(clean_)),8);
   const issues=[];
   list.forEach(m=>(m.issues||[]).forEach(note=>issues.push([m.id,m.nom,m.prenom,note])));
   regFill_(book.getSheetByName('Contrôles'),issues,4);
@@ -155,9 +211,11 @@ function regDailySave_(journal,force){
   // Deuxième classeur, privé également. Les lignes sont des instantanés, pas des formules.
   const backup=regPrivateBook_('backup','Cayenne de Paris — Sauvegardes du registre central',true);
   const sheet=regTable_(backup,'Sauvegardes',['Date à Paris','Fiches','Mouvements','Empreinte SHA-256','Instantané compressé (gzip, base64)'],true);
+  regStage_='Compress';
   const raw=JSON.stringify({schema:1,members:journal.members,history:journal.history});
   const encoded=Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(raw,'application/json')).getBytes());
   const row=[day,journal.members.length,journal.history.length,accessHash_(raw)].concat(encoded.match(/.{1,38000}/g));
+  regStage_='Snapshot';
   const n=sheet.getLastRow()+1;
   if(row.length>sheet.getMaxColumns())sheet.insertColumnsAfter(sheet.getMaxColumns(),row.length-sheet.getMaxColumns());
   if(n>sheet.getMaxRows())sheet.insertRowsAfter(n-1,100);
@@ -179,6 +237,7 @@ function regInit_(){
      seed.history.length!==data.moves.filter(r=>r[1]&&r[2]&&r[3]).length)throw new Error('Rapprochement incomplet, vérifier les identités.');
   regStage_='Private';
   const book=regMain_(true),sheets=regTables_(book);
+  regStage_='CheckBase';
   if(sheets.history.getLastRow()>1){
     const previous=regJournal_(book);
     if(previous.history.some(e=>!e.legacy))throw new Error('Registre déjà en service. Réinitialisation refusée.');
@@ -229,7 +288,13 @@ function regEnsure_(){
       regSet_('clock','1');regSet_('next',now+86400000);
     }catch(_){regSet_('clock','0');regSet_('next',now+3600000);}
     return regGet_('clock')==='1'?'Ready':'Manual';
-  }catch(_){return regStage_;}
+  }catch(error){
+    // Code de diagnostic fermé : ni donnée personnelle ni message de service dans la page.
+    const msg=String(error);
+    const category=/permission|autorisa|scope|access denied/i.test(msg)?'Access':/quota|too many|limit/i.test(msg)?'Limit':
+      /is not a function/i.test(msg)?'Method':/range|plage/i.test(msg)?'Range':/internal|service error|service spreadsheets/i.test(msg)?'Service':'';
+    return regStage_+category;
+  }
   finally{lock.releaseLock();}
 }
 function regOpen_(){
