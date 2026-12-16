@@ -172,8 +172,12 @@
             <input id="youthReportInput" type="file" accept="application/pdf,.pdf" hidden>
 
             <div id="youthCalendar" tabindex="-1">
-              <div class="section-head"><div><h2>Le calendrier</h2><p>Les rendez-vous accessibles au Bureau des jeunes.</p></div></div>
-              <div class="toolbar"><div class="search-box"><span data-icon="search"></span><label class="sr-only" for="youthEventSearch">Rechercher dans le calendrier</label><input id="youthEventSearch" type="search" placeholder="Rechercher un événement…"></div></div>
+              <div class="section-head"><div><h2>Le calendrier</h2><p>Les événements terminés passent automatiquement dans les archives.</p></div></div>
+              <div class="toolbar">
+                <label class="sr-only" for="youthCalendarScope">Événements à afficher</label>
+                <select id="youthCalendarScope"><option value="current">En cours et à venir</option><option value="archive">Archives</option></select>
+                <div class="search-box"><span data-icon="search"></span><label class="sr-only" for="youthEventSearch">Rechercher dans le calendrier</label><input id="youthEventSearch" type="search" placeholder="Rechercher un événement…"></div>
+              </div>
               <div class="result-count" id="youthCalendarCount"></div>
               <div id="youthEvents" class="calendar-list"></div>
             </div>
@@ -182,8 +186,9 @@
 
         <section id="youthAttendanceScreen" class="screen" data-youth-panel="attendance" aria-label="Pointage réel" hidden>
           <div class="panel panel-pad">
-            <div class="section-head"><div><h2>Pointage réel</h2><p>Choisissez un événement. Avant le jour J, vous pouvez consulter les réponses annoncées ; le pointage réel s’ouvre le jour de l’événement.</p></div></div>
+            <div class="section-head"><div><h2>Pointage réel</h2><p>Le pointage ouvre le jour de l’événement. Pour le compléter après la fin, choisissez « Archives ».</p></div></div>
             <div class="fields">
+              <div class="field full"><label for="youthAttendanceScope">Événements à afficher</label><select id="youthAttendanceScope"><option value="current">En cours et à venir</option><option value="archive">Archives</option></select></div>
               <div class="field full"><label for="youthAttendanceEvent">Événement à pointer</label><select id="youthAttendanceEvent"><option value="">Choisir un événement</option></select></div>
             </div>
             <div class="button-row" style="margin-top:14px"><button id="loadYouthAttendance" class="btn secondary" type="button">Charger le pointage</button></div>
@@ -270,6 +275,11 @@ function showYouthTools(visible){
   document.getElementById('youthEventsImport').hidden=!canImport;
   if(!canImport)clearYouthImport();
 }
+function applyYouthCalendarPermissions(){
+  document.querySelectorAll('[data-youth-event-edit]').forEach(button=>button.hidden=!canYouth('events'));
+  document.querySelectorAll('[data-youth-event-delete]').forEach(button=>button.hidden=!canYouth('delete'));
+  document.querySelectorAll('[data-youth-doc-upload],[data-youth-doc-delete]').forEach(button=>button.hidden=!canYouth('documents'));
+}
 function applyYouthPermissions(){
   const attendanceNav=document.querySelector('[data-youth-screen="attendance"]'),membersNav=document.querySelector('[data-youth-screen="members"]');
   if(attendanceNav)attendanceNav.hidden=!canYouth('attendance');if(membersNav)membersNav.hidden=!canYouth('members');
@@ -278,9 +288,7 @@ function applyYouthPermissions(){
   document.getElementById('youthEventForm').hidden=!canYouth('events');
   document.getElementById('showYouthNewMember').hidden=!canYouth('members');
   document.getElementById('youthNewMemberDetails').hidden=!canYouth('members');
-  document.querySelectorAll('[data-youth-event-edit]').forEach(button=>button.hidden=!canYouth('events'));
-  document.querySelectorAll('[data-youth-event-delete]').forEach(button=>button.hidden=!canYouth('delete'));
-  document.querySelectorAll('[data-youth-doc-upload],[data-youth-doc-delete]').forEach(button=>button.hidden=!canYouth('documents'));
+  applyYouthCalendarPermissions();
   document.getElementById('youthSessionStatus').textContent='Accès actif · '+(youth.session.actor||'Bureau des jeunes');
   if(!youthScreenAllowed(youth.screen))youth.screen='overview';
 }
@@ -297,6 +305,9 @@ function setScreen(name){
   document.getElementById('youthBreadcrumbTitle').textContent=youthTitles[name][0];
 }
 function lockYouth(revoke=true){closeBureauReset();const token=youth.token;youth.epoch++;youth.token='';youth.session={shared:true,actor:'',rights:[]};youth.members=[];youth.dashboard=null;youth.editing=null;youth.eventEditing=null;youth.attendanceRequest++;youth.eventDetailsRequest++;youth.attendanceRoster=null;
+  stopYouthArchiveTimer();
+  document.getElementById('youthCalendarScope').value='current';
+  document.getElementById('youthAttendanceScope').value='current';
   clearYouthPdfs();showYouthTools(false);
   finishAction();youth.docBusy=false;
   Ui.loading('youthRefresh',false);
@@ -327,27 +338,72 @@ function loadYouthDashboard(){
 }
 function renderYearSelector(){const select=document.getElementById('youthYear'),year=Number(youth.year||new Date().getFullYear());const years=[year-1,year,year+1];select.innerHTML=years.map(y=>'<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'</option>').join('');}
 function renderEventSelectors(){const d=youth.dashboard||{};document.getElementById('youthEventType').innerHTML=(d.eventTypes||[]).filter(x=>x!=='Réunion compagnon').map(x=>'<option>'+esc(x)+'</option>').join('');document.getElementById('youthEventCayenne').innerHTML=(d.cayennes||['Paris','Autre']).map(x=>'<option>'+esc(x)+'</option>').join('');}
-function renderAll(){renderEventSelectors();renderOverview();renderEvents();if(canYouth('attendance'))renderYouthAttendanceSummary();else{document.getElementById('youthAttendanceSummary').textContent='';document.getElementById('youthAttendanceEvent').innerHTML='<option value="">Choisir un événement</option>';}if(canYouth('members'))renderMembers();else document.getElementById('youthMembers').textContent='';applyYouthPermissions();setScreen(youth.screen);Ui.mountIcons();}
-function renderOverview(){
+function youthEventFinished(event,now){
+  return event.finished===true||(Number.isFinite(event.endsAt)&&event.endsAt<=now);
+}
+function youthEventsByScope(events,scope,now){
+  const archive=scope==='archive';
+  const filtered=events.filter(event=>youthEventFinished(event,now)===archive);
+  return archive?filtered.reverse():filtered;
+}
+let youthArchiveTimer=null,youthNextEnd=Infinity;
+function stopYouthArchiveTimer(){
+  clearTimeout(youthArchiveTimer);youthArchiveTimer=null;youthNextEnd=Infinity;
+}
+function scheduleYouthArchive(now){
+  stopYouthArchiveTimer();
+  const data=youth.dashboard;
+  if(!data||!youth.token)return;
+  for(const event of [...(data.calendar||[]),...(data.events||[])]){
+    if(event.finished!==true&&Number.isFinite(event.endsAt)&&event.endsAt>now)youthNextEnd=Math.min(youthNextEnd,event.endsAt);
+  }
+  if(Number.isFinite(youthNextEnd)){
+    const delay=Math.max(1,Math.min(youthNextEnd-Date.now(),2147483647));
+    youthArchiveTimer=setTimeout(refreshYouthArchive,delay);
+  }
+}
+function refreshYouthArchive(){
+  if(!youth.dashboard||!youth.token)return;
+  const now=Date.now();
+  // Seules les listes changent. Le brouillon de l’événement et la saisie du pointage restent en place.
+  if(now>=youthNextEnd){
+    renderOverview(now);renderEvents(now);applyYouthCalendarPermissions();
+    if(canYouth('attendance'))renderYouthAttendanceOptions(now);
+  }
+  scheduleYouthArchive(now);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshYouthArchive();});
+function renderAll(){const now=Date.now();scheduleYouthArchive(now);renderEventSelectors();renderOverview(now);renderEvents(now);if(canYouth('attendance'))renderYouthAttendanceSummary(now);else{document.getElementById('youthAttendanceSummary').textContent='';document.getElementById('youthAttendanceEvent').innerHTML='<option value="">Choisir un événement</option>';}if(canYouth('members'))renderMembers();else document.getElementById('youthMembers').textContent='';applyYouthPermissions();setScreen(youth.screen);Ui.mountIcons();}
+function renderOverview(now=Date.now()){
   const d=youth.dashboard||{kpis:{},followUps:[],events:[]},k=d.kpis||{};
   const specs=[['Événements','events','calendar','', 'Au calendrier'],['Membres actifs','members','users','', 'Sociétaires & Aspirants'],['Présences annoncées','presents','check-circle','green','Intentions sur l’année'],['Absences excusées','excused','clock','amber','Cumul sur l’année'],['Sans réponse','noResponse','info','','Par membre et événement'],['Coups de main','aids','heart','blue','Présences avec aide']];
   document.getElementById('youthOverviewKpis').innerHTML=specs.map(([label,key,icon,color,note])=>'<div class="kpi '+color+'"><div class="kpi-top"><span>'+esc(label)+'</span><span class="kpi-icon">'+Ui.icon(icon)+'</span></div><strong>'+Ui.count(k[key]||0)+'</strong><small>'+esc(note)+'</small></div>').join('');
-  const events=d.events||[],today=new Date();today.setHours(0,0,0,0);
-  const upcoming=events.filter(e=>{const parsed=Ui.date(e.date).value;return parsed&&parsed>=today;});
-  const selected=(upcoming.length?upcoming:events).slice(0,4);
-  document.getElementById('youthDashboardEvents').innerHTML=selected.length?selected.map(e=>'<div class="agenda-row">'+Ui.dateTile(e.date)+'<div class="agenda-copy"><span class="event-type">'+esc(e.type||'Événement')+'</span><h3>'+esc(e.title)+'</h3><div class="count-line"><span><i class="dot green"></i><b>'+Ui.count(e.presents)+'</b> présents</span><span><i class="dot amber"></i><b>'+Ui.count(e.excused)+'</b> excusés</span><span><b>'+Ui.count(e.noResponse)+'</b> sans réponse</span>'+(['Réunion des jeunes','Réunion compagnon'].includes(e.type)?'<span><b>'+Ui.count(e.agapeYes)+'</b> agapes oui · <b>'+Ui.count(e.agapeNo)+'</b> non</span>':'')+'</div></div></div>').join(''):Ui.empty('Le calendrier est encore ouvert','Ajoutez ou préparez le prochain rendez-vous.','calendar');
-  const follow=d.followUps||[];
-  document.getElementById('youthFollowUps').innerHTML=follow.length?follow.map(item=>'<article class="followup-row"><div><strong>'+esc(item.title)+'</strong><p>'+esc(item.date)+' · '+Ui.count(item.noResponse)+' sans réponse</p><small>'+esc((item.missingMembers||[]).map(m=>m.prenom+' '+m.nom).join(', '))+'</small></div></article>').join(''):Ui.empty('Aucune relance','Tous les Sociétaires et Aspirants concernés ont répondu.','check-circle');
+  const events=youthEventsByScope(d.events||[],'current',now);
+  const selected=events.slice(0,4);
+  document.getElementById('youthDashboardEvents').innerHTML=selected.length?selected.map(e=>'<div class="agenda-row">'+Ui.dateTile(e.date)+'<div class="agenda-copy"><span class="event-type">'+esc(e.type||'Événement')+'</span><h3>'+esc(e.title)+'</h3><div class="count-line"><span><i class="dot green"></i><b>'+Ui.count(e.presents)+'</b> présents</span><span><i class="dot amber"></i><b>'+Ui.count(e.excused)+'</b> excusés</span><span><b>'+Ui.count(e.noResponse)+'</b> sans réponse</span>'+(['Réunion des jeunes','Réunion compagnon'].includes(e.type)?'<span><b>'+Ui.count(e.agapeYes)+'</b> agapes oui · <b>'+Ui.count(e.agapeNo)+'</b> non</span>':'')+'</div></div></div>').join(''):Ui.empty('Aucun événement en cours ou à venir','Les rendez-vous terminés sont dans les archives du calendrier.','calendar');
+  const finishedIds=new Set((d.events||[]).filter(event=>youthEventFinished(event,now)).map(event=>event.id));
+  const follow=(d.followUps||[]).filter(item=>!finishedIds.has(item.eventId)&&!youthEventFinished(item,now));
+  document.getElementById('youthFollowUps').innerHTML=follow.length?follow.map(item=>'<article class="followup-row"><div><strong>'+esc(item.title)+'</strong><p>'+esc(item.date)+' · '+Ui.count(item.noResponse)+' sans réponse</p><small>'+esc((item.missingMembers||[]).map(m=>m.prenom+' '+m.nom).join(', '))+'</small></div></article>').join(''):Ui.empty('Aucune relance','Aucune réponse à relancer pour les événements en cours ou à venir.','check-circle');
 }
 function youthStatusRank(status){return ({Compagnon:1,Aspirant:2,Sociétaire:3})[String(status||'').trim()]||9;}
 function sortYouthRoster(items){return (items||[]).slice().sort((a,b)=>youthStatusRank(a.statut)-youthStatusRank(b.statut)||Ui.normalize(a.name).localeCompare(Ui.normalize(b.name),'fr'));}
 function youthRosterList(items){const rows=sortYouthRoster(items);return rows.length?'<ul class="detail-list">'+rows.map(item=>'<li><strong>'+esc(item.name)+'</strong>'+(item.statut?'<small>'+esc(item.statut)+'</small>':'')+'</li>').join('')+'</ul>':'<p class="small">Aucun</p>';}
 function clearYouthAttendance(){youth.attendanceRequest++;youth.attendanceRoster=null;document.getElementById('youthAttendanceRoster').innerHTML='';document.getElementById('saveYouthAttendance').disabled=true;document.getElementById('youthAttendanceNotice').hidden=true;}
-function renderYouthAttendanceSummary(){
-  const d=youth.dashboard||{},data=d.attendance,select=document.getElementById('youthAttendanceEvent'),selected=select.value;
-  select.innerHTML='<option value="">Choisir un événement</option>'+(d.events||[]).map(e=>'<option value="'+esc(e.id)+'">'+esc(e.date+' · '+e.title)+'</option>').join('');
-  select.value=Array.from(select.options).some(o=>o.value===selected)?selected:'';
+function renderYouthAttendanceOptions(now){
+  const events=youth.dashboard?.events||[],select=document.getElementById('youthAttendanceEvent'),selected=select.value;
+  const scope=document.getElementById('youthAttendanceScope');
+  // Un pointage en cours suit son événement dans les archives sans perdre les changements.
+  const active=events.find(event=>String(event.id)===selected);
+  if(active)scope.value=youthEventFinished(active,now)?'archive':'current';
+  const rows=youthEventsByScope(events,scope.value,now);
+  const placeholder=rows.length?'Choisir un événement':scope.value==='archive'?'Aucune archive pour cette année':'Aucun événement en cours ou à venir';
+  select.innerHTML='<option value="">'+placeholder+'</option>'+rows.map(e=>'<option value="'+esc(e.id)+'">'+esc(e.date+' · '+e.title)+'</option>').join('');
+  select.value=active?selected:'';
   if(!select.value)clearYouthAttendance();
+}
+function renderYouthAttendanceSummary(now=Date.now()){
+  const data=youth.dashboard?.attendance;
+  renderYouthAttendanceOptions(now);
   const root=document.getElementById('youthAttendanceSummary');
   if(!data){root.textContent='Aucun pointage disponible.';return;}
   const rows=sortYouthRoster(data.members||[]);
@@ -358,7 +414,7 @@ function loadYouthAttendance(){
   clearYouthAttendance();
   const select=document.getElementById('youthAttendanceEvent'),eventId=select.value;
   if(!eventId){
-    Ui.notice('youthAttendanceNotice',select.options.length>1?'Choisissez un événement à pointer.':'Aucun événement pour cette année. Vérifiez l’année sélectionnée.');
+    Ui.notice('youthAttendanceNotice',select.options.length>1?'Choisissez un événement à pointer.':document.getElementById('youthAttendanceScope').value==='archive'?'Aucun événement archivé pour cette année.':'Aucun événement en cours ou à venir. Choisissez « Archives » pour les événements terminés.');
     select.focus();return;
   }
   const request=youth.attendanceRequest,epoch=youth.epoch;Ui.notice('youthAttendanceNotice','Chargement…','ok');
@@ -387,16 +443,17 @@ function showYouthEventDetails(eventId){
     root.innerHTML='<div class="grid-2">'+block('Présents',groups.present)+block('Absents',groups.absent)+block('Absents excusés',groups.excused)+block('Indécis',groups.undecided)+block('Sans réponse',groups.noResponse)+'</div>';
   }).withFailureHandler(error=>{if(request===youth.eventDetailsRequest&&epoch===youth.epoch&&!root.hidden)root.innerHTML='<p>'+esc(error.message||error)+'</p>';}).getYouthEventResponseDetails(eventId,youth.token);
 }
-function renderEvents(){
+function renderEvents(now=Date.now()){
   const d=youth.dashboard||{},stats={};(d.events||[]).forEach(e=>stats[e.id]=e);
   const query=Ui.normalize(document.getElementById('youthEventSearch').value||'');
-  const all=d.calendar||[],rows=all.filter(event=>Ui.normalize([event.title,event.type,event.place,event.date].join(' ')).includes(query));
+  const scope=document.getElementById('youthCalendarScope').value;
+  const all=youthEventsByScope(d.calendar||[],scope,now),rows=all.filter(event=>Ui.normalize([event.title,event.type,event.place,event.date].join(' ')).includes(query));
   document.getElementById('youthCalendarCount').textContent=rows.length+' événement'+(rows.length>1?'s':'')+' affiché'+(rows.length>1?'s':'');
   document.getElementById('youthEvents').innerHTML=rows.length?rows.map(event=>{
     const st=stats[event.id]||{},agenda=event.agenda||{},report=event.report||{},meetingDocs=agenda.eligible||report.eligible;
     const documents=meetingDocs?'<div class="button-row" style="margin-top:14px"><span class="pill neutral">Ordre du jour</span><button class="btn secondary compact" type="button" data-youth-doc-upload="agenda" data-event-id="'+esc(event.id)+'">'+(agenda.available?'Remplacer':'Ajouter')+'</button>'+(agenda.available?'<button class="text-button" type="button" data-youth-doc-open="agenda" data-event-id="'+esc(event.id)+'">Ouvrir</button><button class="text-button danger" type="button" data-youth-doc-delete="agenda" data-event-id="'+esc(event.id)+'">Supprimer</button>':'')+'</div><div class="button-row" style="margin-top:8px"><span class="pill neutral">Compte rendu</span><button class="btn secondary compact" type="button" data-youth-doc-upload="report" data-event-id="'+esc(event.id)+'">'+(report.available?'Remplacer':'Ajouter')+'</button>'+(report.available?'<button class="text-button" type="button" data-youth-doc-open="report" data-event-id="'+esc(event.id)+'">Ouvrir</button><button class="text-button danger" type="button" data-youth-doc-delete="report" data-event-id="'+esc(event.id)+'">Supprimer</button>':'')+'</div>':'';
     return '<article class="calendar-card"><div class="calendar-card-head">'+Ui.dateTile(event.date)+'<div class="agenda-copy"><span class="event-type">'+esc(event.type||'Événement')+'</span><h3>'+esc(event.title)+'</h3><div class="meta-line">'+(event.start?Ui.icon('clock')+' '+esc(event.start+(event.end?' – '+event.end:'')):'')+(event.place?' · '+esc(event.place):'')+'</div></div><div class="button-row"><button class="text-button" type="button" data-youth-event-edit="'+esc(event.id)+'">Modifier</button><button class="text-button danger" type="button" data-youth-event-delete="'+esc(event.id)+'">Supprimer</button></div></div><div class="count-line"><span><i class="dot green"></i><b>'+Ui.count(st.presents)+'</b> présents</span><span><i class="dot amber"></i><b>'+Ui.count(st.excused)+'</b> excusés</span><span><b>'+Ui.count(st.noResponse)+'</b> sans réponse</span><span><b>'+Ui.count(st.absent)+'</b> absents</span>'+(['Réunion des jeunes','Réunion compagnon'].includes(event.type)?'<span><b>'+Ui.count(st.agapeYes)+'</b> agapes oui · <b>'+Ui.count(st.agapeNo)+'</b> non</span>':'')+'</div>'+(event.comment?'<p class="small" style="margin-top:12px">'+esc(event.comment)+'</p>':'')+'<button class="btn secondary compact" type="button" data-youth-show-details="'+esc(event.id)+'">Voir présents / absents</button><div class="event-response-details" data-youth-event-details="'+esc(event.id)+'" hidden></div>'+documents+'</article>';
-  }).join(''):Ui.empty('Aucun événement','Aucun rendez-vous ne correspond à votre recherche.','calendar');
+  }).join(''):Ui.empty('Aucun événement',query?'Aucun rendez-vous ne correspond à votre recherche.':scope==='archive'?'Aucun événement archivé pour cette année.':'Choisissez « Archives » pour revoir les événements terminés.','calendar');
 }
 function renderMembers(){
   const q=Ui.normalize(document.getElementById('youthSearch').value),status=document.getElementById('youthStatus').value;
@@ -633,7 +690,21 @@ document.getElementById('youthYear').addEventListener('change',e=>{if(!youth.tok
 document.querySelectorAll('[data-youth-screen]').forEach(button=>button.addEventListener('click',()=>{if(button.dataset.youthScreen==='events'&&youth.screen!=='events'&&canYouth('events')){openYouthEventForm();return;}setScreen(button.dataset.youthScreen);document.getElementById('youthScreenTitle').scrollIntoView({block:'start'});}));
 document.getElementById('youthSearch').addEventListener('input',renderMembers);
 document.getElementById('youthStatus').addEventListener('change',renderMembers);
-document.getElementById('youthEventSearch').addEventListener('input',()=>{renderEvents();applyYouthPermissions();});
+function updateYouthCalendar(){renderEvents();applyYouthCalendarPermissions();}
+document.getElementById('youthEventSearch').addEventListener('input',updateYouthCalendar);
+document.getElementById('youthCalendarScope').addEventListener('change',updateYouthCalendar);
+document.getElementById('youthAttendanceScope').addEventListener('change',event=>{
+  if(!youth.token||!canYouth('attendance'))return;
+  const roster=youth.attendanceRoster;
+  const dirty=roster&&Array.from(document.querySelectorAll('[data-youth-attendance-index]')).some(el=>el.value!==roster.members[Number(el.dataset.youthAttendanceIndex)].actual);
+  const select=document.getElementById('youthAttendanceEvent');
+  if(dirty&&!confirm('Quitter ce pointage sans enregistrer vos modifications ?')){
+    const selected=(youth.dashboard.events||[]).find(e=>String(e.id)===select.value);
+    event.target.value=selected&&youthEventFinished(selected,Date.now())?'archive':'current';
+    return;
+  }
+  select.value='';renderYouthAttendanceOptions(Date.now());
+});
 document.querySelectorAll('[data-youth-go="import"]').forEach(button=>button.addEventListener('click',()=>{
   if(!youthScreenAllowed('import'))return;
   setScreen('import');
@@ -651,7 +722,8 @@ document.querySelectorAll('[data-youth-go="events"]').forEach(button=>button.add
 document.getElementById('youthShowCalendar').addEventListener('click',()=>{
   if(!youth.token)return;
   document.getElementById('youthEventSearch').value='';
-  setScreen('events');renderEvents();applyYouthPermissions();
+  document.getElementById('youthCalendarScope').value='current';
+  setScreen('events');updateYouthCalendar();
   const calendar=document.getElementById('youthCalendar');
   calendar.focus({preventScroll:true});
   calendar.scrollIntoView({block:'start'});

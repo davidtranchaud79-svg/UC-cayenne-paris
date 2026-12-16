@@ -47,7 +47,7 @@ function processFollowups_() {
 function backgroundStatus_() {
   const values=PropertiesService.getScriptProperties().getProperties();
   return {ready:values['uc.worker.trigger']==='1',pending:Object.keys(values).filter(function(k) { return k.indexOf('uc.job.')===0; }).length,
-    lastRun:values['uc.worker.lastRun']||'',error:values['uc.worker.error']||''};
+    archiveError:values['uc.archive.error']||'',lastRun:values['uc.worker.lastRun']||'',error:values['uc.worker.error']||''};
 }
 function listMailDeliveries(token) {
   assertAdmin_(token); ensureAuditSchema_();

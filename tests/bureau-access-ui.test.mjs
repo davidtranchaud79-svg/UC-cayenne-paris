@@ -305,3 +305,92 @@ test('Lien direct de gestion — la fiche des droits reste réservée aux admini
  assert.equal(limited.calls.some(c=>c.method==='listBureauAccessProfiles'),false);
  assert.equal(limited.doc.querySelector('#bureauYouthCashHelp a'),null);
 });
+
+function archiveDashboard(options={}){
+ const events=[
+   {id:'old',date:'2026-03-12',finished:true,endsAt:null,title:'Réunion terminée',type:'JEP',agenda:{available:true,eligible:true}},
+   {id:'live',date:'2026-11-12',finished:false,endsAt:null,title:'Réunion en cours',type:'JEP'}
+ ];
+ return {year:2026,kpis:{events:2,presents:27},events,calendar:events,members:[],monthly:[],causes:[],
+   followUps:events.map(e=>({eventId:e.id,title:e.title,date:e.date,noResponse:1})),
+   archiveFolderUrl:'https://drive.google.com/drive/folders/ARCHIVES',...options};
+}
+
+test('Bureau • les rendez-vous terminés restent dans les statistiques et les archives, hors agenda et relances',()=>{
+ const a=fixture({getDashboardData:()=>archiveDashboard()});
+ try{
+   const q=s=>a.doc.querySelector(s);
+   a.login();
+   assert.match(q('#kpiRoot').textContent,/27/);
+   for(const id of ['dashboardEvents','dashboardFollowUps','eventsRoot','reportsRoot','attendanceEvent']){
+     assert.doesNotMatch(q('#'+id).textContent,/Réunion terminée/);
+     assert.match(q('#'+id).textContent,/Réunion en cours/);
+   }
+   q('[data-archives="yes"]').click();
+   assert.equal(q('#calendarPeriod a').href,archiveDashboard().archiveFolderUrl);
+   assert.ok(q('[data-agenda-open="old"]'));assert.equal(q('[data-edit-calendar="live"]'),null);
+   q('[data-edit-calendar="old"]').click();a.fill('eventTitle','Projet de correction');
+   q('#calendarPeriod [data-period="current"]').click();
+   assert.equal(q('#eventTitle').value,'Projet de correction');
+   q('[data-screen="reports"]').click();q('#reportsPeriod [data-period="archives"]').click();
+   assert.ok(q('[data-report-event="old"]'));assert.equal(q('[data-report-event="live"]'),null);
+   q('#attendanceEvent').value='old';q('#loadAttendance').click();a.flush();
+   assert.ok(a.calls.some(c=>c.method==='getAttendance'&&c.args[0]==='old'));
+   q('#lockSession').click();a.flush();assert.equal(q('#calendarPeriod a, #reportsPeriod a'),null);
+   assert.equal(q('#calendarPeriod').hidden,true);
+ }finally{a.dom.window.close();}
+});
+
+test('Bureau • le dossier reste privé et les archives gardent les restrictions de consultation',()=>{
+ const a=fixture({getDashboardData:()=>archiveDashboard(),login:{token:'READ',personal:true,administrator:false,modules:{presences:'read'}}});
+ try{
+   a.login();
+   const q=s=>a.doc.querySelector(s);
+   q('#calendarPeriod [data-period="archives"]').click();
+   q('#reportsPeriod [data-period="archives"]').click();
+   assert.equal(q('#calendarPeriod a, #reportsPeriod a'),null);
+   assert.equal(q('[data-edit-calendar="old"]').hidden,true);
+   assert.equal(q('[data-agenda-upload="old"]').hidden,true);
+   assert.equal(q('[data-event-id="old"]').hidden,true);
+   assert.equal(q('[data-confidential-event="old"]').hidden,true);
+ }finally{a.dom.window.close();}
+});
+
+test('Bureau • le dossier est accessible même sans événement et les avertissements sont affichés en texte',()=>{
+ for(const data of [{},{archiveFolderUrl:'https://drive.google.com.example/drive/folders/FAUX',archiveError:'<b>Vérifier Drive</b>'},{archiveFolderUrl:''}]){
+   const a=fixture({getDashboardData:()=>archiveDashboard({events:[],calendar:[],followUps:[],...data})});
+   try{
+     a.login();
+     const q=s=>a.doc.querySelector(s);
+     q('#calendarPeriod [data-period="archives"]').click();
+     if(!Object.keys(data).length)assert.equal(q('#calendarPeriod a').href,archiveDashboard().archiveFolderUrl);
+     else{
+       assert.equal(q('#calendarPeriod a, #calendarPeriod b'),null);
+       assert.ok(q('#calendarPeriod').textContent.includes(data.archiveError||'premier archivage'));
+     }
+   }finally{a.dom.window.close();}
+ }
+});
+
+test('Bureau • le passage aux archives ne perd ni le pointage ni le menu en cours de rédaction',()=>{
+ const clock=Date.now(),events=[{id:'live',type:'JEP',date:'2026-11-12',title:'Atelier',finished:false,endsAt:clock+60000}];
+ const a=fixture({getDashboardData:()=>archiveDashboard({events,calendar:events,followUps:[]}),getAgapesBureauData:()=>({events}),
+   getAttendance:id=>({eventId:id,canEdit:true,members:[{name:'Camille',actual:'Non pointé'}]})});
+ try{
+   const q=s=>a.doc.querySelector(s);
+   a.login();
+   q('#attendanceEvent').value='live';q('#loadAttendance').click();a.flush();
+   q('[data-attendance-index]').value='Présent';
+   q('[data-screen="agapes"]').click();a.flush();
+   a.fill('agapesPlat','Potage de saison');
+   a.dom.window.Date.now=()=>clock+61000;
+   a.doc.dispatchEvent(new a.dom.window.Event('visibilitychange'));a.flush();
+   assert.doesNotMatch(q('#eventsRoot').textContent,/Atelier/);
+   assert.doesNotMatch(q('#dashboardEvents').textContent,/Atelier/);
+   assert.equal(q('#attendanceEvent').value,'live');assert.equal(q('[data-attendance-index]').value,'Présent');
+   assert.equal(q('#agapesPlat').value,'Potage de saison');
+   assert.equal(q('#agapesBureauEvent').value,'live');
+   for(const id of ['reportsPeriod','agapesPeriod'])assert.equal(q('#'+id+' [data-period="archives"]').getAttribute('aria-pressed'),'true');
+   q('#calendarPeriod [data-period="archives"]').click();assert.match(q('#eventsRoot').textContent,/Atelier/);
+ }finally{a.dom.window.close();}
+});

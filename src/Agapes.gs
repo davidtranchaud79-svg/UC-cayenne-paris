@@ -155,7 +155,7 @@ function getAgapesForMember(year,token){
   const target=Number(year||getSettings_().annee_active||UC_APP.defaults.activeYear);
   if(!Number.isInteger(target)||target<2020||target>2100)throw new Error('Année invalide.');
   const eventMap={};
-  getEventsForYear_(target).forEach(function(e){eventMap[e.ID_Evenement]=e;});
+  getEventsForYear_(target).forEach(function(e){if(!eventWindow_(e).finished)eventMap[e.ID_Evenement]=e;});
   const latest=agapesLatestVolunteers_(),key=memberKey_(member);
   return agapesRows_('config').filter(function(r){
     return clean_(r.Actif)==='Oui'&&eventMap[clean_(r.ID_Evenement)];
@@ -166,6 +166,7 @@ function getAgapesForMember(year,token){
       Titre:'Agapes de la Cayenne',Date:event.Date
     };
     return Object.assign(agapesConfigForClient_(r,publicEvent),{
+      endsAt:eventWindow_(event).endsAt,
       myChoice:mine?clean_(mine.Choix):'',
       myStart:mine?agapesTime_(mine.Arrivee,false):'',
       myEnd:mine?agapesTime_(mine.Depart,false):'',
@@ -185,6 +186,7 @@ function saveAgapesRegistration(payload,token){
     payload=payload||{};
     const id=clean_(payload.eventId),event=agapesEvent_(id);
     if(!event||!isActive_(event.Actif))throw new Error('Préparation des agapes introuvable.');
+    if(eventWindow_(event).finished)throw new Error('Cet événement est terminé. Les inscriptions sont closes.');
     const config=agapesConfig_(id);
     if(!config||clean_(config.Actif)!=='Oui')throw new Error('Les inscriptions à cette préparation ne sont pas ouvertes.');
     const choice=clean_(payload.choice);
@@ -219,11 +221,13 @@ function getAgapesBureauData(year,adminPin){
   return {
     year:target,
     events:calendar.map(function(event){
+      const timing=eventWindow_(event);
       const config=configById[event.ID_Evenement];
       const people=config?agapesPeople_(event.ID_Evenement):[];
       const tasks=allTasks.filter(function(r){return clean_(r.ID_Evenement)===clean_(event.ID_Evenement);});
       return {
         id:event.ID_Evenement,
+        finished:timing.finished, endsAt:timing.endsAt,
         title:clean_(event.Titre),
         date:formatDate_(event.Date),
         type:clean_(event.Type_Evenement),

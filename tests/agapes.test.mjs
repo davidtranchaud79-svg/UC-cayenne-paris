@@ -49,6 +49,7 @@ function fixture(){
     formatDate:date=>date.toISOString().slice(0,10)
   },Session:{getScriptTimeZone:()=> 'Europe/Paris'}});
   vm.runInContext(read('src/Agapes.gs'),c);
+  c.eventWindow_=()=>({finished:false,endsAt:Date.parse('2026-12-16T23:00:00Z')});
   c.getSpreadsheet_=()=>spreadsheet;
   c.clean_=x=>String(x==null?'':x).trim();
   c.sheetLiteral_=x=>x;
@@ -156,4 +157,16 @@ test('le bureau, l’espace membre et les trois feuilles sont bien raccordés',(
   assert.match(read('src/AgapesPublicJs.html'),/memberAgapesList/);
   assert.match(read('src/AgapesPublicJs.html'),/saveAgapesRegistration/);
   assert.match(read('src/AgapesAdminJs.html'),/saveAgapesTask/);
+});
+
+test('Agapes — la clôture masque la préparation aux membres et conserve la liste du Bureau',()=>{
+  const {c}=fixture();
+  const eventId='REUNION-2026-12-16';
+  c.saveAgapesConfig({eventId,plat:'Potage',target:6},'admin');
+  c.saveAgapesRegistration({eventId,choice:'Oui',start:'18:00'},'asp');
+  c.eventWindow_=()=>({finished:true,endsAt:Date.parse('2026-12-16T23:00:00Z')});
+  assert.equal(c.getAgapesForMember(2026,'asp').length,0);
+  assert.throws(()=>c.saveAgapesRegistration({eventId,choice:'Non'},'asp'),/terminé/);
+  const past=c.getAgapesBureauData(2026,'admin').events[0];
+  assert.equal(past.finished,true);assert.equal(past.volunteers[0].choix,'Oui');
 });

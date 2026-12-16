@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.16.3',
+  version: '2026.12.16.4',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -196,6 +196,7 @@ function memberDashboard_(year) {
     events: (data.events || []).map(function(event) {
       return {
         id: event.id,
+        finished: event.finished, endsAt: event.endsAt,
         title: event.title,
         type: event.type,
         date: event.date,
@@ -281,6 +282,7 @@ function getPublicConfig(token, requestedYear) {
   const year = requestedYear == null || requestedYear === '' ? Number(settings.annee_active || UC_APP.defaults.activeYear) : Number(requestedYear);
   if (!Number.isInteger(year) || year < 2020 || year > 2100) throw new Error('Année invalide.');
   const permittedEvents = getEventsForYear_(year).filter(function(e) { return eventForMember_(e, member); });
+  const formatted = permittedEvents.map(function(e) { return formatEventForClient_(e, member); });
   const passwordReady = memberCredentialKind_(member) === 'password';
   return {
     activeYear: year,
@@ -299,7 +301,8 @@ function getPublicConfig(token, requestedYear) {
     responseTypes: ['Présent', 'Absent', 'Absent excusé'],
     causes: Array.from(new Set(getOptionList_('G', UC_APP.defaults.causes).concat(['Autres']))),
     eventTypes: getOptionList_('H', UC_APP.defaults.eventTypes),
-    events: permittedEvents.map(function(e) { return formatEventForClient_(e, member); })
+    events: formatted.filter(function(e) { return !e.finished; }),
+    archivedEvents: formatted.filter(function(e) { return e.finished; }).reverse()
   };
 }
 
@@ -703,6 +706,7 @@ function submitMemberResponses_(payload, member) {
     const responseId = payload.requestId + ':' + accessHash_(key) + ':' + a.eventId;
     receipts.push({eventId: a.eventId, savedAt: existing[responseId] ? asDate_(existing[responseId].Horodatage).toISOString() : now.toISOString()});
     if (existingIds.has(responseId)) return;
+    if (eventWindow_(event).finished) throw new Error('Cet événement est terminé. Votre réponse précédente est conservée. Actualisez le calendrier.');
     savedRows.push([responseId, now, 'Réponse événement', eventYear_(event), event.ID_Evenement, date, event.Titre, event.Type_Evenement,
       payload.nom, payload.prenom, clean_(payload.email), clean_(payload.telephone), payload.statut, payload.cayenne,
       a.reponse, a.causes.join(' ; '), a.precision, a.aide ? 'Oui' : 'Non', a.heureDebutAide, a.heureFinAide, a.commentaire, key,
@@ -732,6 +736,8 @@ function getDashboardData(year, adminPin) {
   if (access.administrator) {
     data.notifications = notificationStatus_();
     data.background = backgroundStatus_();
+    data.archiveFolderUrl = 'https://drive.google.com/drive/folders/1qsNgPXGC-N--VxaLpq-mAs5NFKt0x0ln';
+    data.archiveError = data.background.archiveError || '';
   } else {
     // Les motifs d'absence et le diagnostic système restent à l'administration.
     delete data.causes;
@@ -1424,6 +1430,28 @@ function assertAdmin_(pin) {
   return session;
 }
 
+// Heure civile de la Cayenne. Les dates de la feuille sont stockées sans fuseau.
+function eventClockMs_() { return Date.now(); }
+function eventWindow_(event, nowMs) {
+  const unknown={finished:false,endsAt:null};
+  if (typeof event.Date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(event.Date.trim()) && !parseInputDate_(event.Date.trim())) return unknown;
+  const day=formatDate_(event.Date);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !parseInputDate_(day)) return unknown;
+  const start=formatEventTime_(event.Heure_Debut), end=formatEventTime_(event.Heure_Fin);
+  const valid=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  if (end && !valid.test(end)) return unknown;
+  const nextDay=!end || (valid.test(start) && end<start) || (!start && end==='00:00');
+  const wall=Date.parse(day+'T'+(end||'00:00')+':00Z')+(nextDay?86400000:0);
+  // Paris est à UTC+1 ou +2. En octobre, retenir la seconde occurrence de
+  // l'heure répétée. En mars, décaler les heures inexistantes d'une heure.
+  const winter=wall-3600000;
+  const summer=wall-7200000;
+  const expected=new Date(wall).toISOString().slice(0,16).replace('T',' ');
+  const endsAt=Utilities.formatDate(new Date(winter),'Europe/Paris','yyyy-MM-dd HH:mm')===expected
+    ? winter : (Utilities.formatDate(new Date(summer),'Europe/Paris','yyyy-MM-dd HH:mm')===expected ? summer : winter);
+  return {endsAt:endsAt,finished:(nowMs==null?eventClockMs_():nowMs)>=endsAt};
+}
+
 function getEventsForYear_(year) {
   return calendarRows_()
     .filter(function(row) {
@@ -1433,7 +1461,9 @@ function getEventsForYear_(year) {
 }
 
 function formatEventForClient_(event, member) {
+  const timing=eventWindow_(event);
   return {
+    finished:timing.finished, endsAt:timing.endsAt,
     id: event.ID_Evenement,
     year: eventYear_(event),
     version: eventVersion_(event),
@@ -1536,6 +1566,7 @@ function computeDashboard_(year, memberFilter, eventFilter) {
   });
 
   const eventStats = events.map(function(event) {
+    const timing=eventWindow_(event);
     const eventResponses = latestResponses.filter(function(row) { return row.ID_Evenement === event.ID_Evenement; });
     const responders = {};
     eventResponses.forEach(function(row) { responders[row.Cle_Personne] = true; });
@@ -1559,6 +1590,7 @@ function computeDashboard_(year, memberFilter, eventFilter) {
       title: event.Titre,
       type: event.Type_Evenement,
       date: formatDate_(event.Date),
+      finished: timing.finished, endsAt: timing.endsAt,
       presents: presents,
       excused: excused,
       absent: absent,
@@ -1618,7 +1650,7 @@ function computeDashboard_(year, memberFilter, eventFilter) {
 
   const totalNoResponse = eventStats.reduce(function(sum, event) { return sum + event.noResponse; }, 0);
   const followUps = eventStats
-    .filter(function(event) { return event.noResponse > 0; })
+    .filter(function(event) { return !event.finished && event.noResponse > 0; })
     .sort(function(a, b) {
       const dateA = asDate_(a.date);
       const dateB = asDate_(b.date);
@@ -1628,6 +1660,7 @@ function computeDashboard_(year, memberFilter, eventFilter) {
     .map(function(event) {
       return {
         eventId: event.id,
+        finished: event.finished, endsAt: event.endsAt,
         title: event.title,
         date: event.date,
         noResponse: event.noResponse,

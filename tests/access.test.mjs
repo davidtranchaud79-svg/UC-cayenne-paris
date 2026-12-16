@@ -22,6 +22,7 @@ function fixture(){
     MailApp:{getRemainingDailyQuota:()=>100,sendEmail:message=>sent.push(message)}
   });
   vm.runInContext(code+'\n'+access+'\n'+['Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs','BureauInvitations.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),context);
+  context.eventClockMs_=()=>Date.parse('2026-09-10T12:00:00Z'); // Ces scénarios ont lieu avant les réunions de septembre.
   const headers=vm.runInContext('UC_APP.headers.reponses',context);
   context.getSettings_=()=>settings;
   // Cette suite teste les autres flux métier ; la migration salée est testée séparément.

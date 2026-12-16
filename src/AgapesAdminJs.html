@@ -77,6 +77,41 @@
       });tasks.appendChild(ul);
     }
   }
+  const periodRoot=document.createElement('div');
+  periodRoot.id='agapesPeriod';
+  $('agapesBureauEvent').parentElement.before(periodRoot);
+  let stopEventWatch=()=>{},dirty=false;
+  for(const id of ['agapesBureauForm','agapesTaskForm']){
+    $(id).addEventListener('input',()=>{dirty=true;});
+  }
+  const period=eventPeriod(periodRoot,'Période des agapes',archived=>{
+    if(!authorized()||api.busy||!api.data)return;
+    if(dirty&&!confirm('Changer de liste et abandonner les modifications des agapes non enregistrées ?'))return;
+    period.set(archived);
+    api.selected='';
+    $('agapesTaskForm').reset();
+    renderOptions();
+  });
+  function renderOptions(automatic=false){
+    const select=$('agapesBureauEvent'),previous=getEvent();
+    // L’heure de fin peut survenir pendant la saisie du menu ou d’une tâche.
+    if(previous&&(dirty||api.busy))period.set(eventFinished(previous));
+    const list=period.list(api.data.events);
+    select.replaceChildren();
+    list.forEach(e=>{
+      const option=document.createElement('option');option.value=e.id;
+      option.textContent=e.date+' · '+e.title+(e.config?' · Agapes configurées':'');
+      select.appendChild(option);
+    });
+    const stillSelected=list.some(e=>e.id===api.selected);
+    api.selected=stillSelected?api.selected:(list[0]?.id||'');
+    select.value=api.selected;
+    select.disabled=!list.length;
+    if(automatic&&stillSelected)return;
+    dirty=false;
+    renderEvent();
+    if(!list.length)message(period.archived?'Aucun événement terminé cette année.':'Aucun événement à venir. Les rendez-vous terminés sont dans les archives.');
+  }
   function load(){
     if(!authorized())return;
     const session=state.session,token=state.token,req=++api.request;
@@ -86,17 +121,10 @@
       if(session!==state.session||token!==state.token||req!==api.request)return;
       $('agapesRefresh').disabled=false;
       if(!data||!Array.isArray(data.events)){message('Le planning reçu est incomplet.','error');return;}
+      stopEventWatch();
       api.data=data;
-      const select=$('agapesBureauEvent'),previous=api.selected||select.value;
-      select.replaceChildren();
-      data.events.forEach(e=>{
-        const option=document.createElement('option');option.value=e.id;
-        option.textContent=e.date+' · '+e.title+(e.config?' · Agapes configurées':'');
-        select.appendChild(option);
-      });
-      api.selected=data.events.some(e=>e.id===previous)?previous:(data.events[0]?.id||'');
-      select.value=api.selected;
-      renderEvent();
+      renderOptions();
+      stopEventWatch=watchEventEnds(data.events,()=>{if(authorized()&&api.data===data)renderOptions(true);});
     }).withFailureHandler(err=>{
       if(session!==state.session||token!==state.token||req!==api.request)return;
       $('agapesRefresh').disabled=false;
@@ -146,7 +174,7 @@
   });
   $('agapesRefresh').addEventListener('click',load);
   $('agapesPrint').addEventListener('click',()=>{if(getEvent()?.config)window.print();});
-  $('agapesBureauEvent').addEventListener('change',e=>{api.selected=e.target.value;renderEvent();});
+  $('agapesBureauEvent').addEventListener('change',e=>{api.selected=e.target.value;dirty=false;renderEvent();});
   $('agapesBureauForm').addEventListener('submit',e=>{
     e.preventDefault();if(!getEvent()||api.busy)return;
     const payload={eventId:api.selected,active:$('agapesActive').checked};
@@ -169,6 +197,7 @@
     mutate('task',{id:task.id,eventId:api.selected,label:task.label,person:task.person,hour:task.hour,status:button.dataset.nextStatus});
   });
   window.agapesAdminReset=()=>{
+    stopEventWatch();period.reset();dirty=false;
     api.request++;api.busy=false;api.data=null;api.selected='';
     $('agapesBureauForm').reset();$('agapesTaskForm').reset();
     $('agapesBureauForm').hidden=true;$('agapesTaskForm').hidden=true;

@@ -16,6 +16,10 @@ function youthPage(rights,requests=[],options={}){
         withFailureHandler(fn){failure=fn;return this;},
         getYouthAgendaPdf(id,token){requests.push({kind:'agenda',id,token,success,failure});},
         getYouthReportPdf(id,token){requests.push({kind:'report',id,token,success,failure});},
+        getYouthAttendance(eventId,token){
+          requests.push({kind:'pointage',eventId,token});
+          success({eventId,canEdit:true,members:[{key:'one',name:'Alex',statut:'Aspirant',actual:'Non pointé'}]});
+        },
         listYouthMemberAccess(){success([]);},
         loginYouthBureau(){success({token:'TEST',rights,shared:options.shared===true});},
         getYouthDashboardData(){
@@ -160,4 +164,90 @@ test('Caisse jeunes — ni le code commun ni un retour ancien ne font apparaîtr
   options.pending[1]();options.pending[0]();
   assert.equal(byId('youthCashActions').hidden,true);
   assert.equal(doc.querySelector('#youthCashActions a[href]'),null);
+});
+
+function chooseYouth(a,id,value){
+  const element=a.byId(id);element.value=value;
+  element.dispatchEvent(new a.dom.window.Event('change',{bubbles:true}));
+}
+
+test('Archives jeunes — agenda, relances et pointage actifs par défaut, bilan annuel inchangé',t=>{
+  const old={id:'old',title:'Cours terminé',date:'02/01/2026',finished:true,endsAt:null,agenda:{eligible:true},report:{eligible:true,available:true}};
+  const current={id:'new',title:'Cours actif',date:'03/01/2026',finished:false,endsAt:null};
+  const dashboard={
+    events:[{...old},{...current}],calendar:[old,current],kpis:{events:2,presents:23},
+    attendance:{total:{present:17}},followUps:[old,current].map(e=>({eventId:e.id,title:e.title,noResponse:1}))
+  };
+  const requests=[],a=youthPage(['attendance','documents'],requests,{dashboard});
+  t.after(()=>a.dom.window.close());a.login();
+  for(const id of ['youthDashboardEvents','youthFollowUps','youthEvents','youthAttendanceEvent']){
+    assert.match(a.byId(id).textContent,/Cours actif/);
+    assert.doesNotMatch(a.byId(id).textContent,/Cours terminé/);
+  }
+  assert.match(a.byId('youthOverviewKpis').textContent,/Événements2.*Présences annoncées23/);
+  const balance=a.byId('youthAttendanceSummary').textContent;
+  assert.match(balance,/17 présents/);
+  a.byId('youthShowCalendar').click();
+  chooseYouth(a,'youthCalendarScope','archive');
+  assert.match(a.byId('youthEvents').textContent,/Cours terminé/);
+  assert.doesNotMatch(a.byId('youthEvents').textContent,/Cours actif/);
+  assert.equal(a.doc.querySelector('[data-youth-event-delete="old"]').hidden,true);
+  assert.equal(a.doc.querySelector('[data-youth-doc-upload="report"]').hidden,false);
+  a.dom.window.open=()=>null;
+  a.doc.querySelector('[data-youth-doc-open="report"]').click();
+  assert.equal(requests[0].id,'old');
+  assert.equal(a.byId('youthAttendanceScope').value,'current');
+  chooseYouth(a,'youthAttendanceScope','archive');
+  assert.equal(a.byId('youthAttendanceEvent').options[1].value,'old');
+  chooseYouth(a,'youthAttendanceEvent','old');a.byId('loadYouthAttendance').click();
+  assert.equal(requests[1].eventId,'old');
+  assert.equal(a.byId('saveYouthAttendance').disabled,false);
+  assert.equal(a.byId('youthAttendanceSummary').textContent,balance);
+  a.byId('youthLogout').click();
+  for(const id of ['youthCalendarScope','youthAttendanceScope'])assert.equal(a.byId(id).value,'current');
+});
+
+test('Archives jeunes — passage à l’heure de fin sans effacer le brouillon ou le pointage',t=>{
+  let now=1000;
+  const event={id:'one',title:'Dessin',date:'18/12/2026',finished:false,endsAt:2000,report:{eligible:true}};
+  const dashboard={events:[{...event}],calendar:[event]};
+  const a=youthPage(['events','attendance'],[],{dashboard});
+  t.after(()=>a.dom.window.close());
+  let pending=null;
+  a.dom.window.Date.now=()=>now;
+  a.dom.window.setTimeout=(callback,delay)=>{pending={callback,delay};return 1;};
+  a.dom.window.clearTimeout=()=>{pending=null;};
+  a.login();
+  assert.equal(pending.delay,1000);
+  a.byId('youthEventTitle').value='Brouillon à préserver';
+  chooseYouth(a,'youthAttendanceEvent','one');a.byId('loadYouthAttendance').click();
+  const actual=a.doc.querySelector('[data-youth-attendance-index]');
+  actual.value='Présent';
+  now=2000;pending.callback();
+  assert.equal(pending,null);
+  assert.doesNotMatch(a.byId('youthDashboardEvents').textContent,/Dessin/);
+  assert.doesNotMatch(a.byId('youthEvents').textContent,/Dessin/);
+  assert.equal(a.byId('youthAttendanceScope').value,'archive');
+  assert.equal(a.byId('youthAttendanceEvent').value,'one');
+  a.dom.window.confirm=()=>false;
+  chooseYouth(a,'youthAttendanceScope','current');
+  assert.equal(a.byId('youthAttendanceScope').value,'archive');
+  assert.equal(a.doc.querySelector('[data-youth-attendance-index]'),actual);
+  assert.equal(actual.value,'Présent');
+  assert.equal(a.byId('youthEventTitle').value,'Brouillon à préserver');
+  chooseYouth(a,'youthCalendarScope','archive');
+  assert.match(a.byId('youthEvents').textContent,/Dessin/);
+  assert.equal(a.doc.querySelector('[data-youth-doc-upload="report"]').hidden,true);
+});
+
+test('Archives jeunes — une fin différée est annulée au verrouillage',t=>{
+  const event={id:'one',title:'Événement privé',date:'10/12/2026',finished:false,endsAt:Date.now()+86400000};
+  const a=youthPage(['attendance'],[],{dashboard:{calendar:[event],events:[event]}});
+  t.after(()=>a.dom.window.close());
+  let callback,cancelled=false;
+  a.dom.window.setTimeout=fn=>{callback=fn;return 5;};
+  a.dom.window.clearTimeout=id=>{if(id===5)cancelled=true;};
+  a.login();a.byId('youthLogout').click();
+  assert.equal(cancelled,true);callback();
+  for(const id of ['youthEvents','youthAttendanceEvent','youthDashboardEvents'])assert.equal(a.byId(id).textContent,'');
 });

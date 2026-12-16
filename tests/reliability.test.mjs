@@ -47,6 +47,7 @@ function fixture(){
     }
   });
   vm.runInContext(['Code.gs','Access.gs','Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs','BureauInvitations.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),c);
+  c.eventClockMs_=()=>Date.parse('2026-09-10T12:00:00Z'); // Ces scénarios ont lieu avant les réunions de septembre.
   const headers=vm.runInContext('UC_APP.headers',c),names=vm.runInContext('UC_APP.sheets',c);
   for(const [key,h] of Object.entries(headers))makeSheet(names[key],[['Titre conservé'],[],Array.from(h)]);
   const members=sheets.get('MEMBRES'),calendar=sheets.get('CALENDRIER'),responses=sheets.get('REPONSES');
@@ -738,4 +739,28 @@ test('Caisse jeunes — le serveur ne transmet les liens directs qu’au profil 
   save([]);
   assert.equal(dashboard().youthCashLinks,undefined);
   assert.equal(f.sent.length,before);
+});
+
+test('Clôture automatique — les réponses et le bilan restent consultables, les nouvelles inscriptions sont refusées sans effacer l’historique',()=>{
+  const f=fixture();f.c.ensureAuditSchema_();
+  const m=f.c.getRowsAsObjects_('MEMBRES')[0],issue=f.c.issueMemberCode_(f.c.memberKey_(m),false);
+  const token=f.c.loginMember(issue.code).token;
+  f.c.eventClockMs_=()=>Date.parse('2026-09-22T21:59:59Z');
+  const current=f.c.getPublicConfig(token,2026);
+  assert.equal(current.events.length,1);assert.equal(current.archivedEvents.length,0);
+  assert.equal(current.events[0].endsAt,Date.parse('2026-09-22T22:00:00Z'));
+  const payload={requestId:randomUUID(),eventIds:['EVT-1'],reponse:'Présent',participation:'Agapes : Oui'};
+  f.c.submitMemberResponses_(payload,m);
+  const before=structuredClone(f.responses.grid);
+  f.c.eventClockMs_=()=>Date.parse('2026-09-22T22:00:00Z');
+  const config=f.c.getPublicConfig(token,2026);
+  assert.equal(config.events.length,0);assert.equal(config.archivedEvents[0].id,'EVT-1');
+  assert.equal(config.archivedEvents[0].finished,true);assert.equal(config.responses.length,1);
+  assert.equal(config.dashboard.kpis.events,1);
+  assert.equal(f.c.computeDashboard_(2026).followUps.length,0);
+  assert.equal(f.c.calendarRows_()[0].Actif,'Oui');
+  assert.throws(()=>f.c.submitMemberResponses_({...payload,requestId:randomUUID()},m),/terminé/);
+  assert.doesNotThrow(()=>f.c.submitMemberResponses_(payload,m));
+  assert.deepEqual(structuredClone(f.responses.grid),before);
+  assert.equal(f.sent.length,0);
 });

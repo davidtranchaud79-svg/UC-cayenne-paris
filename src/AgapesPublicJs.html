@@ -23,6 +23,26 @@
     wrapper.appendChild(input);
     return wrapper;
   }
+  // Certaines agapes sont ouvertes à tous, même si la réunion est réservée.
+  // Seule une fin connue autorise le retrait d’une préparation.
+  function expire(archived,now){
+    let next=Infinity;
+    const closed=new Set();
+    hub.configs.forEach((cfg,id)=>{
+      if(archived.has(id)||cfg.finished===true||(Number.isFinite(cfg.endsAt)&&cfg.endsAt<=now)){
+        closed.add(id);hub.configs.delete(id);
+      }else if(Number.isFinite(cfg.endsAt))next=Math.min(next,cfg.endsAt);
+    });
+    if(closed.size){
+      document.querySelectorAll('#memberAgapesList [data-event], #events [data-agapes-registration]').forEach(node=>{
+        if(closed.has(node.dataset.event||node.dataset.agapesRegistration))node.remove();
+      });
+      if(!hub.configs.size)document.getElementById('memberAgapesList').replaceChildren(
+        make('p','agapes-standalone-empty','Aucune préparation d’agapes ouverte pour cette année.')
+      );
+    }
+    return next;
+  }
   function render(){
     document.querySelectorAll('.event-agapes').forEach(node=>node.remove());
     if(!state.token||!state.config||state.config.mustChoosePassword)return;
@@ -84,6 +104,7 @@
         choice:r.myChoice||'',start:r.myStart||r.start||'18:00',
         end:r.myEnd||'',role:r.myRole||'Sans préférence'
       }]));
+      syncMemberArchive();
       render();
     }).withFailureHandler(error=>{
       if(seq!==hub.seq||state.token!==token||state.epoch!==epoch)return;
@@ -106,7 +127,9 @@
   container.addEventListener('click',e=>{
     const button=e.target.closest('[data-save-agapes]');if(!button)return;
     const id=button.dataset.saveAgapes,draft=hub.drafts.get(id),section=button.closest('.event-agapes');
-    if(!state.token||!draft||hub.busy.has(id))return;
+    syncMemberArchive();
+    const cfg=hub.configs.get(id);
+    if(!state.token||!draft||!cfg||hub.busy.has(id)||cfg.finished===true||(Number.isFinite(cfg.endsAt)&&cfg.endsAt<=Date.now()))return;
     if(!['Oui','Non','Peut-être'].includes(draft.choice)){
       section.querySelector('.agapes-member-notice').textContent='Choisissez Oui, Non ou Peut-être.';return;
     }
@@ -130,6 +153,7 @@
       eventId:id,choice:draft.choice,start:draft.start,end:draft.end,role:draft.role
     },token);
   });
+  window.agapesMemberExpire=expire;
   window.agapesMemberRender=render;
   window.agapesMemberLoad=load;
   window.agapesMemberClear=wipe;
