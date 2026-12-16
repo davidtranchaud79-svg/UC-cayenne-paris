@@ -172,7 +172,7 @@ function activerArchivesPrivees_(){
   const book=SpreadsheetApp.openById(EVENT_ARCHIVE_BOOK_);
   if(book.getOwner().getEmail().toLowerCase()!==Session.getEffectiveUser().getEmail().toLowerCase())throw new Error('Utilisez le compte propriétaire du registre.');
   const props=PropertiesService.getScriptProperties();
-  props.deleteProperty('uc.archive.checkAfter.v2');
+  props.deleteProperty('uc.archive.checkAfter.v3');
   if(!ensureArchiveClock_())throw new Error('Vérifiez les autorisations du registre et réessayez.');
   runEventArchives_();
   getSpreadsheet_().toast(props.getProperty('uc.archive.error')||'Synchronisation automatique activée.', 'Archives',8);
@@ -180,19 +180,19 @@ function activerArchivesPrivees_(){
 
 function ensureArchiveClock_(){
   const props=PropertiesService.getScriptProperties(), now=Date.now();
-  if(Number(props.getProperty('uc.archive.checkAfter.v2'))>now)return;
+  if(Number(props.getProperty('uc.archive.checkAfter.v3'))>now)return;
   // Respecter une horloge en bon état, même si elle appartient à l'autre compte.
   const lastRun=Date.parse(props.getProperty('uc.archive.lastRun')||'');
   if(now-lastRun<15*60000){
-    props.setProperty('uc.archive.checkAfter.v2',String(now+3600000));
+    props.setProperty('uc.archive.checkAfter.v3',String(now+3600000));
     return true;
   }
   const lock=LockService.getScriptLock();
   if(!lock.tryLock(100))return;
   let office=false,stage='initialisation';
   try{
-    if(Number(props.getProperty('uc.archive.checkAfter.v2'))>now)return;
-    props.setProperty('uc.archive.checkAfter.v2',String(now+15*60000));
+    if(Number(props.getProperty('uc.archive.checkAfter.v3'))>now)return;
+    props.setProperty('uc.archive.checkAfter.v3',String(now+60000));
     const account=Session.getEffectiveUser().getEmail().toLowerCase();
     office=accessHash_(account)==='ca6b2fc6fbe7d0b329c2cd8f4b5fa6b0704a795e2cb6a2b6f1af4a3ce8cbac7a';
     stage='accès au registre';
@@ -210,7 +210,7 @@ function ensureArchiveClock_(){
       // Premier passage après installation, sans faire attendre le chargement du site.
       try{ScriptApp.newTrigger('firstEventArchive_').timeBased().after(60000).create();}catch(_){}
     }
-    props.setProperty('uc.archive.checkAfter.v2',String(now+86400000));
+    props.setProperty('uc.archive.checkAfter.v3',String(now+86400000));
     if(!index.getRange(4,13).getNote())index.getRange(4,13).setNote('Synchronisation planifiée toutes les cinq minutes.');
     archiveRuleNote_('Synchronisation Drive planifiée.');
     return true;

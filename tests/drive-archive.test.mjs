@@ -222,7 +222,7 @@ function clockFixture(owner='owner@example.test'){
 test('Horloge privée — le serveur installe un passage initial et une seule horloge, sans traiter de données à l’ouverture',()=>{
   const {context,props,clocks}=clockFixture();
   let called=0;context.processEventArchives_=()=>{called++;return 1;};
-  context.ensureArchiveClock_();context.ensureArchiveClock_();props.delete('uc.archive.checkAfter.v2');context.ensureArchiveClock_();
+  context.ensureArchiveClock_();context.ensureArchiveClock_();props.delete('uc.archive.checkAfter.v3');context.ensureArchiveClock_();
   assert.equal(called,0);
   assert.deepEqual(clocks.map(x=>x.getHandlerFunction()),['runEventArchives_','firstEventArchive_']);
   context.firstEventArchive_();assert.equal(called,1);
@@ -245,4 +245,34 @@ test('Horloge privée — une erreur ne divulgue aucune donnée et libère la pr
   assert.ok(props.has('uc.archive.error'));assert.doesNotMatch(notes.at(-1),/test-confidentiel/);
   context.processEventArchives_=()=>0;context.runEventArchives_();
   assert.equal(props.has('uc.archive.error'),false);assert.match(notes.at(-1),/réussie/);
+});
+
+test('Horloge — le compte de la Cayenne doit déjà pouvoir modifier le registre et ne reçoit aucun partage automatique',()=>{
+  for (const canWrite of [false,true]) {
+    const {context,props,clocks}=clockFixture('proprietaire@example.test');
+    const fakeHash=vm.runInContext("ensureArchiveClock_.toString().match(/[0-9a-f]{64}/)[0]",context);
+    context.accessHash_=()=>fakeHash;
+    const index={getSheetId:()=>vm.runInContext('EVENT_ARCHIVE_INDEX_',context),getRange:()=>({getNote:()=>'',setNote(){},canEdit:()=>canWrite})};
+    context.SpreadsheetApp.openById=()=>({getOwner:()=>({getEmail:()=> 'proprietaire@example.test'}),getSheetByName:()=>index});
+    assert.equal(context.ensureArchiveClock_(),canWrite);
+    assert.equal(clocks.length,canWrite?2:0);
+    assert.equal(props.has('uc.archive.error'),!canWrite);
+  }
+});
+
+test('Le menu du propriétaire permet de conserver un registre privé sans dépendre du compte du site',()=>{
+  const {context,props,clocks}=clockFixture();
+  let called=0;
+  context.assertMailOperator_=()=>{};
+  context.getSpreadsheet_=()=>({toast(){}});context.processEventArchives_=()=>{called++;return 1;};
+  props.set('uc.archive.checkAfter.v3',String(Date.now()+900000));
+  context.activerArchivesPrivees_();
+  assert.equal(clocks.length,2);
+  assert.equal(called,1);
+  assert.ok(props.get('uc.archive.lastRun'));
+  assert.ok(!props.has('uc.mail.enabled'));
+  const other=clockFixture('autre@example.test');
+  other.context.assertMailOperator_=()=>{};
+  assert.throws(()=>other.context.activerArchivesPrivees_(),/propriétaire/);
+  assert.equal(other.clocks.length,0);
 });

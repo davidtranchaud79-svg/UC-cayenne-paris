@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.16.6',
+  version: '2026.12.16.7',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -794,7 +794,12 @@ function getYouthEventImportInfo(token) {
 }
 
 function getYouthImportSheet_() {
-  const ss = SpreadsheetApp.openById(UC_APP.defaults.youthImportSpreadsheetId);
+  let ss;
+  try {
+    ss = SpreadsheetApp.openById(UC_APP.defaults.youthImportSpreadsheetId);
+  } catch (error) {
+    throw new Error('Impossible d’ouvrir le fichier d’import. Vérifiez dans Google Drive que le compte de la Cayenne peut modifier ce fichier, puis réessayez. Aucune ligne n’a été importée.');
+  }
   const sheet = ss.getSheetByName('IMPORT_JEUNES');
   if (!sheet) throw new Error('Onglet IMPORT_JEUNES introuvable dans le fichier du Bureau des jeunes.');
   // Never recreate checkboxes while reading. insertCheckboxes resets checked rows.
