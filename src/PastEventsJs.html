@@ -1,0 +1,190 @@
+<script>
+// Les deux bureaux partagent cette vue. La liste vient du calendrier autorisé,
+// les noms et le texte publié sont chargés uniquement pour la fiche ouverte.
+Ui.pastEvents = function(root, options) {
+  const role = options.role, esc = Ui.escape;
+  let year, session, rows = [], selected = '', request = 0, saving = false;
+  let search, list, status, draft, detail;
+  function clear() {
+    request++;
+    selected = ''; rows = []; year = session = draft = detail = search = list = status = null;
+    saving = false;
+    root.replaceChildren();
+  }
+  function hasDraft() { return saving || !!(draft && draft.value.trim() !== draft.initial); }
+  function discard() {
+    if (saving || (hasDraft() && !confirm('Fermer la fiche et abandonner le résumé non publié ?'))) return false;
+    draft = null;
+    return true;
+  }
+  function init() {
+    root.innerHTML = '<div class="past-tools"><label class="search-box">'+Ui.icon('search')+
+      '<span class="sr-only">Rechercher un événement passé</span><input type="search" placeholder="Titre, date, lieu…" aria-label="Rechercher un événement passé"></label>'+
+      '<span class="tag wine" role="status"></span></div><div class="past-list"></div>';
+    search = root.querySelector('input'); list = root.querySelector('.past-list'); status = root.querySelector('[role="status"]');
+    search.addEventListener('input', filter);
+  }
+  function filter() {
+    const term = Ui.normalize(search.value.trim());
+    let count = 0;
+    for (const card of list.querySelectorAll('article')) {
+      const match = card.dataset.search.includes(term);
+      card.hidden = !match && !(card.dataset.id === selected && hasDraft());
+      if (match) count++;
+    }
+    status.textContent = count + (count === 1 ? ' événement' : ' événements')+' · '+year;
+    const empty = list.querySelector('.past-empty');
+    empty.hidden = !!count;
+    if (!count) empty.innerHTML = rows.length ? Ui.empty('Aucun résultat','Essayez un autre titre, une date ou un lieu.') :
+      Ui.empty('Aucun événement passé en '+year, 'La fiche apparaîtra ici à la fin de chaque événement.', 'clock');
+  }
+  function timePlace(e) {
+    return [Ui.date(e.date).label, [e.start,e.end].filter(Boolean).join(' – '), e.place].filter(Boolean).join(' · ');
+  }
+  function render(calendar, nextYear) {
+    const token = options.getToken();
+    if (!token) return clear();
+    if (session !== token || year !== nextYear || (!options.canPublish() && draft)) {
+      clear(); year = nextYear; session = token; init();
+    }
+    const now = Date.now();
+    rows = (calendar || []).filter(e => e.id && e.active !== false && (e.finished === true ||
+      (Number.isFinite(e.endsAt) && e.endsAt <= now)) && (role !== 'youth' || e.type !== 'Réunion compagnon'))
+      .sort((a,b) => Ui.date(b.date).value - Ui.date(a.date).value || String(b.start || '').localeCompare(a.start || ''));
+    const current = rows.find(e => String(e.id) === selected);
+    // Conserver l'éditeur et le focus pendant l'actualisation d'une autre fiche.
+    const retain = current && hasDraft() && options.canPublish();
+    if (!retain) { request++; draft = null; detail = null; saving = false; }
+    if (!current) selected = '';
+    const cards = rows.map((e,i) => {
+      const id = String(e.id), card = document.createElement('article');
+      const when = timePlace(e), date = Ui.date(e.date).value;
+      card.className = 'panel past-card'; card.dataset.id = id;
+      card.dataset.search = Ui.normalize([e.title,e.type,e.date,date?.toLocaleDateString('fr-FR'),when].join(' '));
+      card.innerHTML = '<div class="past-row">'+Ui.dateTile(e.date)+'<div class="past-heading"><span class="event-type">'+esc(e.type)+'</span>'+
+        '<h3>'+esc(e.title)+'</h3><p>'+esc(when)+'</p></div>'+
+        '<button type="button" class="btn secondary compact" data-past-open aria-expanded="false" aria-controls="pastBody'+i+'">Présences et compte rendu</button></div>'+
+        '<div class="past-body" id="pastBody'+i+'" hidden></div>';
+      const button = card.querySelector('[data-past-open]');
+      button.addEventListener('click', () => {
+        if (!discard()) return;
+        const closing = selected === id;
+        request++;
+        if (detail) {
+          const old = detail.parentNode.querySelector('[data-past-open]');
+          old.setAttribute('aria-expanded','false'); old.textContent = 'Présences et compte rendu';
+          detail.replaceChildren(); detail.hidden = true; detail = null;
+        }
+        selected = closing ? '' : id;
+        if (!closing) open(e,card);
+        filter();
+      });
+      return card;
+    });
+    const empty = document.createElement('div'); empty.className = 'past-empty';
+    list.replaceChildren(...cards,empty);
+    if (current) open(current,cards[rows.indexOf(current)],retain);
+    filter();
+  }
+  function open(event,card,retain) {
+    const button = card.querySelector('[data-past-open]');
+    button.setAttribute('aria-expanded','true'); button.textContent = 'Fermer la fiche';
+    const target = card.querySelector('.past-body');
+    if (retain) { detail.id = target.id; target.replaceWith(detail); return; }
+    detail = target; target.hidden = false;
+    target.innerHTML = '<p role="status">Lecture du pointage enregistré…</p>';
+    const seq = ++request, token = session, id = selected;
+    const valid = () => seq === request && token === options.getToken() && id === selected && target.isConnected;
+    const failed = error => {
+      if (!valid()) return;
+      if (String(error?.message || error).includes('SESSION_EXPIRED')) {
+        clear(); options.onExpired?.(); return;
+      }
+      target.innerHTML = '<p role="alert">Fiche indisponible. Actualisez le calendrier et vérifiez vos droits.</p>';
+    };
+    google.script.run.withSuccessHandler(data => {
+      if (!valid()) return;
+      if (!data || data.eventId !== id || !data.groups || (data.version && event.version && data.version !== event.version)) return failed();
+      fill(target,event,data,valid);
+    }).withFailureHandler(failed).getBureauPastEvent(id,role,token);
+  }
+  function fill(target,event,data,valid) {
+    const groups = data.groups, names = groups.present;
+    const line = (label,values) => label+' ('+values.length+')'+(values.length?'\n'+values.join(', '):'');
+    const sections = [['Présents pointés',names],['Excusés',groups.excused],['Absents',groups.absent],['Non pointés',groups.unmarked]];
+    const scope = role === 'youth' ? 'Pointage des Sociétaires et Aspirants' : 'Pointage du Bureau des compagnons';
+    const marked = names.length + groups.excused.length + groups.absent.length;
+    const who = values => '<ul class="past-names">'+values.map(name => '<li>'+esc(name)+'</li>').join('')+'</ul>';
+    const editable = data.canPublish && options.canPublish();
+    target.innerHTML = '<p class="past-caption">'+scope+' · Membres actifs concernés</p>'+
+      '<h4>Présents pointés ('+names.length+')</h4>'+
+      (names.length ? who(names) : '<p>'+(marked?'Aucune présence confirmée.':'Aucun pointage enregistré.')+'</p>')+
+      sections.slice(1).map(([label,values]) => values.length ? '<details><summary>'+label+' ('+values.length+')</summary>'+who(values)+'</details>' : '').join('')+
+      '<div class="button-row"><button type="button" data-past-copy class="btn compact">Copier pour le compte rendu</button>'+
+      '<button type="button" data-past-attendance class="btn secondary compact">Ouvrir le pointage</button></div>'+
+      '<p data-copy-status role="status"></p><textarea class="past-fallback" aria-label="Texte à copier dans le compte rendu" rows="7" readonly hidden></textarea>'+
+      '<div class="past-publication"><h4>Résumé pour les membres</h4><p class="past-text"></p>'+
+      (editable ? '<details class="past-editor"><summary></summary><label>Texte visible par les membres concernés'+
+      '<textarea maxlength="4000" rows="6" placeholder="Sujets abordés, décisions prises et prochaines étapes"></textarea></label>'+
+      '<p>Seul ce texte sera publié. Gardez les motifs d’absence et les informations personnelles dans les documents internes.</p>'+
+      '<div class="button-row"><button type="button" class="btn compact" data-past-publish>Publier le résumé</button>'+
+      '<button type="button" class="btn secondary compact" data-past-remove>Retirer le résumé</button></div></details>' : '')+
+      '<p data-save-status role="status"></p></div>';
+    const q = sel => target.querySelector(sel);
+    q('.past-text').textContent = data.summary || 'Aucun résumé publié.';
+    q('[data-past-attendance]').onclick = () => { if (valid()) options.openAttendance(data.eventId); };
+    q('[data-past-copy]').onclick = async () => {
+      if (!valid()) return;
+      const text = [event.title, timePlace(event), scope+' · Membres actifs concernés',
+        ...sections.map(([label,values]) => line(label,values)), data.summary && 'Résumé publié\n'+data.summary].filter(Boolean).join('\n\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        if (valid()) q('[data-copy-status]').textContent = 'Texte copié. Collez-le dans votre compte rendu.';
+      } catch (_) {
+        if (!valid()) return;
+        const field = q('.past-fallback'); field.hidden = false; field.value = text; field.focus(); field.select();
+        q('[data-copy-status]').textContent = 'Le texte est sélectionné. Choisissez « Copier » pour le reprendre.';
+      }
+    };
+    if (!editable) return;
+    const editor = q('.past-editor'), input = q('.past-editor textarea'), note = q('[data-save-status]');
+    const publish = q('[data-past-publish]'), remove = q('[data-past-remove]');
+    function reset() {
+      q('.past-text').textContent = data.summary || 'Aucun résumé publié.';
+      q('.past-editor summary').textContent = data.summary ? 'Modifier le résumé' : 'Rédiger un résumé';
+      editor.open = false;
+      input.value = data.summary;
+      draft = {value:data.summary, initial:data.summary};
+      remove.hidden = !data.summary;
+      q('.past-fallback').value = ''; q('.past-fallback').hidden = true; q('[data-copy-status]').textContent = '';
+    }
+    reset();
+    input.oninput = () => { if (valid()) { draft.value = input.value; note.textContent = ''; } };
+    function save(withdraw) {
+      if (!valid() || saving || !options.canPublish()) return;
+      const summary = withdraw ? '' : input.value.trim();
+      if (!withdraw && !summary) { note.textContent = 'Saisissez un résumé avant de publier.'; input.focus(); return; }
+      if (!confirm(withdraw ? 'Retirer le résumé publié dans l’espace membre ?' :
+        'Publier ce texte pour les membres autorisés à voir « '+event.title+' » ?')) return;
+      const payload = {eventId:data.eventId, summary, revision:data.revision};
+      function busy(value) { saving = publish.disabled = remove.disabled = input.disabled = value; }
+      busy(true); note.textContent = 'Enregistrement en cours…';
+      const failure = error => {
+        if (!valid()) return;
+        if (String(error?.message || error).includes('SESSION_EXPIRED')) {
+          clear(); options.onExpired?.(); return;
+        }
+        busy(false); note.textContent = 'Publication non confirmée. Copiez votre texte, puis rouvrez la fiche pour vérifier sa dernière version.';
+      };
+      google.script.run.withSuccessHandler(result => {
+        if (!valid()) return;
+        if (!result || result.eventId !== data.eventId || !result.revision || result.summary !== summary) return failure();
+        busy(false); data.summary = result.summary; data.revision = result.revision;
+        reset(); note.textContent = withdraw ? 'Résumé retiré.' : 'Résumé publié pour les membres concernés.';
+      }).withFailureHandler(failure).savePastEventSummary(payload,role,session);
+    }
+    publish.onclick = () => save(false); remove.onclick = () => save(true);
+  }
+  return {render, clear, hasDraft};
+};
+</script>

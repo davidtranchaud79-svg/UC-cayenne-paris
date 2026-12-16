@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.16.8',
+  version: '2026.12.16.9',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -120,13 +120,14 @@ function doGet(e) {
   // Le serveur transmet uniquement le nom d’un écran connu. Les droits restent
   // vérifiés après connexion, y compris si le lien est enregistré en favori.
   const bureauView = page === 'admin' ? String(e.parameter.vue || '') : '';
-  template.bureauInitialTab = bureauView === 'acces' ? 'access-admin'
+  template.youthInitialTab = page === 'jeunes' && e.parameter.vue === 'passes' ? 'past' : '';
+  template.bureauInitialTab = bureauView === 'passes' ? 'past' : bureauView === 'acces' ? 'access-admin'
     : ['agapes', 'integrations'].includes(bureauView) ? bureauView : '';
   template.bureauCredentialFlow = page === 'mot-de-passe-bureau' ? 'reset' : 'activation';
   // L'accueil commun évite une boucle vers les portes d'entrée qui demandent leur code.
   template.homeUrl = UC_APP.defaults.landingPageUrl;
   const memberView = page === 'public' && e && e.parameter ? String(e.parameter.vue || '').toLowerCase() : '';
-  template.memberInitialTab = memberView === 'caisse-jeunes' ? 'cash' : memberView === 'agapes' ? 'agapes' : 'main';
+  template.memberInitialTab = memberView === 'passes' ? 'past' : memberView === 'caisse-jeunes' ? 'cash' : memberView === 'agapes' ? 'agapes' : 'main';
 
   return template
     .evaluate()
@@ -277,7 +278,7 @@ function getMemberPresentLists(year, token) {
   setupSystemIfMissing_();
   const target = Number(year);
   if (!Number.isInteger(target) || target < 2020 || target > 2100) throw new Error('Année invalide.');
-  const visible = getEventsForYear_(target).filter(function(e) { return eventForMember_(e, member); });
+  const visible = getEventsForYear_(target).filter(function(e) { return eventForMember_(e, member) && !eventWindow_(e).finished; });
   return presentMemberLists_(visible);
 }
 
@@ -291,6 +292,8 @@ function getPublicConfig(token, requestedYear) {
   const permittedEvents = getEventsForYear_(year).filter(function(e) { return eventForMember_(e, member); });
   const formatted = permittedEvents.map(function(e) { return formatEventForClient_(e, member); });
   const passwordReady = memberCredentialKind_(member) === 'password';
+  // Les inscriptions n'ont de sens qu'avant la fin. Le pointage se lit à la demande.
+  const upcoming = permittedEvents.filter(function(e,i) { return !formatted[i].finished; });
   return {
     activeYear: year,
     version: UC_APP.version,
@@ -301,7 +304,7 @@ function getPublicConfig(token, requestedYear) {
     responses: memberResponses_(member, year),
     dashboard: memberDashboard_(year),
     // Noms des seuls inscrits « Présent », limités aux événements autorisés.
-    presentMembers: passwordReady ? presentMemberLists_(permittedEvents) : {},
+    presentMembers: passwordReady ? presentMemberLists_(upcoming) : {},
     urls: { publicUrl: urls.publicUrl },
     statuses: getOptionList_('D', UC_APP.defaults.statuses),
     cayennes: getOptionList_('E', UC_APP.defaults.cayennes),
@@ -309,7 +312,9 @@ function getPublicConfig(token, requestedYear) {
     causes: Array.from(new Set(getOptionList_('G', UC_APP.defaults.causes).concat(['Autres']))),
     eventTypes: getOptionList_('H', UC_APP.defaults.eventTypes),
     events: formatted.filter(function(e) { return !e.finished; }),
-    archivedEvents: formatted.filter(function(e) { return e.finished; }).reverse()
+    archivedEvents: formatted.filter(function(e) {
+      return e.finished && (clean_(e.type) !== 'Réunion compagnon' || clean_(member.Statut) === 'Compagnon');
+    }).reverse()
   };
 }
 
@@ -331,6 +336,7 @@ function getEventPresentMembers(eventId, token) {
   if (!event || !isActive_(event.Actif) || !eventForMember_(event, member)) {
     throw new Error('Cet événement ne fait pas partie des rendez-vous accessibles à votre profil.');
   }
+  if (eventWindow_(event).finished) throw new Error('Cet événement est terminé. Consultez les événements passés.');
   return presentMemberLists_([event])[id];
 }
 
@@ -767,6 +773,7 @@ function getYouthDashboardData(year, token) {
   // Revoir les droits à chaque actualisation, y compris si un profil vient d’être modifié.
   const grant = session.shared === false && session.key ? youthGrant_(session.key) : null;
   data.youthRights = grant ? (grant.enabled ? grant.rights : []) : youthSharedRightIds_();
+  if (!data.youthRights.includes('attendance')) delete data.attendance;
   if (grant && grant.enabled && grant.rights.includes('caisse_jeunes')) {
     const mouvements = bureauLaunchTargets_().caisse_jeunes;
     data.youthCashLinks = {mouvements:mouvements, comptage:mouvements.replace('?page=mouvements','?page=comptage')};
@@ -1446,6 +1453,7 @@ function assertAdmin_(pin) {
 function eventClockMs_() { return Date.now(); }
 function eventWindow_(event, nowMs) {
   const unknown={finished:false,endsAt:null};
+  if (!event.Date) return unknown;
   if (typeof event.Date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(event.Date.trim()) && !parseInputDate_(event.Date.trim())) return unknown;
   const day=formatDate_(event.Date);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !parseInputDate_(day)) return unknown;

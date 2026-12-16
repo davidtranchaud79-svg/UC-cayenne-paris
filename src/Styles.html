@@ -361,4 +361,35 @@ input,select,textarea{min-width:0}
   .admin-app:has(.admin-nav[hidden]){--mobile-nav-space:12px}
 }
 @media(max-width:370px){.bureau-nav.admin-nav .nav-btn{font-size:11px}}
+/* Fiches des événements passés dans les deux bureaux */
+.past-tools,.past-row{display:flex;align-items:center;gap:16px}
+.past-tools{justify-content:space-between;flex-wrap:wrap;margin:0 0 18px}
+.past-tools .search-box{flex:1 1 17rem;max-width:36rem;margin:0;min-width:0}
+.past-tools .search-box input{width:100%;margin:0}
+.past-list{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.past-card{padding:20px;min-width:0;overflow-wrap:anywhere}
+.past-row .date-tile{flex:none}
+.past-heading{min-width:0;flex:1}
+.past-heading h3{margin:2px 0;font-size:19px;line-height:1.3}
+.past-heading p,.past-card p{color:var(--muted);font-size:14px;line-height:1.5}
+.past-body{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
+.past-body h4{color:var(--wine-dark);font-size:17px;margin:6px 0}
+.past-card .btn,.past-body summary{white-space:normal;min-height:44px}
+.past-body summary{color:var(--wine);font-weight:650;padding:11px 0;cursor:pointer}
+.past-names{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:5px 16px;list-style:none;padding:12px 15px;margin:8px 0 14px;border-radius:10px;background:var(--green-soft);color:#175840;font-weight:600}
+.past-body details .past-names{background:var(--paper);color:var(--ink);font-weight:500}
+.past-body details{border-top:1px solid var(--line)}
+.past-body .button-row,.past-body [role=status]:not(:empty){margin-top:12px}
+.past-publication{border-top:1px solid var(--line);padding-top:12px;margin-top:18px}
+.past-publication .past-text{white-space:pre-wrap;color:var(--ink);margin:8px 0 12px}
+.past-editor label{display:block;color:var(--ink);font-size:14px;font-weight:650}
+.past-body textarea{width:100%;resize:vertical;margin:8px 0;padding:12px;border:1px solid #c8babb;border-radius:9px;font:inherit;line-height:1.5}
+@media(max-width:700px){
+  .past-card{padding:15px}
+  .past-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px}
+  .past-row .btn{grid-column:1/-1}
+  .past-card .btn{width:100%}
+  .past-tools{gap:10px}
+  .past-body textarea{font-size:16px}
+}
 </style>

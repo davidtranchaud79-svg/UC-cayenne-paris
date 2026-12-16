@@ -4,9 +4,19 @@
   <base target="_top">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <?!= include('Styles'); ?>
+  <style>
+    /* Onze destinations pour les administrateurs, toujours sur deux rangées. */
+    @media(max-width:700px){
+      .bureau-nav.admin-nav:has([data-screen="access-admin"]:not([hidden])){grid-template-columns:repeat(6,minmax(0,1fr))}
+    }
+    @media(max-width:370px){
+      .bureau-nav.admin-nav .nav-btn>span.nav-short{overflow-wrap:anywhere}
+    }
+  </style>
 </head>
 <body data-bureau-view="<?= bureauInitialTab ?>">
   <?!= include('Ui'); ?>
+  <?!= include('PastEventsJs'); ?>
   <div class="admin-app">
     <aside class="sidebar">
       <div class="brand bureau-brand"><?!= include('BrandBureau'); ?><div><div class="brand-name">Cayenne<br>de Paris</div><span class="brand-subtitle">Union Compagnonnique</span></div></div>
@@ -15,6 +25,7 @@
         <button class="nav-btn active" type="button" data-screen="applications" aria-current="page"><span data-icon="grid"></span><span class="nav-full">Mes applications</span><span class="nav-short" aria-hidden="true">Applis</span></button>
         <button class="nav-btn" type="button" data-screen="dashboard"><span data-icon="home"></span><span class="nav-full">Vue d’ensemble</span><span class="nav-short" aria-hidden="true">Bilan</span></button>
         <button class="nav-btn" type="button" data-screen="events"><span data-icon="calendar"></span><span class="nav-full">Événements</span><span class="nav-short" aria-hidden="true">Agenda</span></button>
+        <button class="nav-btn" type="button" data-screen="past"><span data-icon="clock"></span><span class="nav-full">Événements passés</span><span class="nav-short" aria-hidden="true">Passés</span></button>
         <button class="nav-btn" type="button" data-screen="agapes"><span data-icon="users"></span><span class="nav-full">Organisation agapes</span><span class="nav-short" aria-hidden="true">Agapes</span></button>
         <button class="nav-btn" type="button" data-screen="members"><span data-icon="users"></span><span class="nav-full">Membres</span><span class="nav-short" aria-hidden="true">Membres</span></button>
         <button class="nav-btn" type="button" data-screen="member-management"><span data-icon="plus"></span><span class="nav-full">Ajouter / supprimer</span><span class="nav-short" aria-hidden="true">Fiches</span></button>
@@ -170,10 +181,13 @@
             <button class="btn block" id="createEvent" type="submit" data-protected disabled><span data-icon="plus"></span>Ajouter au calendrier</button><button class="text-button" id="resetEventForm" type="button">Rétablir les informations du modèle</button>
           </form>
           <input id="agendaFileInput" type="file" accept="application/pdf,.pdf" hidden>
-          <div id="bureauCalendar" tabindex="-1"><div class="section-head"><div><h2>Le calendrier</h2><p>Les rendez-vous terminés restent consultables dans les archives de l’année.</p></div></div>
+          <div id="bureauCalendar" tabindex="-1"><div class="section-head"><div><h2>Le calendrier</h2><p>Les rendez-vous terminés restent consultables dans les archives de l’année.</p></div><button type="button" class="text-button" data-go="past">Événements passés <span data-icon="arrow"></span></button></div>
             <div id="calendarPeriod" hidden></div>
             <div class="toolbar"><div class="search-box"><span data-icon="search"></span><label class="sr-only" for="adminEventSearch">Rechercher dans le calendrier</label><input id="adminEventSearch" type="search" placeholder="Rechercher un événement…"></div></div><div class="result-count" id="calendarCount"></div><div id="eventsRoot" class="calendar-list"></div></div>
         </div>
+      </section>
+      <section id="screen-past" class="screen" aria-label="Événements passés">
+        <div id="bureauPastEvents"></div>
       </section>
       <section id="screen-members" class="screen" aria-label="Suivi des membres">
         <div class="panel panel-pad" id="memberDashboardPanel" style="margin-bottom:22px">
@@ -235,7 +249,7 @@
       </section>
       <section id="screen-reports" class="screen" aria-label="Comptes rendus">
         <div class="section-head"><h2>Pointage réel</h2></div>
-        <p>Choisissez un événement de l’année pour consulter les réponses annoncées. Le pointage réel ouvre le jour de l’événement.</p>
+        <p>Le pointage ouvre le jour de l’événement. Pour le compléter après sa fin, choisissez « Archives ».</p>
         <div id="reportsPeriod" hidden></div>
         <label for="attendanceEvent">Événement à pointer</label>
         <select id="attendanceEvent" data-protected disabled></select>
@@ -288,8 +302,8 @@
   <?!= include('AdminTools'); ?>
   <?!= include('BureauAccessJs'); ?>
   <script>
-  const initialAdminScreen=location.hash==='#member-management'?'member-management':location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#agapes'?'agapes':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':location.hash==='#integrations'?'integrations':location.hash==='#dashboard'?'dashboard':location.hash==='#listing-publipostage'?'listing-publipostage':location.hash==='#listing-dg'?'listing-dg':location.hash==='#access-admin'?'access-admin':'applications';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false,bureauAuth:{personal:false,administrator:false,actor:'',key:'',modules:{}}};
-  const titles={'access-admin':['Administration des accès','Attribuez à chaque personne ses droits et son code personnel.'],applications:['Mes applications','Tous les outils de gestion du Bureau des compagnons.'],dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],agapes:['Organisation des agapes','Menus, bénévoles et travail du lundi dès 18 h.'],members:['Les membres','Un suivi lisible, personne par personne.'],'member-management':['Ajouter / supprimer un membre','Gérez les fiches et les accès des membres de la Cayenne.'], 'listing-publipostage':['Contacts du publipostage','Répertoire HTML en lecture seule.'], 'listing-dg':['Listing DG 2027','Répertoire HTML en lecture seule.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],integrations:['Pilotage des applications','Contrôle des classeurs, raccordements et points à corriger.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
+  const initialAdminScreen=location.hash==='#member-management'?'member-management':location.hash==='#members'?'members':location.hash==='#events'?'events':location.hash==='#past'?'past':location.hash==='#agapes'?'agapes':location.hash==='#reports'?'reports':location.hash==='#settings'?'settings':location.hash==='#integrations'?'integrations':location.hash==='#dashboard'?'dashboard':location.hash==='#listing-publipostage'?'listing-publipostage':location.hash==='#listing-dg'?'listing-dg':location.hash==='#access-admin'?'access-admin':'applications';const state={config:null,dashboard:null,currentScreen:initialAdminScreen,request:0,session:0,token:'',accessMembers:[],accessBusy:false,accessRequest:0,bulkAccessSummary:null,reportUrls:new Map(),pending:new Set(),editingEvent:null,eventBusy:false,emailMember:null,mailRows:[],confidentialRequest:0,agendaBusy:false,agendaEventId:'',youthProfiles:[],bureauTestEnabled:false,testSession:false,bureauAuth:{personal:false,administrator:false,actor:'',key:'',modules:{}}};
+  const titles={'access-admin':['Administration des accès','Attribuez à chaque personne ses droits et son code personnel.'],applications:['Mes applications','Tous les outils de gestion du Bureau des compagnons.'],dashboard:['Vue d’ensemble','La vie de votre Cayenne, en un regard.'],events:['Les rendez-vous','Préparez les événements et suivez les réponses.'],past:['Événements passés','Retrouvez les présences enregistrées et préparez vos comptes rendus.'],agapes:['Organisation des agapes','Menus, bénévoles et travail du lundi dès 18 h.'],members:['Les membres','Un suivi lisible, personne par personne.'],'member-management':['Ajouter / supprimer un membre','Gérez les fiches et les accès des membres de la Cayenne.'], 'listing-publipostage':['Contacts du publipostage','Répertoire HTML en lecture seule.'], 'listing-dg':['Listing DG 2027','Répertoire HTML en lecture seule.'],reports:['Comptes rendus','Les présences réunies, prêtes à être partagées.'],integrations:['Pilotage des applications','Contrôle des classeurs, raccordements et points à corriger.'],settings:['Les réglages','Vos liens et vos outils, au même endroit.']};
   Ui.mountIcons();
   let attendanceRoster=null, attendanceRequest=0;
   // Les statistiques et données métier conservent toute l’année. Seules les listes sont filtrées.
@@ -360,18 +374,73 @@
     calendarPeriod.set(archived);renderCalendar();
   },true);
   const reportsPeriod=eventPeriod(document.getElementById('reportsPeriod'),'Période du pointage et des comptes rendus',archived=>{
-    const dirty=Array.from(document.querySelectorAll('[data-attendance-index]')).some(el=>el.value!==attendanceRoster?.members[el.dataset.attendanceIndex]?.actual);
-    if(dirty&&!confirm('Changer de liste et abandonner les modifications de pointage non enregistrées ?'))return;
+    if(!canLeaveAttendance())return;
     clearAttendance();closeConfidential();reportsPeriod.set(archived);renderAttendanceOptions();renderReports();
   },true);
+  function attendanceChanged(){
+    return Array.from(document.querySelectorAll('[data-attendance-index]')).some(el=>el.value!==attendanceRoster?.members[el.dataset.attendanceIndex]?.actual);
+  }
+  function canLeaveAttendance(){
+    if(!attendanceChanged())return true;
+    if(document.getElementById('saveAttendance').disabled){
+      Ui.notice('adminNotice','Le pointage est en cours d’enregistrement. Veuillez patienter.','ok');
+      return false;
+    }
+    return confirm('Changer de rendez-vous et abandonner les modifications de pointage non enregistrées ?');
+  }
+  const bureauPastEvents=Ui.pastEvents?.(document.getElementById('bureauPastEvents'),{
+    role:'admin',getToken:()=>pin(),canPublish:()=>bureauCan('presences','manage'),
+    openAttendance:openPastAttendance,onExpired:()=>lockSession()
+  });
+  let pastAccess='';
+  function syncPastAccess(canRead,canManage){
+    const next=canRead?(canManage?'manage':'read'):'';
+    if(next===pastAccess)return;
+    const previous=pastAccess;
+    pastAccess=next;
+    if(previous){
+      bureauPastEvents?.clear();
+      if(next)renderPastEvents();
+    }
+  }
+  function renderPastEvents(){
+    if(!bureauCan('presences')||!state.dashboard||Number(state.dashboard.year)!==year())return;
+    bureauPastEvents?.render(state.dashboard.calendar||state.dashboard.events,state.dashboard.year);
+  }
+  function openPastAttendance(eventId){
+    if(!bureauCan('presences')||!state.dashboard||Number(state.dashboard.year)!==year())return;
+    const id=String(eventId);
+    if(!state.dashboard.events.some(e=>String(e.id)===id&&eventFinished(e))){
+      Ui.notice('adminNotice','Ce rendez-vous n’est plus disponible pour le pointage. Actualisez le calendrier.');
+      return;
+    }
+    const select=document.getElementById('attendanceEvent');
+    // Revenir au même pointage sans écraser sa saisie, même après l’heure de fin.
+    const resume=select.value===id&&attendanceRoster&&attendanceChanged();
+    if(!resume&&!canLeaveAttendance())return;
+    clearConfidentialDetails();
+    if(!resume){
+      clearAttendance();
+      reportsPeriod.set(true);
+      renderAttendanceOptions();
+      renderReports();
+      select.value=id;
+      loadAttendance();
+    }
+    showScreen('reports');
+    select.focus({preventScroll:true});
+    select.scrollIntoView({block:'center'});
+  }
   function resetEventLists(){
+    pastAccess='';
+    bureauPastEvents?.clear();
     stopEventWatch();calendarPeriod.reset();reportsPeriod.reset();
     document.getElementById('adminEventSearch').value='';
     document.getElementById('agendaCaption').textContent='Les rendez-vous à suivre.';
   }
   function refreshEventLists(){
     if(!state.token||!state.dashboard||!bureauCan('presences'))return;
-    renderAgenda();renderFollowUps();renderCalendar();renderAttendanceOptions(true);renderReports();
+    renderAgenda();renderFollowUps();renderCalendar();renderAttendanceOptions(true);renderReports();renderPastEvents();
   }
   function activeFollowUps(){
     const finished=new Set((state.dashboard?.events||[]).filter(eventFinished).map(e=>String(e.id)));
@@ -383,7 +452,19 @@
   document.getElementById('saveAttendance').addEventListener('click',saveAttendance);
   document.getElementById('attendanceEvent').addEventListener('change',clearAttendance);
   document.getElementById('lockSession').addEventListener('click',clearAttendance);
-  document.getElementById('adminYear').addEventListener('change',clearAttendance);
+  document.getElementById('adminYear').addEventListener('change',event=>{
+    if(state.dashboard&&year()!==Number(state.dashboard.year)){
+      const invalid=!Number.isInteger(year())||year()<2020||year()>2100;
+      if(invalid)Ui.notice('adminNotice','Choisissez une année entre 2020 et 2100.');
+      if(invalid||!canLeaveAttendance()||(bureauPastEvents?.hasDraft()&&!confirm('Changer d’année et abandonner le résumé non enregistré ?'))){
+        event.target.value=state.dashboard.year;
+        event.stopImmediatePropagation();
+        return;
+      }
+      clearAttendance();
+      bureauPastEvents?.clear();
+    }
+  });
   function clearAttendance(){attendanceRequest++;attendanceRoster=null;document.getElementById('attendanceRoster').innerHTML='';document.getElementById('saveAttendance').disabled=true;document.getElementById('attendanceNotice').hidden=true;}
   function renderAttendanceOptions(preserve=false){
     const select=document.getElementById('attendanceEvent'),selected=select.value;
@@ -489,7 +570,7 @@
       const groups={present:[],absent:[],excused:[],undecided:[],noResponse:[]};
       (rows||[]).forEach(item=>{if(item.response==='Présent')groups.present.push(item);else if(item.response==='Absent')groups.absent.push(item);else if(item.response==='Absent excusé')groups.excused.push(item);else if(item.response==='Je ne sais pas encore')groups.undecided.push(item);else groups.noResponse.push(item);});
       const block=(title,items)=>'<div class="panel panel-pad"><h3>'+Ui.escape(title)+' · '+Ui.count(items.length)+'</h3>'+(items.length?'<ul class="detail-list">'+items.map(item=>'<li><strong>'+Ui.escape(item.name)+'</strong>'+(item.statut?'<small>'+Ui.escape(item.statut)+'</small>':'')+(title==='Absents excusés'&&(item.causes||item.precision||item.comment)?'<small>'+Ui.escape([item.causes,item.precision,item.comment].filter(Boolean).join(' · '))+'</small>':'')+'</li>').join('')+'</ul>':'<p class="small">Aucun</p>')+'</div>';
-      const html='<h3>'+Ui.escape((event.date?event.date+' · ':'')+(event.title||'Événement'))+'</h3><div class="grid-2">'+block('Présents',groups.present)+block('Absents',groups.absent)+block('Absents excusés',groups.excused)+block('Indécis',groups.undecided)+block('Sans réponse',groups.noResponse)+'</div>';root.innerHTML=html;globalRoot.innerHTML=html;
+      const html='<h3>'+Ui.escape((event.date?event.date+' · ':'')+(event.title||'Événement'))+'</h3><div class="grid-2">'+block('Présences annoncées',groups.present)+block('Absences annoncées',groups.absent)+block('Absents excusés',groups.excused)+block('Indécis',groups.undecided)+block('Sans réponse',groups.noResponse)+'</div>';root.innerHTML=html;globalRoot.innerHTML=html;
     }).withFailureHandler(error=>{if(request===state.confidentialRequest&&session===state.session&&!root.hidden){const message='<p>'+Ui.escape(error.message||error)+'</p>';root.innerHTML=message;globalRoot.innerHTML=message;}}).getEventConfidentialDetails(eventId,pin());
   }
   function init(){google.script.run.withSuccessHandler(config=>{state.config=config;document.getElementById('adminYear').value=config.activeYear;wireUrls(config.urls || {});fillSelect('templateSelect',config.eventTemplates || [],x=>x.name,x=>x.id);fillSelect('eventType',config.eventTypes || []);fillSelect('eventCayenne',config.cayennes || []);if(config.statuses?.length)['newStatut','memberEditStatut'].forEach(id=>fillMemberSelect(id,config.statuses));if(config.cayennes?.length)['newCayenne','memberEditCayenne'].forEach(id=>fillMemberSelect(id,config.cayennes));applySelectedTemplate();renderAudience();}).withFailureHandler(e=>Ui.notice('adminNotice',e.message || e)).getBootstrapConfig();}
@@ -626,7 +707,8 @@
     document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.screen===screen;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
     document.getElementById('screenTitle').textContent=titles[screen][0];document.getElementById('screenSubtitle').textContent=titles[screen][1];document.getElementById('breadcrumbTitle').textContent=titles[screen][0];
     document.getElementById('openNewMember').hidden=!['members','member-management'].includes(screen);
-    document.getElementById('headerNewEvent').hidden=['applications','members','member-management','integrations','settings','access-admin'].includes(screen);
+    document.getElementById('headerNewEvent').hidden=['applications','past','members','member-management','integrations','settings','access-admin'].includes(screen);
+    if(screen==='past')renderPastEvents();
     if(screen==='settings'&&isBureauAdministrator()){loadYouthProfiles();loadBureauTestStatus();}
     if(screen==='access-admin'&&isBureauAdministrator())loadBureauAccessAdmin();
     if(screen==='agapes'&&bureauCan('agapes')&&window.agapesAdminLoad)window.agapesAdminLoad();
@@ -760,7 +842,7 @@
       prepareBureauLinks();
       document.getElementById('adminPin').value='';document.getElementById('adminEmail').value='';
       const requestedView=document.body.dataset.bureauView;
-      if(['access-admin','agapes','integrations'].includes(requestedView)&&bureauScreenAllowed(requestedView))state.currentScreen=requestedView;
+      if(['access-admin','agapes','integrations','past'].includes(requestedView)&&bureauScreenAllowed(requestedView))state.currentScreen=requestedView;
       if(!bureauScreenAllowed(state.currentScreen))state.currentScreen='applications';
       if(isBureauAdministrator()){loadDashboard();loadMemberAccess();loadBureauCodeSecurity();}
       else{openLimitedBureau();if(bureauCan('presences'))loadDashboard();}
@@ -1040,8 +1122,10 @@
   function renderDashboard(data){
     stopEventWatch();
     stopEventWatch=watchEventEnds([...(data.events||[]),...(data.calendar||[])],refreshEventLists);
+    // L’onglet visible se rafraîchit via showScreen après le chargement.
+    if(state.currentScreen!=='past')renderPastEvents();
     renderBackgroundStatus(data.background);renderMailStatus(data.notifications);renderKpis(data.kpis);renderAgenda();renderMonthly();renderFollowUps();renderCauses();renderCalendar();renderMembers();renderAttendanceSummary();renderReports();applyBureauPermissions();}
-  function counts(event){return '<div class="count-line"><span><i class="dot green"></i><b>'+Ui.count(event.presents)+'</b> présents</span><span><i class="dot amber"></i><b>'+Ui.count(event.excused)+'</b> excusés</span><span><b>'+Ui.count(event.noResponse)+'</b> sans réponse</span><span><b>'+Ui.count(event.aids)+'</b> aides</span><span><b>'+Ui.count(event.absent)+'</b> absents</span><span><b>'+Ui.count(event.undecided)+'</b> indécis</span>'+(['Réunion des jeunes','Réunion compagnon'].includes(event.type)?'<span><b>'+Ui.count(event.agapeYes)+'</b> agapes oui · <b>'+Ui.count(event.agapeNo)+'</b> non</span>':'')+(event.modalites==='Repas et aide'?'<span><b>'+Ui.count(event.meals)+'</b> repas</span>':'')+(event.modalites==='Réception'?'<span><b>'+Ui.count(event.morning)+'</b> matin · <b>'+Ui.count(event.evening)+'</b> soir</span>':'')+'</div>';}
+  function counts(event){return '<div class="count-line"><span><i class="dot green"></i><b>'+Ui.count(event.presents)+'</b> présences annoncées</span><span><i class="dot amber"></i><b>'+Ui.count(event.excused)+'</b> excusés</span><span><b>'+Ui.count(event.noResponse)+'</b> sans réponse</span><span><b>'+Ui.count(event.aids)+'</b> aides</span><span><b>'+Ui.count(event.absent)+'</b> absences annoncées</span><span><b>'+Ui.count(event.undecided)+'</b> indécis</span>'+(['Réunion des jeunes','Réunion compagnon'].includes(event.type)?'<span><b>'+Ui.count(event.agapeYes)+'</b> agapes oui · <b>'+Ui.count(event.agapeNo)+'</b> non</span>':'')+(event.modalites==='Repas et aide'?'<span><b>'+Ui.count(event.meals)+'</b> repas</span>':'')+(event.modalites==='Réception'?'<span><b>'+Ui.count(event.morning)+'</b> matin · <b>'+Ui.count(event.evening)+'</b> soir</span>':'')+'</div>';}
   function renderAgenda(){
     const selected=(state.dashboard?.events||[]).filter(e=>!eventFinished(e)).slice(0,4);
     document.getElementById('agendaCaption').textContent='En cours et à venir · '+state.dashboard.year;
@@ -1052,7 +1136,7 @@
   function renderFollowUps(){const items=activeFollowUps();document.getElementById('copyFollowUps').disabled=!items.length;document.getElementById('dashboardFollowUps').innerHTML=items.length?items.map(item=>'<article class="followup-row"><div><strong>'+Ui.escape(item.title)+'</strong><p>'+Ui.escape(item.date)+' · '+Ui.count(item.noResponse)+' sans réponse</p><small>'+Ui.escape((item.missingMembers||[]).map(m=>m.prenom+' '+m.nom).join(', '))+(Ui.count(item.noResponse)>(item.missingMembers||[]).length?'…':'')+'</small></div><button class="text-button" type="button" data-go="reports" data-report-for="'+Ui.escape(item.eventId||'')+'">CR <span data-icon="arrow"></span></button></article>').join(''):Ui.empty('Aucune relance en attente','Les événements terminés sont exclus des relances.','check-circle');}
   function followUpText(){const items=activeFollowUps();return items.map(item=>'Relance - '+item.title+' ('+item.date+')\nRéponses manquantes : '+(item.missingMembers||[]).map(m=>m.prenom+' '+m.nom).join(', ')+(Ui.count(item.noResponse)>(item.missingMembers||[]).length?'...':'')).join('\n\n');}
   async function copyFollowUps(){const text=followUpText();if(!text){Ui.notice('adminNotice','Aucune relance à copier.','ok');return;}try{await navigator.clipboard.writeText(text);Ui.notice('adminNotice','Liste des relances copiée.','ok');}catch(_){Ui.notice('adminNotice',text,'ok');}}
-  function eventCard(e,withReport=false){const url=state.reportUrls.get(e.sheetName);const pending=state.pending.has(String(e.id));const agenda=e.agenda||{};const agendaControls=!withReport&&(agenda.eligible||agenda.available)?'<div class="access-actions"><strong>Ordre du jour PDF</strong>'+(agenda.restrictedToCompanions?'<span class="pill amber">Compagnons uniquement</span>':'<span class="pill neutral">Membres concernés</span>')+(agenda.available?'<button class="btn secondary" type="button" data-agenda-open="'+Ui.escape(e.id)+'">Ouvrir le PDF</button>':'')+(agenda.eligible?'<button class="btn soft" type="button" data-agenda-upload="'+Ui.escape(e.id)+'" '+(state.agendaBusy?'disabled':'')+'>'+(agenda.available?'Remplacer le PDF':'Ajouter le PDF')+'</button>':'')+(agenda.available?'<button class="text-button danger" type="button" data-agenda-delete="'+Ui.escape(e.id)+'" '+(state.agendaBusy?'disabled':'')+'>Supprimer le PDF</button>':'')+(agenda.available&&agenda.name?'<small>'+Ui.escape(agenda.name)+'</small>':'')+'</div>':'';return '<article class="calendar-card"'+(withReport?' data-report-event="'+Ui.escape(e.id)+'" tabindex="0" role="button" aria-label="Voir les présences de '+Ui.escape(e.title)+'"':'')+'><div class="calendar-card-head">'+Ui.dateTile(e.date)+'<div><span class="event-type">'+Ui.escape(e.type)+'</span><h3>'+Ui.escape(e.title)+'</h3></div></div>'+(e.active===false?'<p class="pill amber">Annulé · réponses conservées</p>':counts(e))+agendaControls+(withReport?'<button class="btn secondary" type="button" data-confidential-event="'+Ui.escape(e.id)+'" aria-expanded="false">Voir qui est présent / absent</button><div class="event-response-details" data-event-details="'+Ui.escape(e.id)+'" hidden></div><button class="btn '+(url?'secondary':'soft')+'" type="button" data-event-id="'+Ui.escape(e.id)+'" '+(pending?'disabled aria-busy="true"':'')+'>'+Ui.icon(pending?'clock':'file')+(pending?'Préparation…':url?'Actualiser la feuille':'Préparer le compte rendu')+'</button>'+(url?'<div class="report-links"><a class="btn" href="'+Ui.escape(url)+'" target="_blank" rel="noopener">Ouvrir la feuille '+Ui.icon('external')+'</a></div>':''):'<div class="access-actions"><button class="btn secondary" type="button" data-edit-calendar="'+Ui.escape(e.id)+'">Modifier / reporter</button><button class="text-button" type="button" data-toggle-calendar="'+Ui.escape(e.id)+'">'+(e.active===false?'Rétablir':'Annuler l’événement')+'</button><button class="text-button danger" type="button" data-delete-calendar="'+Ui.escape(e.id)+'">Supprimer</button></div>')+'</article>';}
+  function eventCard(e,withReport=false){const url=state.reportUrls.get(e.sheetName);const pending=state.pending.has(String(e.id));const agenda=e.agenda||{};const agendaControls=!withReport&&(agenda.eligible||agenda.available)?'<div class="access-actions"><strong>Ordre du jour PDF</strong>'+(agenda.restrictedToCompanions?'<span class="pill amber">Compagnons uniquement</span>':'<span class="pill neutral">Membres concernés</span>')+(agenda.available?'<button class="btn secondary" type="button" data-agenda-open="'+Ui.escape(e.id)+'">Ouvrir le PDF</button>':'')+(agenda.eligible?'<button class="btn soft" type="button" data-agenda-upload="'+Ui.escape(e.id)+'" '+(state.agendaBusy?'disabled':'')+'>'+(agenda.available?'Remplacer le PDF':'Ajouter le PDF')+'</button>':'')+(agenda.available?'<button class="text-button danger" type="button" data-agenda-delete="'+Ui.escape(e.id)+'" '+(state.agendaBusy?'disabled':'')+'>Supprimer le PDF</button>':'')+(agenda.available&&agenda.name?'<small>'+Ui.escape(agenda.name)+'</small>':'')+'</div>':'';return '<article class="calendar-card"'+(withReport?' data-report-event="'+Ui.escape(e.id)+'" tabindex="0" role="button" aria-label="Voir les réponses annoncées pour '+Ui.escape(e.title)+'"':'')+'><div class="calendar-card-head">'+Ui.dateTile(e.date)+'<div><span class="event-type">'+Ui.escape(e.type)+'</span><h3>'+Ui.escape(e.title)+'</h3></div></div>'+(e.active===false?'<p class="pill amber">Annulé · réponses conservées</p>':counts(e))+agendaControls+(withReport?'<button class="btn secondary" type="button" data-confidential-event="'+Ui.escape(e.id)+'" aria-expanded="false">Voir les réponses annoncées</button><div class="event-response-details" data-event-details="'+Ui.escape(e.id)+'" hidden></div><button class="btn '+(url?'secondary':'soft')+'" type="button" data-event-id="'+Ui.escape(e.id)+'" '+(pending?'disabled aria-busy="true"':'')+'>'+Ui.icon(pending?'clock':'file')+(pending?'Préparation…':url?'Actualiser la feuille':'Préparer le compte rendu')+'</button>'+(url?'<div class="report-links"><a class="btn" href="'+Ui.escape(url)+'" target="_blank" rel="noopener">Ouvrir la feuille '+Ui.icon('external')+'</a></div>':''):'<div class="access-actions"><button class="btn secondary" type="button" data-edit-calendar="'+Ui.escape(e.id)+'">Modifier / reporter</button><button class="text-button" type="button" data-toggle-calendar="'+Ui.escape(e.id)+'">'+(e.active===false?'Rétablir':'Annuler l’événement')+'</button><button class="text-button danger" type="button" data-delete-calendar="'+Ui.escape(e.id)+'">Supprimer</button></div>')+'</article>';}
   function renderCalendar(){
     if(!state.dashboard)return;
     const query=Ui.normalize(document.getElementById('adminEventSearch').value);

@@ -468,7 +468,7 @@ for(const variant of [
     assert.equal(q('.screen.active').id,'screen-'+target);
   };
   const nav=all('button[data-screen]:not([hidden])');
-  assert.equal(nav.length,allow?10:7);
+  assert.equal(nav.length,allow?11:8);
   for(const button of nav)go(button);
   go(q('[data-screen="applications"]'));
   for(const card of all('[data-hub-card][data-go]:not([hidden])')){

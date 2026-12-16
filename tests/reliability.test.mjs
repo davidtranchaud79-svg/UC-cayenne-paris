@@ -46,7 +46,7 @@ function fixture(){
       getFileById:id=>{const file=driveFiles.get(id);if(!file||file.trashed)throw Error('File not found');return file;}
     }
   });
-  vm.runInContext(['Code.gs','Access.gs','Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs','BureauInvitations.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),c);
+  vm.runInContext(['Code.gs','Access.gs','Notifications.gs','Reliability.gs','Background.gs','BureauProfiles.gs','BureauInvitations.gs','PastEvents.gs'].map(f=>readFileSync(new URL('../src/'+f,import.meta.url),'utf8')).join('\n'),c);
   c.eventClockMs_=()=>Date.parse('2026-09-10T12:00:00Z'); // Ces scénarios ont lieu avant les réunions de septembre.
   const headers=vm.runInContext('UC_APP.headers',c),names=vm.runInContext('UC_APP.sheets',c);
   for(const [key,h] of Object.entries(headers))makeSheet(names[key],[['Titre conservé'],[],Array.from(h)]);
@@ -763,4 +763,171 @@ test('Clôture automatique — les réponses et le bilan restent consultables, l
   assert.doesNotThrow(()=>f.c.submitMemberResponses_(payload,m));
   assert.deepEqual(structuredClone(f.responses.grid),before);
   assert.equal(f.sent.length,0);
+});
+
+function pastFixture(type='Réunion des jeunes'){
+  const f=fixture(),c=f.c;
+  f.calendar.grid[3][4]=type;
+  f.calendar.grid[3][6]='21:00';
+  c.ensureAuditSchema_();
+  c.eventClockMs_=()=>Date.parse('2026-09-22T19:00:00Z'); // 21 h à Paris
+  const [companion,aspirant]=c.getRowsAsObjects_('MEMBRES');
+  function login(member,temporary=false){
+    const code=c.issueMemberCode_(member.ID_Membre,false).code;
+    const token=c.loginMember(code).token;
+    if(temporary)return token;
+    const password=randomUUID();
+    return c.setMemberPassword(password,password,token).token;
+  }
+  const bureauPage=(role='admin',token=role==='admin'?f.bureau:f.youth)=>c.getBureauPastEvent('EVT-1',role,token);
+  const publish=(revision,summary,role='admin',token=role==='admin'?f.bureau:f.youth)=>c.savePastEventSummary({eventId:'EVT-1',revision,summary},role,token);
+  const history=token=>c.getMemberPastEvent('EVT-1',token);
+  return {...f,companion,aspirant,login,bureauPage,publish,history};
+}
+
+test('Événements passés — seul le dernier pointage enregistré fait foi, même après migration',()=>{
+  const f=pastFixture(),token=f.login(f.aspirant),marks=f.sheets.get('POINTAGES').grid;
+  f.appendResponse({Causes:'MOTIF_PRIVE',Precision:'DETAIL_PRIVE',Commentaire:'NOTE_PRIVEE'});
+  assert.deepEqual(structuredClone(f.history(token)),{eventId:'EVT-1',present:[],summary:''});
+  assert.deepEqual(structuredClone(f.bureauPage('youth').groups),{present:[],absent:[],excused:[],unmarked:['Alex Autre']});
+  marks.push(['p1',new Date(),'EVT-1','camille@example.test','Présent'],['p2',new Date(),'EVT-2','alex@example.test','Présent']);
+  assert.deepEqual(Array.from(f.history(token).present),['Camille Exemple']);
+  assert.deepEqual(Array.from(f.bureauPage('youth').groups.present),[]);
+  f.c.saveAttendance({eventId:'EVT-1',changes:[{key:f.companion.ID_Membre,version:'p1',actual:'Excusé'}]},f.bureau);
+  f.c.saveYouthAttendance({eventId:'EVT-1',changes:[{key:f.aspirant.ID_Membre,version:'',actual:'Présent'}]},f.youth);
+  assert.deepEqual(structuredClone(f.history(token)),{eventId:'EVT-1',present:['Alex Autre'],summary:''});
+  const result=f.bureauPage();
+  assert.deepEqual(structuredClone(result.groups),{present:['Alex Autre'],absent:[],excused:['Camille Exemple'],unmarked:[]});
+  assert.doesNotMatch(JSON.stringify(result),/example\.test|PRIVE|NOTE_ORIGINALE|MEM-/);
+  const alex=f.c.getYouthAttendance('EVT-1',f.youth).members[0];
+  f.c.saveYouthAttendance({eventId:'EVT-1',changes:[{key:alex.key,version:alex.version,actual:'Absent'}]},f.youth);
+  assert.deepEqual(Array.from(f.bureauPage('youth').groups.absent),['Alex Autre']);
+  assert.deepEqual(Array.from(f.history(token).present),[]);
+});
+
+test('Événements passés — la clôture est vérifiée côté serveur, les codes provisoires et les événements annulés sont exclus',()=>{
+  const f=pastFixture(),temporary=f.login(f.aspirant,true),member=f.login(f.companion);
+  assert.throws(()=>f.history(temporary),/mot de passe/i);
+  assert.throws(()=>f.history(f.bureau),/SESSION_EXPIRED/);
+  assert.throws(()=>f.bureauPage('admin',member),/SESSION_EXPIRED/);
+  assert.throws(()=>f.bureauPage('admin',f.youth),/SESSION_EXPIRED/);
+  assert.throws(()=>f.bureauPage('youth',f.bureau),/SESSION_EXPIRED/);
+  const revision=f.bureauPage().revision,end=f.c.eventClockMs_();
+  f.c.eventClockMs_=()=>end-1;
+  function checkDenied(){
+    assert.throws(()=>f.history(member),/indisponible pour ce profil/);
+    assert.throws(()=>f.bureauPage(),/indisponible pour ce profil/);
+    assert.throws(()=>f.publish(revision,'Non publié'),/indisponible pour ce profil/);
+  }
+  checkDenied();
+  f.c.eventClockMs_=()=>end;
+  assert.equal(f.history(member).eventId,'EVT-1');
+  f.calendar.grid[3][10]='Non';
+  checkDenied();
+  assert.equal(f.calendar.grid[2].includes('Resume_Membres'),false);
+});
+
+test('Événements passés — une réunion compagnon demeure restreinte même si le public du calendrier est vide',()=>{
+  const f=pastFixture('Réunion compagnon'),companion=f.login(f.companion),aspirant=f.login(f.aspirant);
+  const summary='Décisions des compagnons';
+  f.publish(f.bureauPage().revision,summary);
+  assert.equal(f.history(companion).summary,summary);
+  assert.throws(()=>f.history(aspirant),/indisponible pour ce profil/);
+  assert.throws(()=>f.bureauPage('youth'),/indisponible pour ce profil/);
+  assert.throws(()=>f.publish(f.bureauPage().revision,'Remplacement','youth'),/indisponible pour ce profil/);
+  assert.equal(f.history(companion).summary,summary);
+  assert.equal(JSON.stringify(f.c.getPublicConfig(aspirant,2026)).includes(summary),false);
+  f.calendar.grid[3][4]='Réunion des jeunes';
+  assert.equal(f.history(aspirant).summary,'');
+});
+
+test('Événements passés — un changement de public ne diffuse jamais l’ancien résumé',()=>{
+  for(const [field,value] of [['Public_Statuts','Compagnon'],['Public_Cayennes','Paris']]){
+    const f=pastFixture(),member=f.login(f.aspirant),index=f.calendar.grid[2].indexOf(field);
+    assert.notEqual(index,-1);
+    f.calendar.grid[3][index]=value;
+    const saved=f.publish(f.bureauPage().revision,'Résumé restreint');
+    assert.throws(()=>f.history(member),/indisponible pour ce profil/);
+    assert.throws(()=>f.bureauPage('youth'),/indisponible pour ce profil/);
+    f.calendar.grid[3][index]='';
+    assert.equal(f.history(member).summary,'');
+    assert.throws(()=>f.publish(saved.revision,'Ancienne édition'),/modifié/);
+  }
+});
+
+test('Événements passés — publication et retrait explicites, édition concurrente et suppression du rendez-vous',()=>{
+  const f=pastFixture(),member=f.login(f.aspirant);
+  const summary='Atelier et démonstration.\nProchaine visite en décembre.';
+  f.c.saveYouthReportPdf('EVT-1',{name:'cr-interne.pdf',mimeType:'application/pdf',data:Buffer.from('%PDF-1.4\nINTERNE').toString('base64')},f.youth);
+  const first=f.bureauPage('youth');
+  assert.equal(first.canPublish,true);
+  assert.deepEqual(structuredClone(f.history(member)),{eventId:'EVT-1',present:[],summary:''});
+  assert.equal(f.calendar.grid[2].includes('Resume_Membres'),false);
+  const before=structuredClone(f.calendar.grid),responses=structuredClone(f.responses.grid);
+  const saved=f.publish(first.revision,summary,'youth');
+  assert.equal(saved.summary,summary);assert.notEqual(saved.revision,first.revision);
+  assert.equal(f.bureauPage().revision,saved.revision);
+  assert.deepEqual(structuredClone(f.history(member)),{eventId:'EVT-1',present:[],summary});
+  assert.throws(()=>f.publish(first.revision,'Brouillon concurrent'),/modifié/);
+  assert.equal(f.history(member).summary,summary);
+  const removed=f.publish(saved.revision,'');
+  assert.equal(f.history(member).summary,'');
+  assert.throws(()=>f.publish(first.revision,'Brouillon périmé'),/modifié/);
+  f.publish(removed.revision,summary);
+  assert.equal(f.calendar.grid[2].filter(name=>name==='Resume_Membres').length,1);
+  assert.deepEqual(f.calendar.grid.map((row,i)=>row.slice(0,before[i].length)),before);
+  assert.deepEqual(structuredClone(f.responses.grid),responses);
+  assert.equal(f.sent.length,0);
+  f.c.deleteYouthEvent('EVT-1',f.youth);
+  assert.equal(JSON.stringify(f.calendar.grid).includes('démonstration'),false);
+  assert.throws(()=>f.history(member),/indisponible pour ce profil/);
+});
+
+test('Événements passés — les permissions sont relues à chaque consultation et publication',()=>{
+  const f=pastFixture(),key=f.aspirant.ID_Membre;
+  const code=f.c.issueMemberCode_(key,false).code;
+  const grant=(modules,rights)=>f.c.saveBureauAccessProfile({
+    key,version:f.c.bureauProfileVersion_(f.c.bureauFindMember_(key)),
+    bureau:{enabled:true,administrator:false,modules},youth:{enabled:true,rights}
+  },f.bureau);
+  grant({presences:'read'},['attendance']);
+  const admin=f.c.loginBureau(code).token,youth=f.c.loginYouthBureau(code).token;
+  for(const [role,token] of [['admin',admin],['youth',youth]]){
+    const page=f.bureauPage(role,token);
+    assert.equal(page.canPublish,false);
+    assert.throws(()=>f.publish(page.revision,'Refusé',role,token),/autorisé|insuffisant|droit/i);
+  }
+  assert.equal(f.calendar.grid[2].includes('Resume_Membres'),false);
+  grant({presences:'manage'},['attendance','documents']);
+  const saved=f.publish(f.bureauPage('admin',admin).revision,'Décisions','admin',admin);
+  const latest=f.publish(saved.revision,'Décisions validées','youth',youth);
+  grant({contacts:'read'},['documents']);
+  assert.throws(()=>f.bureauPage('admin',admin),/autorisé/i);
+  assert.throws(()=>f.bureauPage('youth',youth),/insuffisant/i);
+  assert.throws(()=>f.publish(latest.revision,'','youth',youth),/insuffisant/i);
+  assert.equal(f.bureauPage().summary,'Décisions validées');
+});
+
+test('Événements passés — la révocation pendant l’attente du verrou interdit la publication',()=>{
+  const f=pastFixture(),revision=f.bureauPage().revision,lock=f.c.accessLocked_;
+  f.c.accessLocked_=action=>lock(()=>{f.c.logoutAccess(f.bureau);return action();});
+  assert.throws(()=>f.publish(revision,'Interdit'),/SESSION_EXPIRED/);
+  assert.equal(f.calendar.grid[2].includes('Resume_Membres'),false);
+});
+
+test('Événements passés — une identité inactive, un événement en double et un rôle inconnu ne permettent aucune divulgation',()=>{
+  const f=pastFixture(),token=f.login(f.aspirant);
+  f.sheets.get('POINTAGES').grid.push(['p',new Date(),'EVT-1',f.companion.ID_Membre,'Présent']);
+  assert.deepEqual(Array.from(f.history(token).present),['Camille Exemple']);
+  f.members.grid[3][6]='Non';
+  assert.deepEqual(Array.from(f.history(token).present),[]);
+  const revision=f.bureauPage().revision;
+  assert.throws(()=>f.bureauPage('member',f.bureau),/non autorisé/);
+  assert.throws(()=>f.publish(revision,'Erreur','member',f.bureau),/non autorisé/);
+  assert.throws(()=>f.publish(revision,'x'.repeat(4001)),/limité/);
+  f.calendar.grid.push([...f.calendar.grid[3]]);
+  assert.throws(()=>f.bureauPage(),/indisponible pour ce profil/);
+  assert.throws(()=>f.history(token),/indisponible pour ce profil/);
+  assert.throws(()=>f.publish(revision,'Erreur'),/indisponible pour ce profil/);
+  assert.equal(f.calendar.grid[2].includes('Resume_Membres'),false);
 });
