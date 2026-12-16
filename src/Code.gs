@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.16.4',
+  version: '2026.12.16.5',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -106,6 +106,8 @@ function onOpen() {
 }
 
 function doGet(e) {
+  // Seul le serveur vérifie la planification, sans paramètre ni données du visiteur.
+  try { ensureArchiveClock_(); } catch (_) { /* La page reste disponible. */ }
   const page = String(e && e.parameter && e.parameter.page || 'public').toLowerCase();
   const templateName = page === 'admin' ? 'Admin' : page === 'jeunes' ? 'Youth' : ['activation-bureau','mot-de-passe-bureau'].includes(page) ? 'BureauActivation' : 'Public';
   const template = HtmlService.createTemplateFromFile(templateName);

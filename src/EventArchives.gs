@@ -102,7 +102,7 @@ function writeEventArchiveSheet_(book,sheet,record){
   return sheet;
 }
 
-// Appelé sous le bail du traitement périodique. Une interruption avant la dernière
+// Appelé sous le verrou dédié aux archives. Une interruption avant la dernière
 // écriture laisse l’empreinte en attente et la même fiche sera reprise.
 function processEventArchives_(){
   const start=Date.now();
@@ -144,8 +144,80 @@ function processEventArchives_(){
       SpreadsheetApp.flush();
       index.getRange(line,12,1,2).setNumberFormat('@').setValues([[sheetLiteral_(id),snapshot.digest]]);
       changed++;
-    }catch(error){errors++;}
+    }catch(error){
+      if(!errors)archiveFailureLocation_=archiveFailureLine_(error);
+      errors++;
+    }
   }
   if(errors)throw new Error('Des fiches doivent être reprises.');
   return changed;
+}
+
+// L’horloge est indépendante des rappels et des migrations. Aucune commande HTTP
+// ne peut choisir le classeur, lancer une copie, ni obtenir des informations.
+function ensureArchiveClock_(){
+  const props=PropertiesService.getScriptProperties(), now=Date.now();
+  if(Number(props.getProperty('uc.archive.checkAfter'))>now)return;
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(100))return;
+  try{
+    if(Number(props.getProperty('uc.archive.checkAfter'))>now)return;
+    props.setProperty('uc.archive.checkAfter',String(now+15*60000));
+    const book=SpreadsheetApp.openById(EVENT_ARCHIVE_BOOK_);
+    const owner=book.getOwner(),account=Session.getEffectiveUser().getEmail();
+    if(!account||!owner||account.toLowerCase()!==owner.getEmail().toLowerCase())throw new Error('Propriétaire requis.');
+    const clocks=ScriptApp.getProjectTriggers().filter(function(t){return t.getHandlerFunction()==='runEventArchives_';});
+    if(!clocks.length){
+      ScriptApp.newTrigger('runEventArchives_').timeBased().everyMinutes(5).create();
+      // Premier passage après installation, sans faire attendre le chargement du site.
+      try{ScriptApp.newTrigger('firstEventArchive_').timeBased().after(60000).create();}catch(_){}
+    }
+    props.setProperty('uc.archive.checkAfter',String(now+86400000));
+    const index=book.getSheetByName('Registre');
+    if(index&&index.getSheetId()===EVENT_ARCHIVE_INDEX_&&!index.getRange(4,13).getNote()){
+      index.getRange(4,13).setNote('Synchronisation planifiée toutes les cinq minutes.');
+    }
+  }catch(error){
+    props.setProperty('uc.archive.error','Le propriétaire doit vérifier les autorisations du registre et de la planification des archives.');
+  }finally{lock.releaseLock();}
+}
+
+function firstEventArchive_(){runEventArchives_();}
+
+let archiveFailureLocation_='';
+function archiveFailureLine_(error){
+  // Conserver seulement le numéro de ligne, jamais le contenu d’une réponse.
+  const part=String(error&&error.stack||'').match(/(?:EventArchives|Reliability|Code)(?:\.gs)?:\d+/);
+  return part?part[0]:'';
+}
+function runEventArchives_(){
+  const props=PropertiesService.getScriptProperties();
+  const lease=accessLocked_(function(){
+    if(Number(props.getProperty('uc.archive.lease'))>Date.now())return null;
+    const until=String(Date.now()+7*60000);
+    props.setProperty('uc.archive.lease',until);
+    return until;
+  });
+  if(!lease)return;
+  let status='';
+  try{
+    const count=processEventArchives_();
+    const previousError=props.getProperty('uc.archive.error');
+    if(count||previousError||!props.getProperty('uc.archive.lastRun'))status='Synchronisation réussie.';
+    props.setProperty('uc.archive.lastRun',new Date().toISOString());
+    props.deleteProperty('uc.archive.error');
+  }catch(error){
+    props.setProperty('uc.archive.error','Synchronisation Drive incomplète. Les données sont conservées et une nouvelle tentative est prévue.');
+    status='Reprise programmée. '+(archiveFailureLocation_||archiveFailureLine_(error));
+  }finally{
+    try{
+      if(status){
+        const index=SpreadsheetApp.openById(EVENT_ARCHIVE_BOOK_).getSheetByName('Registre');
+        if(index&&index.getSheetId()===EVENT_ARCHIVE_INDEX_){
+          index.getRange(4,13).setNote(Utilities.formatDate(new Date(),'Europe/Paris','dd/MM/yyyy HH:mm')+' · '+status);
+        }
+      }
+    }catch(_){}
+    accessLocked_(function(){if(props.getProperty('uc.archive.lease')===lease)props.deleteProperty('uc.archive.lease');});
+  }
 }

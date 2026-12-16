@@ -194,3 +194,55 @@ test('Registre — une fiche sans la bonne note d’identification ne doit pas �
   assert.throws(sync,/reprises/);
   assert.equal(JSON.stringify(sheets),before);
 });
+
+function clockFixture(owner='owner@example.test'){
+  const props=new Map(),clocks=[],notes=[],lock={tryLock:()=>true,waitLock(){},releaseLock(){}};
+  const context=vm.createContext({
+    Date, Utilities:{formatDate(){return '16/12/2026 07:15';}},
+    Session:{getEffectiveUser:()=>({getEmail:()=> 'owner@example.test'})},
+    PropertiesService:{getScriptProperties:()=>({
+      getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k)
+    })},
+    SpreadsheetApp:{openById:()=>({
+      getOwner:()=>({getEmail:()=>owner}),getSheetByName:()=>({
+        getSheetId:()=>vm.runInContext('EVENT_ARCHIVE_INDEX_',context),
+        getRange:()=>({getNote:()=>notes.at(-1),setNote:x=>notes.push(x)})
+      })
+    })},
+    LockService:{getScriptLock:()=>lock},
+    ScriptApp:{getProjectTriggers:()=>clocks,newTrigger:name=>({
+      timeBased(){return this;},everyMinutes(n){assert.equal(n,5);return this;},after(n){assert.equal(n,60000);return this;},
+      create(){clocks.push({getHandlerFunction:()=>name});}
+    })}
+  });
+  vm.runInContext(source,context);
+  return {context,props,clocks,notes};
+}
+
+test('Horloge privée — le serveur installe un passage initial et une seule horloge, sans traiter de données à l’ouverture',()=>{
+  const {context,props,clocks}=clockFixture();
+  let called=0;context.processEventArchives_=()=>{called++;return 1;};
+  context.ensureArchiveClock_();context.ensureArchiveClock_();props.delete('uc.archive.checkAfter');context.ensureArchiveClock_();
+  assert.equal(called,0);
+  assert.deepEqual(clocks.map(x=>x.getHandlerFunction()),['runEventArchives_','firstEventArchive_']);
+  context.firstEventArchive_();assert.equal(called,1);
+  assert.ok(props.get('uc.archive.lastRun'));
+  assert.ok(!props.has('uc.archive.lease'));
+  assert.ok(!props.has('uc.mail.enabled'));
+});
+
+test('Horloge privée — propriétaire distinct ou passage déjà en cours',()=>{
+  const {context,props,clocks}=clockFixture('autre@example.test');
+  context.ensureArchiveClock_();assert.equal(clocks.length,0);assert.ok(props.has('uc.archive.error'));
+  props.set('uc.archive.lease',String(Date.now()+300000));
+  let called=0;context.processEventArchives_=()=>{called++;};
+  context.runEventArchives_();assert.equal(called,0);
+});
+
+test('Horloge privée — une erreur ne divulgue aucune donnée et libère la prochaine exécution',()=>{
+  const {context,props,notes}=clockFixture();
+  context.processEventArchives_=()=>{throw new Error('test-confidentiel');};context.runEventArchives_();
+  assert.ok(props.has('uc.archive.error'));assert.doesNotMatch(notes.at(-1),/test-confidentiel/);
+  context.processEventArchives_=()=>0;context.runEventArchives_();
+  assert.equal(props.has('uc.archive.error'),false);assert.match(notes.at(-1),/réussie/);
+});

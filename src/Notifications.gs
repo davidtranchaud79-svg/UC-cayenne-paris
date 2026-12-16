@@ -56,14 +56,6 @@ function envoyerNotifications_() {
       result = {ok:false,error:clean_(error.message)};
     }
     props.deleteProperty('uc.worker.error');
-    // L’archivage reste indépendant des options d’envoi et des tâches de synthèse.
-    try {
-      processEventArchives_();
-      props.deleteProperty('uc.archive.error');
-    } catch (archiveError) {
-      props.setProperty('uc.archive.error','Le registre Drive n’a pas pu être actualisé. Les données sont conservées et une nouvelle tentative est prévue.');
-      console.warn('Archivage Drive en attente. Vérifier le registre privé et les autorisations du déclencheur.');
-    }
     redactLegacyReports_();
     processFollowups_();
     props.setProperty('uc.worker.lastRun', new Date().toISOString());
