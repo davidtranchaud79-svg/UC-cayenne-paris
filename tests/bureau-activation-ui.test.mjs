@@ -83,7 +83,7 @@ test('la route publique sert seulement le formulaire, sans copier un token dans 
   context.doGet({parameter:{page:'admin',vue:fakeToken}});
   assert.equal(template.bureauInitialTab,'');assert.equal(Object.values(template).includes(fakeToken),false);
   context.doGet({parameter:{page:'activation-bureau',invite:fakeToken}});
-  assert.equal(templateName,'BureauActivation');assert.match(title,/Créer mon accès Bureau/);assert.equal(Object.values(template).includes(fakeToken),false);assert.equal(template.appVersion,'2026.12.16.4');assert.equal(template.bureauCredentialFlow,'activation');
+  assert.equal(templateName,'BureauActivation');assert.match(title,/Créer mon accès Bureau/);assert.equal(Object.values(template).includes(fakeToken),false);assert.match(template.appVersion,/^\d{4}\.\d{2}\.\d{2}\.\d+$/);assert.equal(template.appVersion,vm.runInContext('UC_APP.version',context));assert.equal(template.bureauCredentialFlow,'activation');
   context.doGet({parameter:{page:'mot-de-passe-bureau',reset:fakeToken}});assert.equal(templateName,'BureauActivation');assert.match(title,/Réinitialiser mon mot de passe Bureau/);assert.equal(template.bureauCredentialFlow,'reset');assert.equal(Object.values(template).includes(fakeToken),false);
 });
 
