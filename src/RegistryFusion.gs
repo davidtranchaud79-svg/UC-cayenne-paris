@@ -59,58 +59,94 @@ function regMergeIndex_(members,data){
   });
   return {records:records,groups:groups,lookup:lookup};
 }
+// Comparaison réservée à la vérification croisée des deux matricules.
+// Le nom d’état civil et les clés de recherche globales ne sont jamais réécrits ici.
+function regLinkedSurname_(value){
+  const words=clean_(value).split(/[\s\u2010-\u2015-]+/).filter(Boolean);
+  if(words.length>1){
+    if(/^ST\.?$/i.test(words[0]))words[0]='SAINT';
+    else if(/^STE\.?$/i.test(words[0]))words[0]='SAINTE';
+  }
+  return words.map(regNorm_).filter(Boolean).join(' ');
+}
 // Une seule ligne existe de chaque côté, mais le lien interne M/Y est rompu.
 // La DG et Présences attestent le nom complet de Contacts. Le listing externe
 // et la liaison du 1er en ville attestent la clé M. Aucun alias de matricule global.
 function regResolveMailLink_(selected,index,data,chosen,prior){
-  const fail=()=>{throw new Error('Conflit de matricules. Vérifiez le lien entre le listing, Contacts et le 1er en ville. Aucun changement sans correspondance unique.');};
-  if(selected.length!==2||!data||data.missing.length)fail();
+  const fail=reason=>{throw new Error('Conflit de matricules. '+reason);};
+  if(!data||data.missing.length)fail('Une liste est indisponible. Relancez « Contrôler les listes ».');
+  if(selected.length!==2)fail('Il faut exactement deux fiches pour rétablir cette liaison.');
   const full=selected.find(m=>m.presenceKey&&!m.youngId);
   const short=selected.find(m=>m.youngId&&!m.presenceKey);
   const email=regMergeMail_(chosen.email);
-  if(!full||!short||!email||!full.actif||full.situation!=='Actif'||!['Sociétaire','Aspirant'].includes(full.statut)||
-    selected.some(m=>m.statut!==full.statut||regNorm_(m.cayenne)!=='PARIS'||regMergeMail_(m.email)!==email||
-      !['À confirmer','Actif'].includes(m.situation)||!/^\d{1,9}$/.test(m.contactId)||m.separateEmail))fail();
+  if(!full||!short)fail('Vérifiez qu’une fiche correspond à Présences et l’autre au 1er en ville.');
+  if(!email||selected.some(m=>regMergeMail_(m.email)!==email||m.separateEmail))
+    fail('Vérifiez les adresses e-mail des deux fiches et celle du compte Présences.');
+  if(!full.actif||full.situation!=='Actif'||!['Sociétaire','Aspirant'].includes(full.statut)||
+    selected.some(m=>m.statut!==full.statut||regNorm_(m.cayenne)!=='PARIS'||!['À confirmer','Actif'].includes(m.situation)))
+    fail('Vérifiez le rang, la situation et la Cayenne des deux fiches.');
   const from=clean_(full.contactId),to=clean_(short.contactId);
-  if(from===to||![from,to].every(v=>/^[1-9]\d{0,8}$/.test(v)))fail();
+  if(from===to||![from,to].every(v=>/^[1-9]\d{0,8}$/.test(v)))fail('Les deux numéros de liaison doivent être valides et distincts.');
   const a=regMergeName_(full),b=regMergeName_(short);
   const first=regNorm_(full.prenom),other=regNorm_(short.prenom);
   // Un nom composé peut avoir été abrégé au dernier mot entier conservé.
-  const part=s=>clean_(s).split(/[\s-]+/).map(regNorm_).filter(Boolean).join(' ');
-  const longName=part(full.nom),shortName=part(short.nom);
-  if(!shortName||!first||(longName!==shortName&&
-     (regNorm_(shortName).length<4||!longName.startsWith(shortName+' ')))||
-     (first!==other&&(Math.min(first.length,other.length)<5||!(first+'E'===other||other+'E'===first))))fail();
+  const longName=regLinkedSurname_(full.nom),shortName=regLinkedSurname_(short.nom);
+  if(!shortName||(longName!==shortName&&
+     (regNorm_(shortName).length<4||/^(?:SAINT|SAINTE)$/.test(shortName)||!longName.startsWith(shortName+' '))))
+    fail('Le nom de famille du 1er en ville ne correspond pas au nom complet du listing DG.');
+  if(!first||(first!==other&&(Math.min(first.length,other.length)<5||!(first+'E'===other||other+'E'===first))))
+    fail('Vérifiez le prénom dans le 1er en ville et le listing DG.');
   const names=new Set([a,b,regName_(full.prenom,full.nom),regName_(short.prenom,short.nom)]);
   const rows={},roles={listing:1,external:1,contacts:4,presence:2,young:5,dg:3};
+  const labels={listing:'le listing de publipostage',external:'la liste externe',contacts:'Contacts',
+    presence:'Présences',young:'le 1er en ville',dg:'le listing DG'};
   for(const key of Object.keys(roles)){
     const postal=['listing','contacts','external'].includes(key);
     const candidates=index.records[key].filter(r=>r.email===email||names.has(regMergeName_(r))||
         (postal?[from,to].includes(r.ref):key==='presence'?r.ref===full.presenceKey:key==='young'&&r.ref===short.youngId));
-    const r=candidates[0];
-    if(candidates.length!==1||r.email!==email||regRole_(r.row[roles[key]])!==full.statut)fail();
+    const r=candidates[0],source=labels[key];
+    if(!r)fail('Aucune ligne correspondante dans '+source+'.');
+    if(candidates.length!==1)fail('Plusieurs lignes correspondent dans '+source+'. Vérifiez les doublons.');
+    if(r.email!==email)fail('Vérifiez l’adresse e-mail dans '+source+'.');
+    if(regRole_(r.row[roles[key]])!==full.statut)fail('Vérifiez le rang dans '+source+'.');
     const expected=['contacts','presence','dg'].includes(key)?a:b;
-    if(regMergeName_(r)!==expected&&!(prior&&expected===b&&regMergeName_(r)===a))fail();
+    if(regMergeName_(r)!==expected&&!(prior&&expected===b&&regMergeName_(r)===a))
+      fail('Vérifiez le nom et le prénom dans '+source+'.');
     rows[key]=r;
   }
   const {listing,external,contacts,presence,young,dg}=rows;
-  if(listing.ref!==to||external.ref!==to||contacts.ref!==from&&!(prior&&contacts.ref===to)||
-      presence.ref!==full.presenceKey||young.ref!==short.youngId||
-      [listing,external].some(r=>r.row[0]!=='1'||regNorm_(r.row[2])!=='PARIS')||
-      regNorm_(presence.row[3])!=='PARIS'||['NON','FALSE','0'].includes(regNorm_(presence.row[6]))||
-      regNorm_(dg.row[8])!=='PARIS'||!['ACTIF','REINTEGRE'].includes(regNorm_(dg.row[4]))||
-      /^ARCHIV/.test(regNorm_(young.row[17])))fail();
+  const refs={listing:to,external:to,contacts:from,presence:full.presenceKey,young:short.youngId};
+  for(const key of Object.keys(refs)){
+    if(rows[key].ref!==refs[key]&&!(prior&&key==='contacts'&&contacts.ref===to))
+      fail('Le numéro de liaison a changé dans '+labels[key]+'. Actualisez le registre.');
+  }
+  for(const key of ['listing','external']){
+    if(rows[key].row[0]!=='1'||regNorm_(rows[key].row[2])!=='PARIS')
+      fail('Vérifiez que la fiche est active à Paris dans '+labels[key]+'.');
+  }
+  if(regNorm_(presence.row[3])!=='PARIS'||['NON','FALSE','0'].includes(regNorm_(presence.row[6])))
+    fail('Vérifiez que la fiche Présences est active à Paris.');
+  if(regNorm_(dg.row[8])!=='PARIS'||!['ACTIF','REINTEGRE'].includes(regNorm_(dg.row[4])))
+    fail('Vérifiez la situation et la Cayenne dans le listing DG.');
+  if(/^ARCHIV/.test(regNorm_(young.row[17])))fail('Le dossier du 1er en ville est archivé.');
   const phone=regSeedPhone_(listing.row[7]);
-  if(!/^0[1-9]\d{8}$/.test(phone)||[dg.row[6],young.row[11],short.telephone].some(v=>regSeedPhone_(v)!==phone)||
-      [full.telephone,contacts.row[16],presence.row[5]].some(v=>clean_(v)&&regSeedPhone_(v)!==phone))fail();
+  if(!/^0[1-9]\d{8}$/.test(phone))fail('Vérifiez le téléphone dans le listing de publipostage.');
+  for(const [value,source,required] of [[dg.row[6],labels.dg,true],[young.row[11],labels.young,true],
+      [short.telephone,'la fiche du jeune dans le registre',true],[full.telephone,'la fiche principale du registre'],
+      [contacts.row[16],labels.contacts],[presence.row[5],labels.presence]]){
+    if((required||clean_(value))&&regSeedPhone_(value)!==phone)
+      fail('Le téléphone dans '+source+' doit correspondre à celui du listing de publipostage.');
+  }
   const links=data.links.filter(r=>clean_(r[0])===short.youngId||[from,to].includes(clean_(r[1])));
-  if(links.length!==1||clean_(links[0][0])!==short.youngId||clean_(links[0][1])!==to)fail();
+  if(links.length!==1||clean_(links[0][0])!==short.youngId||clean_(links[0][1])!==to)
+    fail('Vérifiez la liaison entre le 1er en ville et le matricule du listing de publipostage.');
   if(regMergeName_(chosen)!==a||chosen.prenom!==full.prenom||chosen.nom!==full.nom)
     throw new Error('Pour corriger ces deux matricules, reprenez le nom et le prénom de la fiche du listing DG dans « Identité à conserver ».');
   if(prior){
     if(prior.from!==from||prior.to!==to||chosen.contactId!==to||chosen.presenceKey!==full.presenceKey||
         chosen.youngId!==short.youngId||regSeedPhone_(chosen.telephone)!==phone||
-        regMergeName_(prior.listing)!==b||regMergeName_(prior.contacts)!==a)fail();
+        regMergeName_(prior.listing)!==b||regMergeName_(prior.contacts)!==a)
+      fail('Les références ont changé depuis la première tentative. Vérifiez l’historique avant de relancer.');
     return prior;
   }
   const identity=r=>({nom:r.nom,prenom:r.prenom});

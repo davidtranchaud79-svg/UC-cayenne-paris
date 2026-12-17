@@ -623,9 +623,9 @@ test('fusion • deux prénoms sans rapport et une adresse familiale ne prouvent
 
 // Deux fiches complémentaires, avec un nom composé et une liaison M/Y rompue.
 // Les valeurs sont fictives et la simulation ne contacte aucun service Google.
-function linkFixture(){
+function linkFixture(variant){
   const f=platform(),{data,ctx,effects}=f;
-  const full='MARTIN DU VAL',short='MARTIN',phone='06 00 00 00 00',email='alexis@example.invalid';
+  const full=variant?.full??'MARTIN DU VAL',short=variant?.short??'MARTIN',phone='06 00 00 00 00',email='alexis@example.invalid';
   data.dg=[['',full,'Alexi','Aspirant','Actif','Boulanger',phone,email,'PARIS']];
   data.presence=[['Martin du Val','Alexi','Aspirant','Paris',email,'','','','ID1']];
   data.listing=[['1','Aspirant','PARIS','Alexie',short,'Parisien','Boulanger',phone,email,'','','','314']];
@@ -634,6 +634,12 @@ function linkFixture(){
   data.young=[['J-1','Métiers de bouche',short,'Alexie','Boulanger','Aspirant','Parisien','','','',email,phone]];
   data.links=[['J-1','314']];
   data.moves[0][1]=full;data.moves[0][2]='Alexi';
+  if(variant){
+    data.presence[0][0]=data.contacts[0][2]=full;
+    data.listing[0][3]=data.external[0][3]=data.young[0][3]=variant.first||'Alexi';
+    for(const [k,col] of Object.entries({dg:3,presence:2,listing:1,external:1,contacts:4,young:5}))
+      data[k][0][col]='Sociétaire';
+  }
   assert.equal(ctx.regEnsure_(),'Ready');
   grantFusion(f);
   const state=ctx.getMemberRegistry('delegate'),m=state.members.find(m=>m.nom===full);
@@ -720,8 +726,37 @@ test('fusion • une interruption du publipostage suspend les autres écritures 
   assert.equal(ctx.regJournal_(ctx.regOpen_()).history.filter(o=>o.type==='Fusion').length,1);
   assert.deepEqual(calls.map(c=>c[0]),['contacts','contacts','young','external']);
 });
-test('fusion • les trois adaptateurs mettent à jour uniquement les cellules visées dans les classeurs simulés',()=>{
-  const {ctx,data,preview,apply,request,get}=linkFixture();
+const compound={full:'SAINT MARTIN DU VAL',short:'ST-MARTIN'};
+test('fusion • abréviations de patronyme avec prénom commun et contrôles croisés',()=>{
+  for(const sample of [compound,{...compound,short:'St. Martin'},{...compound,short:'ST‑MARTIN'},
+    {full:'SAINTE MARIE DU VAL',short:'Ste-Marie'}]){
+    const f=linkFixture(sample),v=f.preview(f.request);
+    assert.ok(v.relink&&v.confirmation&&!v.blocked);
+    assert.throws(()=>f.apply(f.request,v.confirmation,false),/Confirmez/);
+    assert.equal(f.calls.length,0);
+    f.data.links[0][1]='55';
+    assert.throws(()=>f.apply(f.request,v.confirmation,true),/1er en ville/);
+    assert.equal(f.calls.length,0);
+  }
+});
+test('fusion • un préfixe isolé, partiel ou ressemblant et des prénoms sans rapport ne suffisent jamais',()=>{
+  for(const sample of ['ST','SAINT','Ste-Martin','ST-MAR','STMARTIN','ST-MARTINE','ST-MARC'].map(short=>({...compound,short})).concat([{...compound,first:'Annie'}])){
+    const f=linkFixture(sample);
+    assert.throws(()=>f.preview(f.request),/nom de famille|prénom/i);
+    assert.equal(f.calls.length,0);
+  }
+});
+test('fusion • les erreurs indiquent la liste et le champ à vérifier sans afficher les coordonnées',()=>{
+  for(const [alter,problem] of [[d=>d.contacts[0][5]='autre@example.invalid',/e-mail.*Contacts/i],
+    [d=>d.dg[0][6]='',/téléphone.*DG/i],[d=>d.young[0][5]='Aspirant',/rang.*1er en ville/i],
+    [d=>d.external.push([...d.external[0]]),/plusieurs.*externe/i]]){
+    const f=linkFixture(compound);alter(f.data);
+    assert.throws(()=>f.preview(f.request),e=>problem.test(e.message)&&!/@|06 00 00/.test(e.message));
+    assert.equal(f.calls.length,0);
+  }
+});
+for(const variant of [undefined,compound])test('fusion • les adaptateurs ne modifient que les cellules visées · '+(variant?'nom abrégé':'nom et prénom'),()=>{
+  const {ctx,data,preview,apply,request,get}=linkFixture(variant);
   vm.runInContext(['RegistryContacts','RegistryYoung','RegistryDG'].map(read).join('\n'),ctx);
   const books={contacts:new Book(),young:new Book(),external:new Book(),dg:new Book(),presence:new Book()};
   ctx.regBooks_=()=>books;
@@ -760,7 +795,7 @@ test('fusion • les trois adaptateurs mettent à jour uniquement les cellules v
   assert.deepEqual(writes,[]);assert.equal(view.blocked,false,view.warnings.join(' '));
   assert.equal(apply(request,view.confirmation,true).partial,false);
   assert.deepEqual(writes,[['contacts','listing 2026',4,2],['contacts','Contacts',25,1],
-    ['young','Jeunes',3,2],['young','Jeunes',19,2],['external','listing 2026',4,2]]);
+    ['young','Jeunes',3,variant?1:2],['young','Jeunes',19,2],['external','listing 2026',variant?5:4,variant?1:2]]);
   assert.deepEqual([mailing[0],mailing[1],mailing[6],mailing[24],mailing[25]],['A','B','Oui',314,'Z']);
   assert.deepEqual([data.listing[0][4],data.young[0][2],data.external[0][4]].map(s=>s.toUpperCase()),Array(3).fill(request.changes.nom));
   assert.equal(get().members.length,1);assert.equal(get().members[0].ambiguous,false);

@@ -419,7 +419,7 @@ const MemberRegistryUI=(()=>{
         '<div class="reg-compare-card"><label><input type="checkbox" name="duplicate" value="'+i+'"'+
         (draft?.duplicates.some(d=>d.id===other.id)?' checked':'')+'>'+compareCard(other)+'</label>'+
         copyIdentity(other,i)+'<button type="button" class="text-button" data-merge-reference="'+i+'">Utiliser comme référence</button></div>').join('')+'</div></fieldset>'+
-      '<h3 id="registryIdentity" tabindex="-1">Identité à conserver</h3><p>Reprenez le nom et le prénom de la référence ou d’une fiche cochée. Ce choix conserve le numéro de la référence.</p><div class="reg-grid">'+field('nom',draft?.changes.nom??m.nom,true)+
+      '<h3 id="registryIdentity" tabindex="-1">Identité à conserver</h3><p>En cas de conflit de matricules, reprenez le nom complet et le prénom de la fiche du listing DG. Le numéro de la fiche de référence sera conservé.</p><div class="reg-grid">'+field('nom',draft?.changes.nom??m.nom,true)+
       field('prenom',draft?.changes.prenom??m.prenom,true)+'</div><div class="reg-actions">'+
       '<button class="btn" type="submit" id="registryPreview">Vérifier la fusion '+Ui.icon('arrow')+'</button></div></form>',back,'Retour à la fiche');
     const form=byId('Form');
