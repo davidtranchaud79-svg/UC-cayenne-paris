@@ -281,3 +281,107 @@ test('Publipostage • réintégration historique avec reprise des indicateurs d
   assert.equal(c[1][8],'');assert.equal(c[1][25],'2026-01');assert.ok(a[1][24]);
   assert.equal(run(back).ok,true);assert.equal(c.length,2);
 });
+
+test('Publipostage • correction et annulation ciblées, sans inscription, archive ni remise en file',()=>{
+  for(const situation of ['Actif','À confirmer','Mutation à dater','Mutation','Démission','Décès']){
+    const {l,c,j,a,run,sheets,writes}=fixture();
+    const before={...m,actif:situation==='Actif',situation,province:'',adresse:'',ville:'Paris',cp:'75000',metier:'Cuisinière'};
+    if(!before.actif){l[1][0]=0;c[1][8]='';}
+    delete sheets.Contacts.formulas['2,6'];delete sheets.Contacts.formulas['2,17'];
+    a.push([14,m.nom,m.prenom,'Aspirant','2027-01-01']);j.push(['2027-01-01',14,m.nom,m.prenom,'Mouvement antérieur']);
+    const old=structuredClone({l,c,j,a}),expected=structuredClone(old);
+    const changes={province:'Provence',metier:'Pâtissière',telephone:'0123456789',email:'autre@example.org',
+      adresse:'10 rue du Test',cp:'06000',ville:'Nice',secteur:'Bâtiment'};
+    const op=operation('Coordonnées',changes,before);
+    for(const [key,i,k] of [['province',5,21],['metier',6,22],['telephone',7,16],['email',8,5],['adresse',9,17],['cp',10,18],['ville',11,19]]){
+      expected.l[1][i]=expected.c[1][k]=changes[key];
+    }
+    assert.equal(run(op,true).ok,true);assert.equal(writes.length,0);
+    assert.equal(run(op).ids.contactId,'14');assert.deepEqual({l,c,j,a},expected);
+    const count=writes.length;
+    assert.equal(run(op).ok,true);assert.equal(writes.length,count);
+    const original=Object.fromEntries(Object.keys(changes).map(k=>[k,before[k]]));
+    const undo={...operation('Annulation',original,op.after,'annulation'),contactEdit:true};
+    assert.equal(run(undo,true).ok,true);assert.equal(run(undo).ok,true);
+    assert.deepEqual({l,c,j,a},old);
+  }
+});
+
+test('Publipostage • le listing lié accepte la correction sans recréer un contact manquant',()=>{
+  const {l,c,run,writes}=fixture();
+  c.pop();
+  const op=operation('Coordonnées',{email:'unique@example.org'});
+  assert.equal(run(op,true).ok,true);assert.equal(writes.length,0);
+  assert.equal(run(op).ok,true);assert.equal(run(op).ok,true);
+  assert.deepEqual(writes,[['listing 2026',2,9]]);
+  assert.equal(c.length,1);assert.equal(l[1][8],'unique@example.org');
+  const unrelated={...m,nom:'Autre',prenom:'Personne',email:'autre@example.org',contactId:''};
+  assert.equal(run(operation('Coordonnées',{telephone:'0100'},unrelated)).ok,true);
+  assert.equal(writes.length,1);
+});
+
+test('Publipostage • la formule de mail conditionnelle et la suppression de diffusion restent intactes',()=>{
+  for(const active of [true,false]){
+    const {l,c,sheets,writes,run}=fixture();
+    const lookup=letter=>"XLOOKUP($Y2;'listing 2026'!$M$2:$M;'listing 2026'!$"+letter+"$2:$"+letter+';"")';
+    const formula='=IF('+lookup('A')+'=1;'+lookup('I')+'&"";"")';
+    sheets.Contacts.formulas['2,6']=formula;
+    const before={...m,actif:active,situation:active?'Actif':'Démission'};
+    if(!active){l[1][0]=0;c[1][5]='';c[1][8]='';}
+    const op=operation('Coordonnées',{email:'autre@example.org'},before);
+    assert.equal(run(op).ok,true);assert.equal(run(op).ok,true);
+    assert.equal(sheets.Contacts.formulas['2,6'],formula);
+    assert.deepEqual(writes,[['listing 2026',2,9]]);
+    if(!active){
+      delete sheets.Contacts.formulas['2,6'];
+      assert.equal(run(op).ok,true);assert.equal(c[1][5],'');assert.equal(c[1][8],'');
+      assert.equal(writes.length,1);
+    }
+  }
+});
+
+test('Publipostage • écarts préexistants, liens M/Y et doublons contrôlés sur les seuls champs demandés',()=>{
+  for(const change of [
+    f=>f.c[1][5]='tiers@example.org',f=>f.l[1][8]='tiers@example.org',
+    f=>f.c[1][16]='99999',f=>f.l[1][7]='99999',f=>f.c[1][24]='13',
+    f=>f.c.push(['2','2026-02','B','C','','autre@example.org']),
+    f=>f.sheets.Contacts.formulas['2,6']=f.sheets.Contacts.formulas['2,6'].replace('$Y2','$Y3'),
+    f=>f.sheets.Contacts.formulas['2,6']=f.sheets.Contacts.formulas['2,17']
+  ]){
+    const f=fixture();change(f);
+    const op=operation('Coordonnées',{email:'autre@example.org',telephone:'5678'});
+    assert.equal(f.run(op,true).ok,false,String(change));assert.equal(f.run(op).ok,false,String(change));
+    assert.equal(f.writes.length,0);
+  }
+  const f=fixture();f.c[1][5]='tiers@example.org';
+  assert.equal(f.run(operation('Coordonnées',{telephone:'0100'})).ok,true);
+  assert.deepEqual(f.writes,[['listing 2026',2,8]]);
+});
+
+test('Publipostage • mutation de la ligne entre contrôle et écriture, aucun écrasement',()=>{
+  const f=fixture(),range=f.sheets.Contacts.getRange;
+  let reads=0;
+  f.sheets.Contacts.getRange=(...args)=>{
+    if(args[0]===1&&++reads===2)f.c[1][24]=38;
+    return range(...args);
+  };
+  assert.equal(f.run(operation('Coordonnées',{email:'nouveau@example.org'})).ok,false);
+  assert.equal(f.writes.length,0);assert.equal(f.l[1][8],m.email);
+});
+
+test('Publipostage • formule d’adresse nettoyée par REGEXREPLACE conservée sur la colonne F',()=>{
+  const {sheets,l,run}=fixture();
+  const trim='=REGEXREPLACE(XLOOKUP($Y2;\'listing 2026\'!$M$2:$M;\'listing 2026\'!$I$2:$I;"");"^\\s+|\\s+$";"")';
+  sheets.Contacts.formulas['2,6']=trim;
+  const op=operation('Coordonnées',{email:'change@example.org'});
+  assert.equal(run(op,true).ok,true);assert.equal(run(op).ok,true);assert.equal(l[1][8],op.after.email);
+  assert.equal(sheets.Contacts.formulas['2,6'],trim);
+});
+test('Publipostage • une liste partagée nécessite un accord ciblé et ne reçoit aucune nouvelle colonne privée',()=>{
+  const {l,run,writes}=fixture([{type:'user',role:'owner'},{type:'anyone',role:'reader'}]);
+  const op=operation('Coordonnées',{email:'change@example.org'});
+  assert.equal(run(op,true).publication,true);assert.equal(run(op).ok,false);
+  assert.equal(run({...operation('Coordonnées',{adresse:'Adresse privée'}),publishExisting:true}).ok,false);
+  assert.equal(writes.length,0);
+  assert.ok(run({...op,publishExisting:true}).ok);assert.equal(l[1][8],op.after.email);
+});

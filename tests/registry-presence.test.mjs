@@ -100,7 +100,7 @@ test('Présences · correction sans réactivation, sans nouvelle ligne et sans �
   const b=fixture();b.grid[3][0]='=Martin';assert.equal(b.run(op).ok,false);assert.equal(b.writes.length,0);
   const c=fixture();c.grid.push(['MARTINET','Anais','Aspirant','Paris','','','','','MEM-3','']);
   assert.equal(c.run(op).ok,false);assert.equal(c.writes.length,0);
-  const d=fixture();d.grant(true);assert.equal(d.run(op).ok,false);assert.equal(d.writes.length,0);
+  const d=fixture();d.grant(true);assert.equal(d.run(op).ok,true);assert.equal(d.writes.length,1);assert.equal(d.grid[3][4],profile.email);
   const e=fixture();e.grid[3][8]='MEM-OTHER';assert.equal(e.run(op).ok,false);assert.equal(e.writes.length,0);
   const f=fixture();f.grid.pop();assert.equal(f.run(op).ok,false);
   assert.equal(f.run(movement('Identité',{nom:'Martinet'},{...profile,presenceKey:''})).ok,true);
@@ -144,7 +144,7 @@ test('Présences · dernier administrateur et e-mail privilégié protégés dè
   for(const preview of [true,false]){
     assert.match(run(movement('Démission',{actif:false}),preview).message,/administrateur/);
     const email=run(movement('Coordonnées',{email:'change@example.test'}),preview);
-    assert.equal(email.ok,false);assert.match(email.message,/accès Bureau/);
+    assert.equal(email.ok,true);assert.equal(email.separateEmail,true);assert.match(email.message,/récupération du Bureau/);
   }
   assert.equal(writes.length,0);assert.deepEqual(props,captured);
 });
@@ -220,5 +220,51 @@ test('Présences · une situation à confirmer ou une mutation sans date ne vale
     assert.equal(run(movement('Coordonnées',{telephone:'0102030405'},unknown)).ok,true);
     assert.equal(run(movement('Synchronisation',{},unknown)).ok,true);
   }
-  assert.equal(writes.length,0);assert.deepEqual(props,before);
+  assert.deepEqual(writes,[[4,6]]);for(const [key,value] of before)assert.equal(props.get(key),value);
+});
+
+test('Présences · un gestionnaire corrige le mail ordinaire sans changer les identifiants ni le mot de passe',()=>{
+  const {run,grid,props,writes,c}=fixture();
+  const prior=structuredClone(grid[3]);
+  const mail='nouvelle@example.test';
+  const reset='uc.password.reset.token.';
+  for(const key of ['MEM-1','ancienne@example.test','MEM-3'])
+    props.set(reset+key,JSON.stringify({key,expires:Date.now()+60000}));
+  props.set(c.memberAccessKey_('MEM-1'),'hash');
+  const op={...movement('Coordonnées',{email:mail,telephone:'0611111111'}),actorKey:'MEM-2',delegated:true};
+  assert.ok(run(op,true).ok);assert.equal(writes.length,0);assert.ok(props.has(reset+'MEM-1'));
+  assert.ok(run(op).ok);assert.equal(grid.length,4);
+  prior[4]=mail;prior[5]='0611111111';assert.deepEqual(grid[3],prior);
+  assert.equal(props.get(c.memberAccessKey_('MEM-1')),'hash');
+  assert.ok(!props.has(reset+'MEM-1')&&!props.has(reset+'ancienne@example.test')&&props.has(reset+'MEM-3'));
+  const count=writes.length;
+  assert.ok(run(op).ok);assert.equal(writes.length,count);
+  assert.ok(run({...op,...movement('Annulation',{email:profile.email,telephone:profile.telephone},op.after),contactEdit:true}).ok);
+  assert.deepEqual(grid[3].slice(4,6),[profile.email,profile.telephone]);
+});
+test('Présences · ne transférer ni la récupération des deux bureaux ni les accès historiques',()=>{
+  for(const protection of ['bureau','jeunes','historique','soi']){
+    const {c,grid,props,run,grant}=fixture();
+    if(protection==='bureau')grant(true);
+    if(protection==='jeunes'||protection==='historique')c.saveYouthGrant_(protection==='jeunes'?'MEM-1':'ancienne@example.test',true,['events']);
+    const op={...movement('Coordonnées',{telephone:'0100000000',email:'contact@example.test'}),delegated:true,
+      actorKey:protection==='soi'?'MEM-1':'MEM-14'};
+    const old=structuredClone(props);
+    const result=run(op);assert.equal(result.ok,true);assert.equal(result.separateEmail,true);
+    assert.deepEqual(grid[3].slice(4,6),[profile.email,'0100000000']);
+    for(const [k,v] of old)assert.equal(props.get(k),v);
+    assert.equal(run({...op,...movement('Annulation',{telephone:profile.telephone,email:profile.email},op.after),contactEdit:true}).ok,true);
+    assert.deepEqual(grid[3].slice(4,6),[profile.email,profile.telephone]);
+  }
+});
+test('Présences · correction de coordonnées sans création, ni réactivation ni prise de contrôle par adresse dupliquée',()=>{
+  const op={...movement('Coordonnées',{email:'autre@example.test'}),delegated:true,actorKey:'MEM-7'};
+  const a=fixture();a.grid[3][6]='Non';assert.ok(a.run(op).ok);assert.equal(a.grid[3][6],'Non');
+  const b=fixture();b.grid.push(['Autre','Test','Aspirant','Paris',op.after.email,'','Oui','','MEM-2','']);
+  assert.equal(b.run(op).ok,false);assert.equal(b.writes.length,0);
+  const c=fixture();c.grid.pop();assert.equal(c.run(op).ok,false);
+  const missing=movement('Coordonnées',{email:'absent@example.test'},{...profile,presenceKey:''});
+  assert.ok(c.run(missing).ok);assert.equal(c.grid.length,3);assert.equal(c.writes.length,0);
+  const d=fixture();d.grid[3][8]='MEM-NEW';assert.equal(d.run(op).ok,false);
+  const e=fixture();e.grid[3][4]='=SOURCE()';assert.equal(e.run(op).ok,false);
 });

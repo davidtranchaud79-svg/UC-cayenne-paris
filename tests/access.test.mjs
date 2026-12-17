@@ -428,6 +428,53 @@ test('bulk access delivery resumes without resending members already completed i
   const second=c.sendAllMemberAccessCodes(bureau);assert.equal(second.summary.already_sent,2);assert.equal(second.summary.sent+second.summary.link_sent,0);assert.equal(sent.length,2);
 });
 
+test('Un code préparé pour une adresse modifiée ou retirée ne remplace ni le code actif ni les sessions',()=>{
+  const {c,db,issue,props}=fixture(),member=db.MEMBRES[0];
+  member.ID_Membre='MEM-1';
+  const original=issue(member.ID_Membre),session=c.loginMember(original,true);
+  const prepared=c.prepareMemberCode_(member),snapshot=Array.from(props);
+  for(const address of ['nouvelle@example.test','']){
+    member.Email=address;
+    for(const force of [false,true])assert.throws(()=>c.activatePreparedMemberCode_(prepared,force),/adresse e-mail a changé/);
+    assert.deepEqual(Array.from(props),snapshot);
+  }
+  assert.equal(c.assertMember_(session.token).ID_Membre,member.ID_Membre);
+  assert.equal(c.loginMember(original).profile.prenom,member.Prenom);
+  member.Email=' CAMILLE@EXAMPLE.TEST ';
+  c.activatePreparedMemberCode_(prepared,false);
+  assert.equal(c.loginMember(prepared.code).profile.prenom,member.Prenom);
+});
+
+test('Une adresse modifiée en file d’attente bloque l’envoi à la nouvelle adresse jusqu’à la relance',()=>{
+  const {c,db,bureau,sent}=fixture(),member=db.MEMBRES[0];
+  db.MEMBRES.length=1;
+  member.ID_Membre='MEM-1';
+  c.MailApp.getRemainingDailyQuota=()=>{member.Email='nouvelle@example.test';return 100;};
+  const batch=c.sendAllMemberAccessCodes(bureau);
+  assert.equal(batch.summary.error,1);assert.equal(sent.length,0);
+  assert.match(batch.results[0].detail,/adresse e-mail a changé/);
+  assert.equal(c.memberCodeHash_(member),'');
+  assert.equal(c.sendAllMemberAccessCodes(bureau).summary.sent,1);
+  assert.equal(sent[0].to,member.Email);
+});
+
+test('Une adresse modifiée pendant l’envoi groupé invalide le code déjà envoyé et préserve le précédent',()=>{
+  const {c,db,bureau,issue}=fixture(),member=db.MEMBRES[0];
+  db.MEMBRES.length=1;
+  member.ID_Membre='MEM-1';
+  const original=issue(member.ID_Membre),initialHash=c.memberCodeHash_(member);
+  let message;
+  c.MailApp.sendEmail=mail=>{message=mail;member.Email='nouvelle@example.test';};
+  const batch=c.sendAllMemberAccessCodes(bureau);
+  assert.equal(message.to,'camille@example.test');
+  assert.equal(batch.summary.error,1);assert.equal(batch.summary.sent,0);
+  assert.match(batch.results[0].detail,/adresse e-mail a changé/);
+  assert.equal(c.memberCodeHash_(member),initialHash);
+  const sentCode=message.body.match(/[0-9A-F]{4}(?:-[0-9A-F]{4}){3}/)[0];
+  assert.throws(()=>c.loginMember(sentCode));
+  assert.equal(c.loginMember(original).profile.email,member.Email);
+});
+
 test('new members accept international telephone numbers while keeping French and historical input',()=>{
   for(const telephone of ['+33 6 12 34 56 78','0612345678','06.12.34.56.78','+44 (0)20 1234 5678','+33\u202f6\u00a012 34 56 78','à demander','']){
     const {c,db,bureau,sent}=fixture();

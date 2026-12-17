@@ -201,7 +201,7 @@ function selectBureauAccessPerson(key){
     if(item.id==='registre'){
       const note=document.createElement('small');
       note.id='bureauRegistryHelp';select.setAttribute('aria-describedby',note.id);
-      note.textContent='« Consulter » donne accès aux fiches, aux coordonnées et à l’historique. « Gérer » permet aussi de répercuter les mouvements dans les listes, dont le 1er en ville.';
+      note.textContent='« Consulter » donne accès aux fiches, aux coordonnées et à l’historique. « Gérer » permet de corriger les noms, e-mails et autres coordonnées et de répercuter les mouvements dans les listes, dont le 1er en ville. L’adresse de connexion au Bureau et les droits restent sous contrôle administrateur.';
       row.appendChild(note);
     }
     if(item.external){const note=document.createElement('small');note.textContent='Application séparée · autorisation propre à vérifier';row.appendChild(note);}modules.appendChild(row);

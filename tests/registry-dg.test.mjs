@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {createHash} from 'node:crypto';
 
 const source=readFileSync(new URL('../src/RegistryDG.gs',import.meta.url),'utf8');
 const member={nom:'Exemple',prenom:'Léa',statut:'Aspirant',actif:true,cayenne:'Paris',
@@ -19,7 +20,7 @@ function fixture(dg=true){
     'Dernier mouvement','Date d’effet enregistrée','Mutation vers','Observations / écarts']:
     ['Actif (1/0)','Statut','Cayenne','Prénom','Nom','Nom de province','Métier','Téléphone','Email',
       'Adresse','Code postal','Ville','N Mat (liaison)','Ordre de classement','N Mat','N Fact'];
-  const grid=[header,row],writes=[],formulas={},notes={},reads=[];
+  const grid=[header,row],writes=[],formulas={},notes={},reads=[],formats=[];
   let deny=false;
   const sheet={
     getSheetId(){return dg?188426246:1769495468;},
@@ -33,6 +34,7 @@ function fixture(dg=true){
         getFormulas:()=>data().map(a=>a.map((v,i)=>formulas[c-1+i]||'')),
         getNote:()=>notes[c]||'',
         setNote(value){mark();notes[c]=value;},
+        setNumberFormat(value){formats.push([r,c,value]);return this;},
         setValues(vals){
           mark();
           for(let i=0;i<n;i++)grid[r-first+i].splice(c-1,m,...vals[i]);
@@ -48,7 +50,7 @@ function fixture(dg=true){
   });
   vm.runInContext(source,context);
   const fn=dg?context.registryDG_:context.registryExternal_;
-  return {sheet,grid,row,header,writes,reads,formulas,notes,update:context.regDgIdentityUpdate_,deny:()=>{deny=true;},run:(op,dry=false)=>fn(book,op,dry)};
+  return {sheet,grid,row,header,writes,reads,formulas,notes,formats,context,update:context.regDgIdentityUpdate_,deny:()=>{deny=true;},run:(op,dry=false)=>fn(book,op,dry)};
 }
 
 test('DG après fusion • un changement de rang conserve les prénoms complets et le fichier externe ne reçoit que le prénom usuel',()=>{
@@ -222,7 +224,7 @@ test('visiteurs • conservés dans le DG sans création externe ni maintien par
   assert.equal(missing.writes.length,0);
 });
 
-test('listes annuelles • aucune publication de personne ou de coordonnées, y compris les formules',()=>{
+test('listes annuelles • ni ajout de personne, ni coordonnées sans référence, ni formules',()=>{
   for(const dg of [true,false]){
     const t=fixture(dg);
     for(const op of [event('Admission',{},null),event('Coordonnées',{email:'confidentiel@example.invalid'}),
@@ -342,4 +344,128 @@ test('identité • homonymes, autre ligne, formule, nouvelle adresse, saisie da
       assert.equal(t.run(event('Identité',changes)).ok,false);assert.equal(t.writes.length,0);
     }
   }
+});
+
+const profile={...member,id:'UC-42',telephone:'0102030405',metier:'Métier',adresse:'10 rue du Test',
+  province:'Exemple',ville:'Paris',cp:'75001'};
+function coordinates(changes,before=profile,undo=false){
+  return {...event(undo?'Annulation':'Coordonnées',{...before,...changes},before),
+    contactEdit:true,fields:Object.keys(changes)};
+}
+const corrected={email:'nouvelle@example.invalid',metier:'Menuisière',telephone:'+33 6 07 08 09 10',
+  province:'Témoin',adresse:'8 rue du Test',cp:'01234',ville:'Autre'};
+function filled(dg=true){
+  const t=fixture(dg);
+  if(dg)t.row[6]=profile.telephone;
+  else{
+    t.row.splice(5,3,profile.province,profile.metier,profile.telephone);
+    t.row.splice(9,3,profile.adresse,profile.cp,profile.ville);
+  }
+  return t;
+}
+
+test('coordonnées • aperçu sans écriture, correction ciblée, relance et annulation sur la même ligne',()=>{
+  for(const dg of [true,false]){
+    const t=filled(dg),original=t.row.slice(),op=coordinates(corrected),expected=t.row.slice();
+    const columns=dg?{5:'metier',6:'telephone',7:'email'}:
+      {5:'province',6:'metier',7:'telephone',8:'email',9:'adresse',10:'cp',11:'ville'};
+    for(const [index,k] of Object.entries(columns))expected[index]=corrected[k];
+    const preview=t.run(op,true);
+    assert.equal(preview.ok,true);assert.match(preview.message,/déjà publiés/);
+    assert.doesNotMatch(preview.message,/invalid|75001|rue du Test/);
+    assert.equal(t.writes.length+t.formats.length,0);
+    assert.equal(t.run(op).ok,true);assert.deepEqual(t.row,expected);
+    assert.equal(t.writes.length,Object.keys(columns).length);
+    assert.equal(t.writes.at(-1)[1],dg?8:9);
+    assert.deepEqual(t.formats,dg?[[7,7,'@']]:[[2,8,'@'],[2,11,'@']]);
+    assert.equal(t.run(op).ok,true);
+    assert.equal(t.writes.length,Object.keys(columns).length);
+    const undo=coordinates(Object.fromEntries(op.fields.map(k=>[k,profile[k]])),op.after,true);
+    assert.equal(t.run(undo).ok,true);assert.deepEqual(t.row,original);
+    assert.equal(t.run(undo).ok,true);
+    assert.equal(t.writes.length,2*Object.keys(columns).length);
+    assert.equal(t.grid.length,2);
+  }
+});
+
+test('coordonnées • ne diffuse jamais une donnée jusque-là absente et ne crée aucune fiche',()=>{
+  for(const dg of [true,false]){
+    const op=coordinates({email:corrected.email,telephone:corrected.telephone,secteur:'Bâtiment'});
+    for(const mutate of [t=>{t.row[dg?7:8]='';},t=>t.grid.pop()]){
+      const t=fixture(dg);mutate(t);
+      assert.equal(t.run(op).ok,true);
+      assert.equal(t.writes.length+t.formats.length,0);
+    }
+    const t=fixture(dg);
+    assert.equal(t.run(op).ok,true);assert.equal(t.writes.length,1);
+    assert.equal(t.row[dg?6:7],'');
+    const ignore=filled(dg);
+    for(const op of [coordinates({secteur:'Bâtiment'}),coordinates({email:profile.email}),
+       coordinates({email:corrected.email},{...profile,actif:false,situation:'Démission'})]){
+      assert.equal(ignore.run(op).ok,true);
+    }
+    assert.equal(ignore.reads.length+ignore.writes.length,0);
+  }
+  const t=fixture();
+  assert.equal(t.run(coordinates({ville:'Autre',adresse:'10 rue du Sud'})).ok,true);
+  assert.equal(t.reads.length,0);
+});
+
+test('coordonnées • formule, ambiguïté, destinataire distinct, écart ou changement simultané arrêtent les écritures',()=>{
+  for(const dg of [true,false]){
+    const mail=dg?7:8,phone=mail-1,n=dg?1:4;
+    for(const mutate of [
+      t=>{t.row[n]='Autre';},t=>{t.row[mail]='autre@example.invalid';},
+      t=>{t.row[phone]='0101010101';},t=>{t.header[phone]='Autre';},
+      t=>{t.formulas[phone]='=A1';},t=>{t.formulas[mail]='=A1';},t=>{t.formulas[n]='=A1';},
+      t=>{t.row[dg?4:0]=dg?'Inactif':0;},
+      t=>{t.row[dg?3:1]='Sociétaire';},
+      t=>{if(dg)t.row[mail]='';else t.row[12]='76';},
+      t=>{const r=t.row.slice();r[n]='Autre';r[mail]=corrected.email;r[12]='76';t.grid.push(r);},
+      t=>{const r=t.row.slice();r[n]='Autre';r[12]='76';t.grid.push(r);},
+      t=>{const get=t.sheet.getRange;t.sheet.getRange=(...args)=>{if(args[0]===(dg?7:2))t.row[phone]='0111111111';return get(...args);};}
+    ]){
+      const t=filled(dg);mutate(t);
+      assert.equal(t.run(coordinates(corrected)).ok,false);
+      assert.equal(t.writes.length+t.formats.length,0);
+    }
+    for(const changes of [{email:'=test@example.invalid'},{email:'invalide'},{telephone:'+33=2+2'},
+      {metier:'=CODE()'},{metier:'@test'},{metier:'\u200b=1'},{email:corrected.email,contactId:'75'},
+      {email:corrected.email,statut:'Compagnon'},{email:corrected.email,nom:'Autre'},{email:corrected.email,ambiguous:true}]){
+      const t=filled(dg);
+      assert.equal(t.run(coordinates(changes)).ok,false);
+      assert.equal(t.writes.length+t.formats.length,0);
+    }
+  }
+});
+
+test('coordonnées • liaison DG et prénoms complets conservés après fusion, y compris en cas d’écart tiers',()=>{
+  const b={...profile,dgNom:'EXEMPLE',dgPrenom:'Léa Odile Jeanne'};
+  const t=filled(),op=coordinates({email:corrected.email,telephone:corrected.telephone},b);
+  t.row[2]=b.dgPrenom;
+  assert.equal(t.run(op).ok,true);
+  assert.equal(t.row[7],corrected.email);assert.equal(t.row[2],b.dgPrenom);
+  assert.equal(t.run(op).ok,true);assert.equal(t.writes.length,2);
+  assert.equal(t.run(coordinates({email:b.email,telephone:b.telephone},op.after,true)).ok,true);
+  assert.equal(t.row[7],b.email);assert.equal(t.row[2],b.dgPrenom);
+
+  const u=filled();
+  u.row[2]=b.dgPrenom;u.row[6]='0199999999';
+  const proof=u.context.regDgProof_,matches=u.context.regDgMailMatches_;
+  assert.equal(proof(b,b.email),'');
+  assert.equal(matches({...b,email:corrected.email,dgProof:'invalide'},b.email),false);
+  u.context.accessHash_=s=>createHash('sha256').update(s).digest('hex');
+  const result=u.run(op);
+  assert.equal(result.ok,false);assert.equal(u.writes.length,0);
+  assert.match(result.dgProof,/^[a-f0-9]{64}$/);
+  const linked={...op.after,dgProof:result.dgProof};
+  assert.equal(matches(linked,b.email),true);assert.equal(matches(linked,corrected.email),true);
+  assert.equal(matches({...linked,id:'Autre'},b.email),false);assert.equal(matches(linked,''),false);
+  assert.equal(matches(linked,'autre@example.invalid'),false);
+  const change=event('Changement de rang',{...linked,statut:'Compagnon'},linked);
+  const other=u.row.slice();other[1]='Autre';u.grid.push(other);
+  assert.equal(u.run(change).ok,false);assert.equal(u.writes.length,0);
+  u.grid.pop();
+  assert.equal(u.run(change).ok,true);assert.equal(u.row[3],'Compagnon');
+  assert.equal(u.row[2],b.dgPrenom);assert.equal(u.row[7],b.email);
 });

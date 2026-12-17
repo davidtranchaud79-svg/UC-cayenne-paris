@@ -59,7 +59,7 @@
     .reg-filters{gap:6px}
     .reg-filter{padding:10px 3px;font-size:12px}
     .reg-actions .btn,.reg-tools .btn{flex:1 1 124px;padding:9px}
-    #registryActions [data-operation="Identité"]{flex-basis:100%}
+    #registryActions [data-operation="Identité"],#registryActions [data-operation="Coordonnées"]{flex-basis:100%}
     .reg-top .btn,.reg-tools .reg-actions,.reg-heading .search-box{width:100%}
     .reg-tools .reg-actions{margin-bottom:0}
   }
@@ -97,6 +97,10 @@ const MemberRegistryUI=(()=>{
   const sectors=['Métiers de bouche','Bâtiment'];
   const contactFields=['email','telephone','adresse','cp','ville','metier','secteur','province'];
   const identityLabel='Modifier le nom et le prénom';
+  const contactLabel='Modifier les coordonnées';
+  const emailNote=m=>m?.protectedEmail===true?
+    'Vous pouvez modifier l’adresse de contact. L’adresse de récupération du Bureau reste inchangée.':
+    'Vérifiez l’adresse e-mail avec le membre. Elle peut servir à récupérer son compte.';
   const labels={nom:'Nom',prenom:'Prénom',statut:'Statut',email:'Adresse e-mail',telephone:'Téléphone',adresse:'Adresse',cp:'Code postal',ville:'Ville',metier:'Métier',secteur:'Secteur',province:'Nom de province',destination:'Cayenne de destination'};
   const types={email:'email',telephone:'tel',date:'date'};
   let members=[],history=[],filter='all',request=0,loaded=false,busy=false,authorized=false,mergeAllowed=false;
@@ -180,7 +184,7 @@ const MemberRegistryUI=(()=>{
     else if(method==='preview')runner.previewRegistryMovement(payload,token);
     else runner.applyRegistryMovement(payload,token);
   }
-  function load(feedback,focusKey){
+  function load(feedback,focusKey,focusAction){
     if(!personal()||busy)return;
     const oldQuery=search.value,oldFilter=filter;
     clear();
@@ -202,8 +206,9 @@ const MemberRegistryUI=(()=>{
       showDirectory();
       if(focusKey&&canWrite()){
         const selected=members.find(m=>m.id===data.focusId&&!m.ambiguous);
-        if(selected)start('Identité',selected);
-        else notify('La liaison avec Présences doit être vérifiée. Aucune fiche n’a été sélectionnée.','warning');
+        if(selected)start(focusAction==='Coordonnées'?'Coordonnées':'Identité',selected);
+        else notify((typeof focusKey==='object'?'La liaison entre cette liste et le registre':'La liaison avec Présences')+
+          ' doit être vérifiée. Aucune fiche n’a été sélectionnée.','warning');
       }
       if(feedback)notify(feedback.message||'Mouvement enregistré.',feedback.partial?'warning':'ok');
     },message=>notify((feedback?'Le mouvement a été transmis. Contrôlez l’historique avant de recommencer. ':'')+message));
@@ -308,15 +313,15 @@ const MemberRegistryUI=(()=>{
       '<dl class="reg-data">'+fields.filter(([,v])=>v).map(([label,v])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>'+
       '<h3>Historique de la fiche</h3><div class="reg-timeline" id="registryTimeline"></div>',()=>returnToDirectory(m.id));
     if(canWrite()&&!m.ambiguous){
-      const operations=m.actif?['Changement de rang','Coordonnées','Mutation','Démission','Décès']:m.situation==='Décès'?[]:['Réintégration'];
+      const operations=m.actif?['Changement de rang','Mutation','Démission','Décès']:m.situation==='Décès'?[]:['Réintégration'];
       if(uncertain(m))operations.splice(0,operations.length,'Confirmation');
       else if(pendingTransfer(m))operations.splice(0,operations.length,'Mutation');
       else operations.push('Synchronisation');
-      operations.unshift('Identité');
+      operations.unshift('Identité','Coordonnées');
       operations.forEach(type=>{
         const btn=document.createElement('button');
-        btn.type='button';btn.className=type==='Identité'?'btn':'btn secondary';btn.dataset.operation=type;
-        btn.textContent=type==='Identité'?identityLabel:type==='Synchronisation'?'Synchroniser cette fiche':
+        btn.type='button';btn.className=['Identité','Coordonnées'].includes(type)?'btn':'btn secondary';btn.dataset.operation=type;
+        btn.textContent=type==='Identité'?identityLabel:type==='Coordonnées'?contactLabel:type==='Synchronisation'?'Synchroniser cette fiche':
           type==='Mutation'&&pendingTransfer(m)?'Régulariser la mutation':
           type==='Confirmation'?'Confirmer la situation':type;
         btn.addEventListener('click',()=>start(type,m));
@@ -335,7 +340,8 @@ const MemberRegistryUI=(()=>{
     if(!matching.length)container.textContent='Aucun mouvement enregistré.';
   }
   function field(key,value,required,choices,label){
-    const attrs=' name="'+key+'" id="registryField-'+key+'"'+(required?' required':'');
+    const attrs=' name="'+key+'" id="registryField-'+key+'"'+(required?' required':'')+
+      (key==='email'?' inputmode="email" autocapitalize="none" spellcheck="false"':'');
     const limit={reason:500,destination:100,adresse:250,email:200}[key]||115;
     const control=choices?'<select'+attrs+'><option value="">Choisir…</option>'+choices.map(option=>'<option'+(option===value?' selected':'')+'>'+esc(option)+'</option>').join('')+'</select>':
       '<input'+attrs+' type="'+(types[key]||'text')+'" value="'+esc(value)+'" maxlength="'+limit+'"'+(key==='date'?' min="1900-01-01" max="'+localDate()+'"':'')+'>';
@@ -397,9 +403,7 @@ const MemberRegistryUI=(()=>{
     const identity=type==='Identité',contact=type==='Coordonnées',sync=type==='Synchronisation',undo=type==='Annulation';
     const outgoing=['Mutation','Démission','Décès'].includes(type);
     const needsSector=confirming||(rank||restore)&&!sectors.includes(m?.secteur);
-    const restrictedEmail=contact&&!isBureauAdministrator();
-    const editableContacts=restrictedEmail?contactFields.filter(key=>key!=='email'):contactFields;
-    const chosen=identity?['nom','prenom']:creating?['nom','prenom','statut',...contactFields]:needsSector?['statut','secteur']:rank||restore?['statut']:contact?editableContacts:[];
+    const chosen=identity?['nom','prenom']:creating?['nom','prenom','statut',...contactFields]:needsSector?['statut','secteur']:rank||restore?['statut']:contact?contactFields:[];
     const initial=key=>draft[key]??m?.[key]??'';
     const fields=chosen.map(key=>{
       if(key==='statut'){
@@ -413,8 +417,8 @@ const MemberRegistryUI=(()=>{
       return field(key,initial(key),key==='nom'||key==='prenom');
     }).join('');
     const explanation=event?'Mouvement concerné · '+[event.type,displayDate(event.date)].filter(Boolean).join(' · '):
-      identity?'La fiche conserve son identifiant, son historique et ses droits d’accès. L’aperçu indique les listes qui recevront la correction.'+
-        (isBureauAdministrator()?'':' Pour modifier le nom d’un autre titulaire d’un accès Bureau, contactez un administrateur.'):
+      identity?'La fiche conserve son identifiant, son historique et ses droits d’accès. L’aperçu indique les listes qui recevront la correction.':
+      contact?'Seuls les champs modifiés seront transmis. Vider un champ efface son contenu. La situation du membre reste inchangée.':
       confirming?'Vérifiez l’identité, le statut et le secteur avant de confirmer l’entrée dans le registre des actifs.':
       transfer?'Régularisez la mutation déjà déclarée uniquement si la Cayenne de destination et la date d’effet sont confirmées.':
       outgoing?'Cette sortie peut retirer les accès du membre. Vérifiez la date d’effet et les conséquences avant de confirmer.':
@@ -424,16 +428,29 @@ const MemberRegistryUI=(()=>{
       restore?'Vérifiez le statut de retour. Les droits du Bureau ne sont pas rétablis automatiquement.':
       'Seuls les champs modifiés seront transmis. Effacer un champ demande sa suppression.';
     const back=()=>m&&filter!=='history'?openMember(m):returnToDirectory(m?.id);
-    showPanel('<h2>'+esc(identity?identityLabel:type)+(m?' · '+esc(name(m)):'')+'</h2>'+
+    showPanel('<h2>'+esc(identity?identityLabel:contact?contactLabel:type)+(m?' · '+esc(name(m)):'')+'</h2>'+
       (m?'<p>'+esc(info(m))+'</p>':'')+'<p class="small">'+esc(explanation)+'</p>'+
-      (restrictedEmail?'<p class="reg-note">Seul un administrateur peut modifier l’adresse e-mail d’une fiche existante.</p>':'')+
+      (contact?'<p class="reg-note">'+esc(emailNote(m))+'</p>':'')+
       '<form autocomplete="off" id="registryForm"><p class="small">* Champs obligatoires</p><div class="reg-grid">'+
-      (identity?fields:'')+field('date',draft.date??(transfer?'':localDate()),true,null,transfer?'Date d’effet confirmée':event?'Date de l’opération':'Date d’effet')+
-      (type==='Mutation'?field('destination',draft.destination??(transfer?m.cayenne:''),true):'')+(identity?'':fields)+
+      (identity||contact?fields:'')+field('date',draft.date??(transfer?'':localDate()),true,null,transfer?'Date d’effet confirmée':event?'Date de l’opération':'Date d’effet')+
+      (type==='Mutation'?field('destination',draft.destination??(transfer?m.cayenne:''),true):'')+(identity||contact?'':fields)+
       field('reason',draft.reason,undo,null,undo?'Motif de l’annulation':'Commentaire')+
       '</div><div class="reg-actions"><button class="btn" type="submit" id="registryPreview">Vérifier avant validation '+Ui.icon('arrow')+'</button></div></form>',
       back,m&&filter!=='history'?'Retour à la fiche':'Retour au registre');
     const form=byId('Form');
+    // Une ancienne adresse mal formée ne doit pas bloquer la correction du téléphone.
+    // Toute nouvelle adresse saisie reste soumise à la validation du navigateur.
+    if(contact){
+      const email=form.elements.email,existing=String(m.email||'').trim();
+      const checkEmail=()=>{
+        email.type='email';
+        if(email.value===existing&&email.validity.typeMismatch)email.type='text';
+      };
+      if(existing){
+        checkEmail();
+        if(email.type==='text')email.addEventListener('input',checkEmail);
+      }
+    }
     if(creating||needsSector){
       const updateSector=()=>{
         const sector=form.elements.secteur;
@@ -468,7 +485,9 @@ const MemberRegistryUI=(()=>{
   function preview(result,payload,m,edit){
     const blocked=result?.blocked===true||!result?.confirmation;
     const merge=payload.type==='Fusion';
-    const lines=Object.entries(payload.changes).map(([key,v])=>labels[key]+' · '+(m?(m[key]||'Non renseigné')+' → ':'')+(v||'Effacer'));
+    const emailChange=payload.type==='Coordonnées'&&Object.prototype.hasOwnProperty.call(payload.changes,'email');
+    const lines=Object.entries(payload.changes).filter(([key])=>!emailChange||key!=='email')
+      .map(([key,v])=>labels[key]+' · '+(m?(m[key]||'Non renseigné')+' → ':'')+(v||'Effacer'));
     if(payload.destination)lines.push('Destination · '+payload.destination);
     if(payload.reason)lines.push('Motif · '+payload.reason);
     const warnings=Array.isArray(result?.warnings)?result.warnings:[];
@@ -481,19 +500,24 @@ const MemberRegistryUI=(()=>{
       (merge?'<p>Fiche conservée · '+esc(name(payload.changes))+' · N° '+esc(m.id)+'</p><h3>Fiches à regrouper</h3>'+
         asList(selected.map(other=>name(other)+' · N° '+other.id)):'')+
       '<p class="reg-preview">'+esc(result?.summary)+'</p>'+
+      (emailChange?'<div class="reg-note"><strong>Adresse e-mail</strong><p><bdi>'+esc(m.email||'Non renseignée')+
+        '</bdi> → <bdi>'+esc(payload.changes.email||'Effacer l’adresse')+'</bdi></p>'+esc(emailNote(m))+'</div>':'')+
       (lines.length?asList(lines):'')+(impacts.length?'<h3>Listes concernées</h3>'+asList(impacts):'')+
       (warnings.length?'<div class="reg-note"><strong>Points à vérifier</strong>'+asList(warnings)+'</div>':'')+
+      (!blocked&&result?.publication===true?'<label class="reg-note" style="display:flex;align-items:flex-start;gap:10px"><input id="registryPublishExisting" type="checkbox" style="width:22px;height:22px;flex-shrink:0"><span>Remplacer aussi les coordonnées déjà renseignées dans le publipostage potentiellement partagé. Sans cette case, cette liste restera à vérifier.</span></label>':'')+
       (blocked?'<p>Aucune modification effectuée. Revenez au formulaire pour corriger la saisie ou au registre pour relancer le contrôle.</p>':
         '<p class="small">Aucune modification avant votre confirmation.</p><div class="reg-actions"><button class="btn" type="button" id="registryConfirm">'+confirmLabel+'</button></div>'),
       edit,'Modifier la saisie');
     if(blocked)return;
     byId('Confirm').addEventListener('click',()=>{
       if(!canWrite()||busy)return;
-      call('apply',{...payload,confirmation:result.confirmation},response=>{
-        const refreshNames=['Identité','Annulation','Relance','Fusion'].includes(payload.type);
-        if(refreshNames)clearBureauDirectories();
+      const approval={...payload,confirmation:result.confirmation};
+      if(result.publication===true&&byId('PublishExisting')?.checked)approval.publishExisting=true;
+      call('apply',approval,response=>{
+        const refreshMembers=['Identité','Coordonnées','Annulation','Relance','Fusion'].includes(payload.type);
+        if(refreshMembers)clearBureauDirectories();
         load(response||{message:'Opération transmise. Contrôlez l’historique avant de recommencer.',partial:true});
-        if(refreshNames&&bureauCan('presences'))loadDashboard();
+        if(refreshMembers&&bureauCan('presences'))loadDashboard();
         if(isBureauAdministrator())loadMemberAccess();
       },message=>load({message:message+' Vérifiez l’historique avant de réessayer.',partial:true}));
     },{once:true});
@@ -501,9 +525,9 @@ const MemberRegistryUI=(()=>{
   search.addEventListener('input',renderList);
   byId('Check').addEventListener('click',()=>load());
   byId('New').addEventListener('click',()=>start('Admission'));
-  function open(focusKey){
+  function open(focusKey,focusAction){
     if(!visible()||loaded||busy)return;
-    if(personal()){load(null,focusKey);return;}
+    if(personal()){load(null,focusKey,focusAction);return;}
     clear();
     showPanel('<h2>Accès personnel requis</h2><p>Pour consulter le registre ou saisir un mouvement, connectez-vous avec un compte personnel du Bureau des compagnons autorisé à accéder au registre.</p>'+
       '<div class="reg-actions"><button type="button" class="btn" id="registryLogin">Changer de connexion</button></div>',

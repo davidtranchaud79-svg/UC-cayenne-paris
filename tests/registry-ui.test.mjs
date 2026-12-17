@@ -34,8 +34,9 @@ function fixture(t,opts={}){
               loginBureau:login,getBootstrapConfig:{activeYear:2026,eventTypes:[],eventTemplates:[],statuses:[],cayennes:[],urls:{}},
               getDashboardData:{year:2026,kpis:{},events:[],calendar:[],members:opts.dashboardMembers||[],monthly:[],causes:[]},
               listMemberAccess:[],getBureauCredentialSecurityStatus:{codes:{}},logoutAccess:{},
+              getBureauDirectory:{rows:opts.directoryRows||[]},
               getMemberRegistry:data,
-              previewRegistryMovement:{summary:'Vérifiez <script> la saisie',impacts:['1er en ville','Présences'],confirmation:'SIMULATION',warnings:['Alerte <img>'],blocked:opts.blocked},
+              previewRegistryMovement:{summary:'Vérifiez <script> la saisie',impacts:['1er en ville','Présences'],confirmation:'SIMULATION',warnings:['Alerte <img>'],blocked:opts.blocked,publication:opts.publication},
               applyRegistryMovement:{message:'Une liste à contrôler',partial:true}
             };
             assert.ok(Object.hasOwn(results,method),'API inconnue '+String(method));
@@ -236,16 +237,80 @@ test('Registre · un gestionnaire peut saisir un mouvement depuis sa carte sans 
   assert.equal(q('.screen.active').id,'screen-registre');
   assert.equal(q('#registryNew').hidden,false);
   click('#registryNew');assert.ok(q('#registryField-email'));click('#registryBack');
-  click('[data-member="M-1"]');click('[data-operation="Coordonnées"]');
-  assert.equal(q('#registryField-email'),null);
-  assert.match(q('#registryPanel').textContent,/Seul un administrateur/);
+  click('[data-member="M-1"]');
+  assert.equal(q('[data-operation="Coordonnées"]').textContent,'Modifier les coordonnées');
+  click('[data-operation="Coordonnées"]');
+  assert.equal(q('#registryField-email').value,person.email);
+  assert.match(q('#registryPanel').textContent,/récupérer son compte/);
+  assert.equal(q('#registryField-statut, #registryField-nom, #registryField-prenom'),null);
+  fill('#registryField-email','  autre@example.test  ');
   fill('#registryField-telephone','0100000000');click('#registryPreview');flush();
   const [,payload]=requests('previewRegistryMovement')[0];
-  assert.deepEqual(payload.changes,{telephone:'0100000000'});
+  assert.deepEqual(payload.changes,{email:'autre@example.test',telephone:'0100000000'});
+  assert.match(q('#registryPanel').textContent,/exemple@example.test → autre@example.test/);
+  assert.equal(requests('applyRegistryMovement').length,0);
   click('#registryConfirm');flush();
   assert.equal(requests('applyRegistryMovement').length,1);
   assert.equal(requests('getMemberRegistry').length,2);
   for(const name of ['getDashboardData','listMemberAccess','listBureauAccessProfiles'])assert.equal(requests(name).length,0,name);
+});
+
+test('Registre · gérer les huit coordonnées sur une fiche protégée et conserver la saisie après retour',t=>{
+  const {q,click,fill,requests,flush}=fixture(t,{login:{administrator:false,modules:{registre:'manage'}},
+    members:[{...person,protectedEmail:true}]});
+  click('[data-member="M-1"]');click('[data-operation="Coordonnées"]');
+  assert.match(q('#registryPanel').textContent,/adresse de récupération du Bureau reste inchangée/);
+  click('#registryPreview');
+  assert.equal(requests('previewRegistryMovement').length,0);
+  fill('#registryField-email','erreur');
+  click('#registryPreview');assert.equal(requests('previewRegistryMovement').length,0);
+  const changes={email:'contact@example.test',telephone:'0100000001',adresse:'<img src=x>',cp:'01234',ville:'Lyon',
+    metier:'Menuisier',secteur:'Bâtiment',province:'Ma province'};
+  for(const [field,value] of Object.entries(changes))fill('#registryField-'+field,value);
+  click('#registryPreview');flush();
+  const [,payload]=requests('previewRegistryMovement')[0];
+  assert.equal(payload.type,'Coordonnées');assert.deepEqual(payload.changes,changes);
+  assert.match(q('#registryPanel').textContent,/exemple@example.test → contact@example.test/);
+  assert.match(q('#registryPanel').textContent,/adresse de récupération du Bureau reste inchangée/);
+  assert.equal(q('#registryPanel img, #registryPanel script'),null);
+  click('#registryBack');
+  for(const [field,value] of Object.entries(changes))assert.equal(q('#registryField-'+field).value,value);
+  fill('#registryField-email','');click('#registryPreview');flush();
+  assert.match(q('#registryPanel').textContent,/exemple@example.test → Effacer l’adresse/);
+  assert.deepEqual(requests('previewRegistryMovement')[1][1].changes,{...changes,email:''});
+  click('#lockSession');flush();
+  assert.doesNotMatch(q('#screen-registre').textContent,/exemple@example.test|contact@example.test|Ma province/);
+  assert.equal(requests('applyRegistryMovement').length,0);
+});
+
+test('Registre · une adresse importée incomplète ne bloque pas une autre correction',t=>{
+  const {q,click,fill,requests,flush}=fixture(t,{login:{administrator:false,modules:{registre:'manage'}},
+    members:[{...person,email:'incomplet@'}]});
+  click('[data-member="M-1"]');click('[data-operation="Coordonnées"]');
+  fill('#registryField-telephone','0100000000');click('#registryPreview');flush();
+  assert.deepEqual(requests('previewRegistryMovement')[0][1].changes,{telephone:'0100000000'});
+  click('#registryBack');fill('#registryField-email','autre@');click('#registryPreview');flush();
+  assert.equal(requests('previewRegistryMovement').length,1);
+  assert.equal(q('#registryField-email').validity.typeMismatch,true);
+});
+
+test('Registre · un gestionnaire peut corriger une fiche en attente, en mutation ou archivée sans changer sa situation',t=>{
+  const members=[pending,moved,{...person,id:'M-4',actif:false,situation:'Démission'},
+    {...person,id:'M-5',actif:false,situation:'Décès'},{...person,id:'M-6',ambiguous:true}];
+  const {q,click,fill,requests,flush}=fixture(t,{login:{administrator:false,modules:{registre:'manage'}},members,blocked:true});
+  for(const m of members){
+    click('[data-member="'+m.id+'"]');
+    if(m.ambiguous){assert.equal(q('[data-operation="Coordonnées"]'),null);continue;}
+    click('[data-operation="Coordonnées"]');
+    assert.equal(q('#registryField-statut, #registryField-destination'),null);
+    fill('#registryField-email','autre@example.test');click('#registryPreview');flush();
+    const [,payload]=requests('previewRegistryMovement').at(-1);
+    assert.equal(payload.id,m.id);assert.equal(payload.type,'Coordonnées');
+    assert.deepEqual(payload.changes,{email:'autre@example.test'});
+    assert.equal(q('#registryConfirm'),null);
+    click('#registryBack');click('#registryBack');click('#registryBack');
+  }
+  assert.equal(requests('applyRegistryMovement').length,0);
 });
 
 test('Registre · un gestionnaire corrige le nom ou le prénom sur la même fiche après vérification',t=>{
@@ -307,7 +372,49 @@ test('Membres · correction directe sur ordinateur et mobile pour un gestionnair
   assert.match(missing.q('#registryNotice').textContent,/liaison/);
   const reader=fixture(t,{...options,login:{administrator:false,modules:{registre:'read',presences:'manage'}}});
   reader.click('[data-screen="members"]');reader.flush();
-  assert.equal(reader.q('[data-rename-member]'),null);
+  assert.equal(reader.q('[data-rename-member], [data-contact-member]'),null);
+});
+
+test('Membres · ouverture des coordonnées par clé, puis actualisation du tableau après confirmation',t=>{
+  const {q,click,fill,flush,requests}=fixture(t,{initial:'',login:{administrator:false,modules:{registre:'manage',presences:'read'}},
+    dashboardMembers:[{key:'MEM-12',nom:'Martin',prenom:'Éloïse',cayenne:'Paris',statut:'Aspirant'}],focusId:person.id});
+  click('[data-screen="members"]');flush();
+  assert.ok(q('.member-table [data-contact-member]'));
+  click('.mobile-members [data-contact-member]');flush();
+  assert.deepEqual(requests('getMemberRegistry')[0],['getMemberRegistry','TEST','MEM-12']);
+  assert.equal(q('#registryField-email').value,person.email);
+  assert.equal(q('#registryField-nom'),null);
+  fill('#registryField-email','nouveau@example.test');click('#registryPreview');flush();click('#registryConfirm');flush();
+  assert.deepEqual(requests('applyRegistryMovement')[0][1].changes,{email:'nouveau@example.test'});
+  assert.equal(requests('getDashboardData').length,2);
+  assert.equal(requests('listMemberAccess').length,0);
+});
+
+test('Listes · modifier les coordonnées par rapprochement serveur puis vider les anciens répertoires',t=>{
+  const row={nom:person.nom,prenom:person.prenom,email:person.email};
+  const opts={initial:'',login:{administrator:false,modules:{registre:'manage',listing_dg:'read',contacts:'read'}},
+    directoryRows:[{...row,statut:'Aspirant',paiement:'Confidentiel'}],focusId:person.id};
+  for(const [screen,directory] of [['listing-dg','dg'],['listing-publipostage','contacts']]){
+    const {q,click,fill,flush,requests}=fixture(t,opts);
+    click('[data-go="'+screen+'"]');flush();
+    click('.directory-person [data-directory-edit="'+directory+'"]');flush();
+    assert.deepEqual(requests('getMemberRegistry')[0],['getMemberRegistry','TEST',{directory,...row}]);
+    assert.equal(q('#registryField-email').value,person.email);
+    assert.equal(q('#registryField-nom'),null);
+    fill('#registryField-email','autre@example.test');click('#registryPreview');flush();click('#registryConfirm');flush();
+    assert.equal(q('.directory-person'),null);
+    assert.equal(requests('getMemberRegistry').length,2);
+    assert.equal(requests('getDashboardData').length,0);
+  }
+  const missing=fixture(t,{...opts,focusId:''});
+  missing.click('[data-go="listing-dg"]');missing.flush();
+  missing.click('[data-directory-edit]');missing.flush();
+  assert.equal(missing.q('#registryForm'),null);
+  assert.match(missing.q('#registryNotice').textContent,/liaison entre cette liste et le registre/);
+  assert.doesNotMatch(missing.q('#registryNotice').textContent,/Présences/);
+  const reader=fixture(t,{...opts,login:{administrator:false,modules:{registre:'read',contacts:'read'}}});
+  reader.click('[data-go="listing-publipostage"]');reader.flush();
+  assert.equal(reader.q('[data-directory-edit]'),null);
 });
 
 test('Registre · corriger les identités en attente et archivées sans changer leur situation',t=>{
@@ -417,5 +524,17 @@ test('Fusion · actions réservées à un administrateur personnel habilité et 
     assert.equal(!!q('[data-operation=Fusion]'),allowed);
     assert.equal(!!q('[data-operation=Relance]'),allowed);
     assert.equal(q('[data-operation=Annulation]'),null);
+  }
+});
+
+test('Coordonnées · confirmation de diffusion explicite et décochée par défaut',t=>{
+  for(const approve of [false,true]){
+    const {q,click,fill,flush,requests}=fixture(t,{publication:true,login:{administrator:false,modules:{registre:'manage'}}});
+    click('[data-member="M-1"]');click('[data-operation="Coordonnées"]');
+    fill('#registryForm [name=email]','nouvelle@example.test');click('#registryPreview');flush();
+    assert.equal(q('#registryPublishExisting').checked,false);
+    if(approve)click('#registryPublishExisting');
+    click('#registryConfirm');flush();
+    assert.equal(requests('applyRegistryMovement')[0][1].publishExisting===true,approve);
   }
 });

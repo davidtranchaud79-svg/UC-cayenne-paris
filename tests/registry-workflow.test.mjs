@@ -134,25 +134,73 @@ test('registre • la session est recontrôlée sous verrou avant lecture et ava
   assert.throws(()=>ctx.applyRegistryMovement({...p,confirmation},'manager'),/non autorisé/);
   assert.equal(calls.length,0);assert.equal(get().history.length,1);
 });
-test('registre • protection des deux bureaux, de sa propre fiche et des courriels y compris en relance',()=>{
-  const {ctx,privileged,payload,calls,get,apply,effects,data}=platform();ctx.regEnsure_();
-  const p={...payload('Coordonnées',{ville:'Exemple'}),delegated:false,administrator:true};
+test('registre • le droit de gérer couvre les coordonnées, jamais les accès ou la sortie des titulaires du Bureau',()=>{
+  const {ctx,privileged,payload,calls,get,effects,data}=platform();ctx.regEnsure_();
   const check=op=>ctx.previewRegistryMovement(op,'manager');
-  assert.throws(()=>check(payload('Coordonnées',{email:'tiers@example.invalid'})),/administrateur/);
-  const confirmation=check(p).confirmation;
+  const p={...payload('Coordonnées',{email:'nouveau@example.invalid',ville:'Nantes'}),delegated:false,administrator:true};
+  assert.throws(()=>ctx.previewRegistryMovement(p,'reader'),/non autorisé/);
+  const old=check(p).confirmation;
   privileged.add('ID1');
-  assert.throws(()=>ctx.applyRegistryMovement({...p,confirmation},'manager'),/administrateur/);
+  effects.presence=op=>{
+    assert.equal(op.delegated,true);
+    return {ok:true,message:'Adresse protégée',separateEmail:true};
+  };
+  assert.throws(()=>ctx.applyRegistryMovement({...p,confirmation:old},'manager'),/aperçu/);
   assert.throws(()=>check(payload('Démission')),/administrateur/);
-  privileged.clear();
+  assert.throws(()=>check(payload('Synchronisation')),/administrateur/);
+  assert.throws(()=>check(payload('Changement de rang',{statut:'Compagnon'})),/administrateur/);
+  assert.equal(get().members[0].protectedEmail,true);
+  assert.equal('protectedEmail' in ctx.getMemberRegistry('reader').members[0],false);
   data.presence[0][8]='key-manager';
-  assert.throws(()=>check(p),/administrateur/);
-  data.presence[0][8]='ID1';assert.equal(calls.length,0);
-  effects.external=()=>({ok:false,message:'À reprendre'});apply(p);
-  assert.equal(calls.length,5);
-  const retry={...payload('Relance'),eventId:get().history[0].id};
-  ctx.bureauProfileGrant_=key=>({enabled:key==='ID1',administrator:key==='ID1'});
-  assert.throws(()=>check(retry),/administrateur/);assert.equal(calls.length,5);
+  assert.throws(()=>check(p),/administrateur/);assert.equal(calls.length,0);
+  data.presence[0][8]='ID1';
+  effects.external=()=>({ok:false,message:'À reprendre'});
+  const submit=op=>ctx.applyRegistryMovement({...op,confirmation:check(op).confirmation},'manager');
+  assert.equal(submit(p).partial,true);assert.equal(calls.length,5);
+  const member=get().members[0];
+  assert.equal(member.email,'nouveau@example.invalid');assert.equal(member.ville,'Nantes');
+  assert.equal('separateEmail' in member,false);
+  const event=ctx.regJournal_(ctx.regOpen_()).history.at(-1);
+  assert.ok(event.after.separateEmail&&event.actorRef);assert.equal(event.actor,'Gestionnaire');
+  assert.equal(data.presence[0][4],'leo@example.invalid');
+  effects.external=()=>({ok:true,message:'Reprise'});
+  assert.equal(submit({...payload('Relance'),eventId:event.id}).partial,false);
+  assert.equal(calls.length,6);
+  assert.equal(submit({...payload('Annulation'),eventId:event.id,reason:'Corriger la saisie'}).partial,false);
+  assert.equal(get().members[0].email,'leo@example.invalid');
 });
+
+test('registre • modifier son contact ou celui d’un membre ne permet pas de transmettre des champs administratifs',()=>{
+  const {ctx,payload,calls,data}=platform();ctx.regEnsure_();
+  const check=fields=>ctx.previewRegistryMovement(payload('Coordonnées',fields),'manager');
+  for(const field of ['id','presenceKey','statut','situation','nom','prenom','cayenne','administrator','contactId','dgProof','protectedEmail','actif','modules'])
+    assert.throws(()=>check({[field]:'test'}),/Champ non autorisé/);
+  for(const email of ['non-valide','=test@example.org','test@exemple.','test @example.org'])assert.throws(()=>check({email}),/e-mail/);
+  data.presence.push(['Autre','Test','Aspirant','Paris','tiers@example.invalid','','Oui','','ID2']);
+  assert.throws(()=>check({email:'TIERS@example.invalid'}),/autre compte/);
+  assert.throws(()=>check({telephone:'+MAL()'}),/invalide/);
+  assert.ok(check({email:'valide@example.invalid'}).confirmation);
+  assert.equal(calls.length,0);
+});
+
+test('registre • les deux répertoires exigent une source unique, des droits et une fiche non ambiguë',()=>{
+  const {ctx,data,get}=platform();ctx.regEnsure_();
+  const id=get().members[0].id;
+  const auth=ctx.assertBureauSession_;
+  const target=(directory,email='leo@example.invalid')=>({directory,email,nom:'Martin',prenom:'Léo'});
+  const open=focus=>ctx.getMemberRegistry('manager',focus).focusId;
+  assert.equal(open(target('dg')),'');
+  ctx.assertBureauSession_=token=>({...auth(token),modules:{registre:'manage',contacts:'read',listing_dg:'read'}});
+  for(const name of ['dg','contacts']){
+    assert.equal(open(target(name)),id);
+    assert.equal(open(target(name,'autre@example.invalid')),'');
+    assert.equal(open({...target(name),nom:'Autre'}),'');
+    data[name].push([...data[name][0]]);assert.equal(open(target(name)),'');data[name].pop();
+  }
+  data.contacts[0][24]='13';assert.equal(open(target('contacts')),'');
+  assert.equal(open(target('inconnu')),'');
+});
+
 test('registre • aperçu sans écriture, confirmation personnelle non rejouable, relance ciblée et retour au même dossier',()=>{
   const {ctx,get,payload,preview,apply,calls,effects}=platform();ctx.regEnsure_();
   const p=payload('Changement de rang',{statut:'Compagnon'});
@@ -208,7 +256,7 @@ test('registre • correction par gestionnaire, propagation, reprise et annulati
   assert.equal(get().members[0].id,original.id);assert.equal(get().history.length,3);
 });
 
-test('registre • corriger son nom exige le lien personnel, un autre compte Bureau reste protégé',()=>{
+test('registre • correction du nom du titulaire d’un accès Bureau sur sa fiche liée',()=>{
   const {ctx,data,payload,privileged,calls,get}=platform();
   data.presence[0][8]='key-manager';privileged.add('key-manager');ctx.regEnsure_();
   const p=payload('Identité',{nom:'Martins'});
@@ -217,7 +265,7 @@ test('registre • corriger son nom exige le lien personnel, un autre compte Bur
   assert.throws(()=>ctx.previewRegistryMovement(payload('Démission'),'manager'),/administrateur/);
   const session=ctx.assertBureauSession_;
   ctx.assertBureauSession_=token=>({...session(token),modules:{presences:'read',registre:'manage'}});
-  assert.throws(()=>ctx.previewRegistryMovement(p,'another'),/administrateur/);
+  assert.ok(ctx.previewRegistryMovement(p,'another').confirmation);
   assert.equal(ctx.getMemberRegistry('manager','key-manager').focusId,get().members[0].id);
   assert.equal(ctx.getMemberRegistry('manager','inconnu').focusId,'');
   ctx.assertBureauSession_=session;
@@ -270,7 +318,7 @@ test('registre • admission et changements interdits en présence d’une ambig
   data.dg.push(['','Autre','Exemple','Sociétaire','Actif','','','','PARIS']);
   ctx.regEnsure_();
   const m=get().members.find(m=>m.nom==='Martin');assert.equal(m.situation,'Mutation à dater');
-  assert.throws(()=>preview(payload('Coordonnées',{ville:'Test'},m)),/situation/);
+  assert.ok(preview(payload('Coordonnées',{ville:'Test'},m)).confirmation);
   const transfer=payload('Mutation',{},m);
   assert.throws(()=>preview({...transfer,destination:'Lyon'}),/destination/);
   assert.equal(calls.length,0);
@@ -443,4 +491,51 @@ test('fusion • une adresse commune ne permet pas de réunir des familles diff�
   row[1]=JSON.stringify({...JSON.parse(row[1]),presenceKey:'ID2'});
   assert.throws(()=>b.preview(b.request),/comptes Présences/);
   assert.equal(b.calls.length,0);
+});
+
+test('registre • accord de diffusion limité au publipostage, à l’aperçu en cours et à une seule correction',()=>{
+  for(const approved of [true,false]){
+    const {ctx,payload,effects}=platform();ctx.regEnsure_();
+    const seen=[];
+    for(const k of ['contacts','presence','young','dg','external'])effects[k]=(op,dry)=>{
+      if(!dry)seen.push([k,op.publishExisting]);
+      return k==='contacts'&&!op.publishExisting?{ok:false,publication:true,message:'Liste partagée'}:{ok:true,message:'ok'};
+    };
+    const op=payload('Coordonnées',{email:'valide@example.invalid'});
+    const preview=ctx.previewRegistryMovement(op,'manager');assert.equal(preview.publication,true);
+    const response=ctx.applyRegistryMovement({...op,confirmation:preview.confirmation,publishExisting:approved},'manager');
+    assert.equal(response.partial,!approved);
+    assert.deepEqual(seen.filter(([,ok])=>ok).map(([k])=>k),approved?['contacts']:[]);
+    assert.equal('publishExisting' in ctx.regJournal_(ctx.regOpen_()).history.at(-1),false);
+  }
+});
+
+test('registre • adresse de rapprochement DG vérifiée après fusion, sans divulguer le repère ni masquer un doublon',()=>{
+  const {ctx,data,apply,get,request,effects}=mergeFixture();apply(request);
+  const old=data.dg[0][7];
+  effects.presence=(op,dry)=>{
+    if(!dry)data.presence[0][4]=op.after.email;
+    return {ok:true,message:'Coordonnées mises à jour'};
+  };
+  effects.dg=(op,dry)=>({ok:false,message:'Formule à vérifier',dgProof:ctx.regDgProof_(op.after,old)});
+  const entry=get().members[0];
+  const change={type:'Coordonnées',id:entry.id,revision:entry.revision,date:request.date,changes:{email:'modif@example.invalid'}};
+  assert.ok(apply(change).partial);
+  const fixed=get().members[0],stored=ctx.regJournal_(ctx.regOpen_()).members[0];
+  assert.ok(stored.dgProof&&!('dgProof' in fixed));
+  assert.equal(fixed.issues.some(v=>v.includes('Identité DG à vérifier')),false);
+  assert.equal(get().members.length,1);
+  data.dg.push(['','Autre','Test','Aspirant','Actif','','',old,'PARIS']);
+  assert.ok(get().members[0].issues.some(v=>v.includes('Identité DG à vérifier')));
+});
+test('registre • seule la capacité de protection du courriel est exposée aux gestionnaires, jamais les droits',()=>{
+  const {ctx,props,get}=platform();ctx.regEnsure_();
+  ctx.regProp_=()=>({getProperties:()=>Object.fromEntries(props),getProperty:key=>props.get(key)});
+  const hash=ctx.accessHash_('ID1');
+  for(const name of ['uc.bureau.profile.','uc.youth.profile.']){
+    props.set(name+hash,JSON.stringify({enabled:true,rights:['confidentiel']}));
+    const m=get().members[0];assert.equal(m.protectedEmail,true);
+    assert.ok(!JSON.stringify(m).includes('confidentiel'));props.delete(name+hash);
+  }
+  assert.equal(get().members[0].protectedEmail,false);
 });

@@ -484,11 +484,20 @@ function prepareMemberCode_(member) {
   return {key:key, profile:memberProfile_(member), code:raw.match(/.{4}/g).join('-'), hash:hash, oldHash:memberCodeHash_(member)};
 }
 
+function assertMemberCodeAddress_(member, profile) {
+  if (!profile || typeof profile.email !== 'string' ||
+      normalizePasswordResetEmail_(member.Email) !== normalizePasswordResetEmail_(profile.email)) {
+    throw new Error('L’adresse e-mail a changé. Aucun nouveau code activé. Vérifiez la fiche avant de relancer l’envoi.');
+  }
+}
+
 function activatePreparedMemberCode_(prepared, allowPasswordReplace) {
   return accessLocked_(function() {
     const props = PropertiesService.getScriptProperties();
     const member = getRowsAsObjects_(UC_APP.sheets.membres).find(function(m) { return memberKey_(m) === prepared.key; });
     if (!member || !isActive_(member.Actif)) throw new Error('Membre introuvable ou inactif.');
+    // Un envoi différé quitte le verrou. Revérifier le destinataire avant toute rotation.
+    assertMemberCodeAddress_(member, prepared.profile);
     if (!allowPasswordReplace && memberCredentialKind_(member) === 'password') throw new Error('Le membre a choisi un mot de passe entre-temps : il a été conservé.');
     const current = memberCodeHash_(member);
     if (clean_(current) !== clean_(prepared.oldHash)) throw new Error('Accès modifié entre-temps : aucun ancien code n’a été supprimé.');
@@ -652,6 +661,7 @@ function sendAllMemberAccessCodes(token) {
             const member=getRowsAsObjects_(UC_APP.sheets.membres).find(function(m){return memberKey_(m)===item.key;});
             if(!member||!isActive_(member.Actif))return {type:'inactive'};
             if(!mailAddressValid_(clean_(member.Email)))return {type:'no_email'};
+            assertMemberCodeAddress_(member,item.profile);
             if(memberCredentialKind_(member)==='password')return {type:'password',profile:memberProfile_(member)};
             return {type:'temporary',prepared:prepareMemberCode_(member)};
           });

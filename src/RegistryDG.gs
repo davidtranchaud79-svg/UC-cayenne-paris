@@ -1,8 +1,8 @@
 /**
  * Les deux listes annuelles ne sont jamais une source de droits.
  * Les corrections d’identité sont limitées aux fiches existantes et vérifiées.
- * Aucun nom n'est créé dans un classeur partagé. Les coordonnées, la cause
- * d'une sortie et la destination d'une mutation restent dans le registre.
+ * Seules les coordonnées déjà diffusées peuvent être actualisées. Aucun ajout
+ * de personne, aucune cause de sortie ni destination de mutation ne sont publiés.
  */
 function registryDG_(book,op,dryRun) {
   return registryAnnual_(book,op,dryRun,true);
@@ -43,16 +43,126 @@ function regDgIdentityUpdate_(before,after){
   after.dgNom=nom;after.dgPrenom=prenom;
 }
 
+// Après fusion, mémoriser dans le seul journal privé une preuve de l’adresse
+// DG déjà vérifiée si elle est restée distincte du nouveau courriel usuel.
+function regDgProof_(member,mail){
+  const value=String(mail||'').trim().toLowerCase();
+  if(!member||!member.id||!member.dgNom||!member.dgPrenom||!value||typeof accessHash_!=='function')return '';
+  const digest=accessHash_(JSON.stringify(['dg.email',member.id,value]));
+  return /^[a-f0-9]{64}$/.test(digest)?digest:'';
+}
+function regDgMailMatches_(member,mail){
+  const value=String(mail||'').trim().toLowerCase();
+  if(!member||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value))return false;
+  if(value===String(member.email||'').trim().toLowerCase())return true;
+  return !!member.dgProof&&member.dgProof===regDgProof_(member,value);
+}
+
+// Corriger exclusivement les champs déjà publiés. Le registre privé reste
+// la seule destination des valeurs inédites ou sans équivalent annuel.
+function regAnnualContacts_(ctx){
+  const {a,b,dg,usual,fields,rows,header,first,last,sheet,columns,names,mail,city,state,role,dryRun}=ctx;
+  const done=message=>({ok:true,message:message}),pending=message=>({ok:false,message:message});
+  const mismatch='Correspondance annuelle ambiguë. Vérifier la fiche avant de la modifier.';
+  const skipped='Aucune coordonnée déjà publiée à modifier.';
+  const text=v=>String(v==null?'':v).trim(),address=v=>text(v).toLowerCase();
+  const validMail=v=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
+  const same=(field,value)=>field==='email'?address(value):field==='telephone'?
+    text(value).replace(/[ .()\/-]/g,'').replace(/^(?:0033|\+33)(?=\d{9}$)/,'0'):text(value);
+  const old=address(b.email),next=address(a.email),link=dg?'':text(b.contactId);
+  const name=regName_(a.nom,a.prenom),matches=[];
+  rows.forEach(function(r,i){
+    const direct=regName_(r[names[0]],r[names[1]]),reverse=regName_(r[names[1]],r[names[0]]);
+    const email=address(r[mail]);
+    if(direct===name||reverse===name||usual.includes(direct)||usual.includes(reverse)||
+       (email&&(email===old||email===next))||(link&&text(r[12])===link))matches.push(i);
+  });
+  if(!matches.length)return done('Aucune fiche correspondante dans cette liste. Aucune création.');
+  const index=matches[0],r=rows[index],email=address(r[mail]);
+  if(matches.length!==1||regName_(r[names[0]],r[names[1]])!==name||
+     (usual.length&&text(r[names[1]])!==b.prenom)||regNorm_(r[city])!=='PARIS')return pending(mismatch);
+  const stored=dg?'':text(r[12]);
+  if((link&&stored!==link)||(stored&&(!/^[1-9]\d{0,8}$/.test(stored)||
+     rows.some((v,i)=>i!==index&&text(v[12])===stored))))return pending(mismatch);
+  const published=fields.filter(([k,i])=>text(r[i])&&same(k,r[i])!==same(k,a[k]));
+  if(!published.length){
+    const result=done(skipped);
+    if(usual.length&&email===next)result.dgProof='';
+    return result;
+  }
+  // L’adresse actuelle doit être vérifiée par le registre ou par un ancien
+  // rapprochement DG. La nouvelle adresse seule ne suffit pas sans l’identité.
+  if((!link&&!validMail(email))||(email&&email!==old&&email!==next&&!(dg&&regDgMailMatches_(b,email)))||
+     (email&&rows.some((v,i)=>i!==index&&address(v[mail])===email)))return pending(mismatch);
+  const row=first+1+index,source=sheet.getRange(row,1,1,columns);
+  const guard=names.concat([city,mail,role,state],dg?[]:[12]);
+  const formulas=source.getFormulas()[0];
+  const changed='La ligne a changé ou dépend d’une formule. Vérifier avant de relancer.';
+  if(guard.some(i=>formulas[i])||sheet.getLastRow()!==last||
+     JSON.stringify(source.getDisplayValues()[0])!==JSON.stringify(r))return pending(changed);
+  const conflict=function(message){
+    const result=pending(message);
+    if(usual.length&&email!==next&&regDgMailMatches_(b,email))result.dgProof=regDgProof_(a,email);
+    return result;
+  };
+  if(!((dg?['ACTIF','REINTEGRE']:['1']).includes(regNorm_(r[state]))||
+       dg&&regNorm_(r[state])==='ACONFIRMER'&&regNorm_(a.situation)==='ACONFIRMER')||
+      regRole_(r[role])!==regRole_(a.statut))return conflict('Vérifier le rang et la situation dans la liste annuelle.');
+  for(const [k,i,label] of published){
+    if(header[i]!==label||formulas[i])return conflict(changed);
+    if(!text(b[k])||same(k,r[i])!==same(k,b[k]))
+      return conflict('Un écart existe déjà dans la liste annuelle. Vérifier le champ « '+label+' ».');
+    const value=a[k];
+    if(typeof value!=='string'||value!==value.trim()||value.length>(k==='adresse'?250:k==='email'?200:115)||
+       /[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(value)||
+       (k==='telephone'?value&&!/^\+?[\d ().\/-]+$/.test(value):/^[=+@'’-]/.test(value))||
+       (k==='email'&&value&&!validMail(value)))return conflict('Vérifier la valeur du champ « '+label+' ».');
+  }
+  const labels=published.map(x=>x[2]).join(', ');
+  if(dryRun!==false)return done('Correction prévue dans la liste partagée pour les champs déjà publiés ('+labels+').');
+  // Écrire le courriel en dernier pour qu’une relance puisse encore reconnaître
+  // la ligne si la modification de l’une des autres coordonnées est interrompue.
+  published.sort((x,y)=>Number(x[1]===mail)-Number(y[1]===mail));
+  for(const [k,i] of published){
+    const live=source.getDisplayValues()[0],locks=source.getFormulas()[0];
+    if(sheet.getLastRow()!==last||guard.concat(i).some(c=>locks[c]||live[c]!==r[c]))return conflict(changed);
+    const cell=sheet.getRange(row,i+1);
+    if(k==='telephone'||k==='cp')cell.setNumberFormat('@');
+    cell.setValues([[a[k]]]);
+  }
+  SpreadsheetApp.flush();
+  const actual=source.getDisplayValues()[0];
+  if(published.some(([k,i])=>same(k,actual[i])!==same(k,a[k])))
+    return pending('Relire les coordonnées enregistrées dans la liste annuelle.');
+  const result=done('Champs déjà publiés mis à jour ('+labels+').');
+  if(usual.length&&address(actual[mail])===next)result.dgProof='';
+  return result;
+}
+
 function registryAnnual_(book,op,dryRun,dg) {
   const pending=message=>({ok:false,message:message});
   const done=message=>({ok:true,message:message});
   let a=op.after,b=op.before;
   const sync=op.type==='Synchronisation';
+  const contact=op.type==='Coordonnées'||op.type==='Annulation'&&op.contactEdit===true;
+  let fields=[];
+  if(contact){
+    if(!a||!b||!a.id||!Array.isArray(op.fields)||a.ambiguous||b.ambiguous||
+       ['id','nom','prenom','dgNom','dgPrenom','contactId','statut','situation','actif','cayenne'].some(k=>a[k]!==b[k]))
+      return pending('Vérifier les références de la fiche avant de corriger les coordonnées.');
+    const available=dg?[['metier',5,'Métier'],['telephone',6,'Téléphone'],['email',7,'E-mail']]:
+      [['province',5,'Nom de province'],['metier',6,'Métier'],['telephone',7,'Téléphone'],['email',8,'Email'],
+        ['adresse',9,'Adresse'],['cp',10,'Code postal'],['ville',11,'Ville']];
+    fields=available.filter(([k])=>op.fields.includes(k)&&a[k]!==b[k]);
+    if(!fields.length)return done('Aucun champ concerné dans cette liste.');
+    if((!a.actif&&regNorm_(a.situation)!=='ACONFIRMER')||(!dg&&a.statut==='Visiteur'))
+      return done('Fiche hors du périmètre de diffusion. Liste inchangée.');
+  }
   const usual=[];
   if(dg&&b&&a&&(b.dgNom||b.dgPrenom||a.dgNom||a.dgPrenom)){
     const expected=Object.assign({},a);
     const invalid='Vérifier l’identité complète et le lien avec la DG après fusion.';
-    if(!b.dgNom||!b.dgPrenom||!a.dgNom||!a.dgPrenom||!String(b.email||'').trim())return pending(invalid);
+    if(!b.dgNom||!b.dgPrenom||!a.dgNom||!a.dgPrenom||(!contact&&!b.dgProof&&!String(b.email||'').trim()))return pending(invalid);
     try{regDgIdentityUpdate_(b,expected);}catch(_){return pending(invalid);}
     if(regName_(expected.dgNom,expected.dgPrenom)!==regName_(a.dgNom,a.dgPrenom))return pending(invalid);
     usual.push(regName_(b.nom,b.prenom),regName_(a.nom,a.prenom));
@@ -65,10 +175,10 @@ function registryAnnual_(book,op,dryRun,dg) {
   // restent au registre, à la DG et au 1er en ville.
   if(!dg&&op.type==='Admission'&&a&&a.statut==='Visiteur')return done('Visiteur hors du listing externe.');
   if(op.type==='Admission')return pending('Admission à valider avant toute publication dans cette liste partagée.');
-  if(op.type==='Coordonnées'||(!identity&&op.type==='Annulation'&&b&&a&&b.actif===a.actif&&b.statut===a.statut&&b.situation===a.situation)){
+  if(!contact&&!identity&&op.type==='Annulation'&&b&&a&&b.actif===a.actif&&b.statut===a.statut&&b.situation===a.situation){
     return pending('Coordonnées privées non diffusées. Vérifier la fiche dans cette liste si nécessaire.');
   }
-  if((!identity&&!['Changement de rang','Mutation','Démission','Décès','Réintégration','Annulation','Synchronisation','Confirmation'].includes(op.type))||
+  if((!identity&&!contact&&!['Changement de rang','Mutation','Démission','Décès','Réintégration','Annulation','Synchronisation','Confirmation'].includes(op.type))||
       !b||!a||!regNorm_(a.nom)||!regNorm_(a.prenom)||typeof a.actif!=='boolean'||
       (a.actif&&(leaving||regNorm_(a.cayenne)!=='PARIS'))||
       (!identity&&regName_(a.nom,a.prenom)!==regName_(b.nom,b.prenom))){
@@ -96,10 +206,11 @@ function registryAnnual_(book,op,dryRun,dg) {
     const rows=sheet.getRange(first,1,last-first+1,columns).getDisplayValues();
     const header=rows.shift();
     if(Object.keys(expected).some(i=>header[i]!==expected[i]))return pending(mismatch);
+    if(contact)return regAnnualContacts_({a,b,dg,usual,fields,rows,header,first,last,sheet,columns,names,mail,city,state,role,dryRun});
     const key=regName_(a.nom,a.prenom),previous=regName_(b.nom,b.prenom);
     const targetActive=a.actif&&(dg||a.statut!=='Visiteur');
     const priorActive=b.actif&&(dg||b.statut!=='Visiteur');
-    const email=String(b.email||a.email||'').trim().toLowerCase();
+    let email=String(b.email||a.email||'').trim().toLowerCase();
     const link=dg?'':String(b.contactId||a.contactId||'').trim();
     const matches=[];
     rows.forEach(function(r,i){
@@ -109,8 +220,12 @@ function registryAnnual_(book,op,dryRun,dg) {
       if(current===key||reversed===key||usual.includes(current)||usual.includes(reversed)||(identity&&(current===previous||reversed===previous))||
          (link&&r[12].trim()===link)||(email&&r[mail].trim().toLowerCase()===email))matches.push(i);
     });
-    if(usual.length&&(matches.length!==1||rows[matches[0]][mail].trim().toLowerCase()!==email))
-      return pending('Identité DG absente ou ambiguë après fusion. Vérifier le nom complet et l’adresse e-mail.');
+    if(usual.length){
+      const linked=matches.length===1&&rows[matches[0]][mail].trim().toLowerCase();
+      if(!linked||!regDgMailMatches_(b,linked)||rows.some((r,i)=>i!==matches[0]&&r[mail].trim().toLowerCase()===linked))
+        return pending('Identité DG absente ou ambiguë après fusion. Vérifier le nom complet et l’adresse e-mail.');
+      email=linked;
+    }
     if(identity&&!matches.length)return done('Aucune fiche correspondante dans cette liste. Aucune création.');
     if(!matches.length)return targetActive?pending('Fiche absente. Ajout à valider dans la liste partagée.'):done('Déjà absent de la liste.');
     const index=matches[0],r=rows[index];

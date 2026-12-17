@@ -18,6 +18,9 @@ function regIdentityEdit_(op){
   return !!op.before&&(op.type==='Identité'||op.type==='Annulation'&&
     (op.before.nom!==op.after.nom||op.before.prenom!==op.after.prenom));
 }
+function regContactEdit_(op){
+  return !!op.before&&(op.type==='Coordonnées'||op.type==='Annulation'&&op.contactEdit===true);
+}
 function regRole_(s){
   const n=regNorm_(s).replace(/^COMPAGNONS/,'COMPAGNON');
   if(['MERE','MEREDH','DAMEHOTESSE'].includes(n))return 'Mère / Dh';
@@ -317,7 +320,7 @@ function regOpen_(){
 }
 function regCanUndo_(e){
   return !e.legacy&&!['Annulation','Synchronisation','Confirmation','Fusion'].includes(e.type)&&
-    (e.type==='Identité'||!e.before||e.before.situation!=='Mutation à dater');
+    (e.type==='Identité'||e.type==='Coordonnées'||!e.before||e.before.situation!=='Mutation à dater');
 }
 function regCanRetry_(e){return !e.legacy&&(e.pending||e.results.some(r=>!r.ok));}
 function regPublicHistory_(journal,canWrite,canMerge){
@@ -330,15 +333,57 @@ function regPublicHistory_(journal,canWrite,canMerge){
       canUndo:!!current&&regCanUndo_(e),canRetry:!!current&&regCanRetry_(e)};
   });
 }
+// Un raccourci de liste ne décide jamais de la fiche à modifier. Rechercher
+// la ligne dans les données relues et exiger une correspondance unique.
+function regDirectoryFocus_(session,focus,members,data){
+  if(!focus||typeof focus!=='object'||!data||data.missing.length)return '';
+  const dg=focus.directory==='dg',scope=dg?'listing_dg':'contacts';
+  if(!dg&&focus.directory!=='contacts'||!session.administrator&&!['read','manage'].includes(session.modules[scope]))return '';
+  if(['nom','prenom','email'].some(k=>typeof focus[k]!=='string'||focus[k].length>250))return '';
+  const label=regName_(focus.nom,focus.prenom),mail=regMergeMail_(focus.email);
+  if(!regNorm_(focus.nom)||!regNorm_(focus.prenom))return '';
+  const source=dg?data.dg:data.contacts;
+  const hits=source.filter(r=>regName_(r[dg?1:2],r[dg?2:3])===label);
+  if(hits.length!==1||regMergeMail_(hits[0][dg?7:5])!==mail)return '';
+  const ref=clean_(hits[0][24]);
+  if(!dg&&(!ref||source.filter(r=>clean_(r[24])===ref).length!==1))return '';
+  const matches=members.filter(m=>{
+    if(dg)return regName_(m.dgNom||m.nom,m.dgPrenom||m.prenom)===label&&
+      (!mail||!m.email||regDgMailMatches_(m,mail));
+    return m.contactId===ref&&regName_(m.nom,m.prenom)===label;
+  });
+  return matches.length===1&&!matches[0].ambiguous?matches[0].id:'';
+}
+// Lire les indicateurs en une seule fois. La décision d’écriture est toujours
+// contrôlée séparément sur la ligne de Présences et ses identifiants historiques.
+function regProtectedKeys_(members){
+  const set=new Set(),props=regProp_();
+  if(typeof props.getProperties!=='function'){
+    members.forEach(m=>{if(m.presenceKey&&bureauMemberHasPrivilegedAccess_(m.presenceKey))set.add(m.presenceKey);});
+    return set;
+  }
+  const values=props.getProperties();
+  members.forEach(m=>{
+    if(!m.presenceKey)return;
+    const hash=accessHash_(m.presenceKey);
+    for(const prefix of ['uc.bureau.profile.','uc.youth.profile.']){
+      const raw=values[prefix+hash];
+      if(!raw)continue;
+      try{if(JSON.parse(raw).enabled===true)set.add(m.presenceKey);}catch(_){set.add(m.presenceKey);}
+    }
+  });
+  return set;
+}
 function getMemberRegistry(token,focusKey){
   regAuth_(token,'read');
   return accessLocked_(function(){
     const session=regAuth_(token,'read'),canWrite=session.administrator===true||session.modules.registre==='manage';
     const book=regOpen_(),journal=regJournal_(book),notices=[];
-    let members=journal.members,mergeIndex=null;
+    let members=journal.members,mergeIndex=null,directoryId='';
     try{
       const data=regData_(regBooks_());
       if(!data.missing.length)members=regAudit_(members,data);
+      if(canWrite&&focusKey&&typeof focusKey==='object')directoryId=regDirectoryFocus_(session,focusKey,members,data);
       if(!data.missing.length&&session.administrator===true)mergeIndex=regMergeIndex_(members,data);
       if(data.missing.length)notices.push('Sources non contrôlées • '+data.missing.join(', '));
     }catch(_){notices.push('Rapprochement en direct indisponible. Les fiches affichées proviennent du registre privé.');}
@@ -346,11 +391,14 @@ function getMemberRegistry(token,focusKey){
     const fromPresence=canWrite&&typeof focusKey==='string'&&focusKey.length>0&&
       (session.administrator===true||['read','manage'].includes(session.modules.presences));
     const targets=fromPresence?members.filter(m=>m.presenceKey===focusKey):[];
-    const focusId=targets.length===1&&!targets[0].ambiguous?targets[0].id:'';
+    const focusId=targets.length===1&&!targets[0].ambiguous?targets[0].id:directoryId;
+    const protectedKeys=canWrite?regProtectedKeys_(members):new Set();
     const history=regPublicHistory_(journal,canWrite,!!mergeIndex);
     const visible=members.map(function(m){
       const o=Object.assign({},m,{issues:(m.issues||[]).slice()});
+      if(canWrite)o.protectedEmail=protectedKeys.has(m.presenceKey)||m.presenceKey===session.key;
       delete o.presenceKey;delete o.youngId;delete o.contactId;delete o.dgNom;delete o.dgPrenom;
+      delete o.dgProof;delete o.separateEmail;
       if(mergeIndex){
         const info=mergeIndex.lookup.get(m.id);o.links=info.links;o.mergeGroup=info.group||'';
       }

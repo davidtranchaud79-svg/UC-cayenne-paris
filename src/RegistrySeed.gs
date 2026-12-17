@@ -200,7 +200,9 @@ function regSeedIssues_(member,group) {
     if(!s)return;
     if(!review&&s.active!==undefined&&s.active!==expected)divergentActivity.push(label);
     if(expected&&s.statut&&s.statut!==member.statut)divergentRoles.push(label);
-    if((expected||s.active)&&s.email&&s.email!==String(member.email||'').toLowerCase())divergentEmails.push(label);
+    if((expected||s.active)&&s.email&&s.email!==String(member.email||'').toLowerCase()){
+      if(!(key==='presence'&&member.separateEmail&&s.ref===member.presenceKey))divergentEmails.push(label);
+    }
     if(!expected||key==='dg'||key==='external')return;
     if(s.telephone&&member.telephone&&regSeedPhone_(s.telephone)!==regSeedPhone_(member.telephone))divergentPhones.push(label);
     if(['adresse','cp','ville','secteur','metier','province'].some(field=>s[field]&&member[field]&&
@@ -253,9 +255,12 @@ function regAudit_(members,data) {
       if(names.includes(regName_(row[1],row[2]))||email&&address(row[7])===email)positions.push(i);
     });
     const index=positions[0],source=rows[index];
-    if(!email||!regNorm_(m.dgNom)||!regNorm_(m.dgPrenom)||positions.length!==1||
-       regName_(source[1],source[2])!==alias||address(source[7])!==email||
-       members.some(other=>other!==m&&(address(other.email)===email||
+    const linked=source&&address(source[7]);
+    if(!linked||!regNorm_(m.dgNom)||!regNorm_(m.dgPrenom)||positions.length!==1||
+       regName_(source[1],source[2])!==alias||
+       (linked!==email&&!(m.dgProof&&typeof regDgMailMatches_==='function'&&regDgMailMatches_(m,linked)))||
+       rows.some((r,i)=>i!==index&&address(r[7])===linked)||
+       members.some(other=>other!==m&&(email&&address(other.email)===email||address(other.email)===linked||
          names.includes(regName_(other.nom,other.prenom))||names.includes(regName_(other.dgNom,other.dgPrenom))))){
       conflicts.add(m);return;
     }

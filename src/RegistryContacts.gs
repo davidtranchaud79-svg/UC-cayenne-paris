@@ -20,13 +20,92 @@ function registryContacts_(book,op,dryRun) {
   }
   const listing=table('listing 2026',['Actif (1/0)','Statut','Cayenne','Prénom','Nom','Nom de province','Métier','Téléphone','Email','Adresse','Code postal','Ville','N Mat (liaison)','Ordre de classement','N Mat','N Fact']);
   const contacts=table('Contacts',['N Mat','N Fact','Nom','Prénom','Statut','Email','Paiement','Type d’envoi','Envoyer','Appel à cotisation envoyé','Relance envoyée','Reçu fiscal envoyé','Template Key','Envoyé le','Erreur','Note','Téléphone','Adresse','Code postal','Ville','Cayenne','Nom de province','Métier','Ordre de classement','Identifiant membre interne','N Fact avant renumérotation']);
-  const journal=table('Mouvements',["Date d'effet",'N Mat','Nom','Prénom','Mouvement','Ancien statut','Nouveau statut','Cayenne destination','Observations','Traitement','Date de traitement','Email','Erreur de traitement']);
-  const archive=table('Archives',['N Mat','Nom','Prénom','Dernier statut','Date de sortie','Motif','Cayenne destination','Observations','Historique - N Mat','Historique - N Fact','Historique - Nom','Historique - Prénom','Historique - Statut','Historique - Email','Historique - Paiement','Historique - Type d’envoi','Historique - Envoyer','Historique - Appel à cotisation envoyé','Historique - Relance envoyée','Historique - Reçu fiscal envoyé','Historique - Template Key','Historique - Envoyé le','Historique - Erreur','Historique - Note','Date de réintégration']);
-  if(!listing||!contacts||!journal||!archive)return stop('Structure du publipostage à vérifier avant toute modification.');
   const m=op.after, prior=op.before||{}, fields=op.fields||[], sync=op.type==='Synchronisation';
   const name=regName_(m.nom,m.prenom), reverse=regName_(m.prenom,m.nom), marker='[Registre '+op.id+']';
   const known=str(m.contactId||prior.contactId);
   if(!op.id||!regNorm_(m.nom)||!regNorm_(m.prenom)||(prior.contactId&&str(prior.contactId)!==known)||typeof m.actif!=='boolean'||(known&&!/^[1-9]\d{0,8}$/.test(known)))return stop('Identité ou identifiant du publipostage à vérifier.');
+  if(op.type==='Coordonnées'||op.type==='Annulation'&&op.contactEdit===true){
+    // L'historique de cette correction est dans le registre. Aucun mouvement de
+    // sortie ou d'entrée, aucune création, aucune action de publipostage.
+    const cols={province:[5,21],metier:[6,22],telephone:[7,16],email:[8,5],adresse:[9,17],cp:[10,18],ville:[11,19]};
+    if(!op.before||!m.id||['id','nom','prenom','contactId','statut','situation','actif','cayenne'].some(k=>prior[k]!==m[k])||
+       fields.some(k=>k!=='secteur'&&!Object.prototype.hasOwnProperty.call(cols,k)))
+      return stop('La correction doit conserver l’identité, la situation et le matricule de la fiche.');
+    const keys=Object.keys(cols).filter(k=>fields.includes(k)&&str(prior[k])!==str(m[k]));
+    if(!keys.length)return {ok:true,message:'Aucun champ de publipostage concerné.'};
+    if(!listing||!contacts)return stop('Structure du publipostage à vérifier avant toute modification.');
+    const addresses=keys.includes('email')?[email(prior.email),email(m.email)].filter(Boolean):[];
+    const targets=[{tab:listing,id:12,nom:4,prenom:3,mail:8},{tab:contacts,id:24,nom:2,prenom:3,mail:5}];
+    const phone=v=>str(v).replace(/\D/g,'').replace(/^(?:0033|33)(?=\d{9}$)/,'0')||str(v);
+    const patches=[];
+    function candidatesFor(t,values){
+      return values.filter(r=>(known&&str(r.v[t.id])===known)||
+        [name,reverse].includes(regName_(r.v[t.nom],r.v[t.prenom]))||addresses.includes(email(r.v[t.mail])));
+    }
+    function followsListing(formula,row,key){
+      const lookup=letter=>"XLOOKUP($Y"+row+";'listing 2026'!$M$2:$M;'listing 2026'!$"+letter+"$2:$"+letter+';"")';
+      const source=lookup(String.fromCharCode(65+cols[key][0]));
+      const allowed=['='+source,'='+source+'&""'];
+      if(key==='email')allowed.push('=IF('+lookup('A')+'=1;'+source+'&"";"")','=IF('+lookup('A')+'=1;'+source+';"")',
+        '=REGEXREPLACE('+source+';"^\\s+|\\s+$";"")');
+      const compact=f=>f.toUpperCase().replace(/,/g,';').replace(/\s*(\$|[();=!&])\s*/g,'$1');
+      return allowed.some(f=>compact(f)===compact(formula));
+    }
+    for(const [i,t] of targets.entries()){
+      const matches=candidatesFor(t,t.tab.rows),hit=matches[0];
+      if(!hit&&(!known||i===1))continue;
+      if(!known||matches.length!==1||str(hit.v[t.id])!==known||regName_(hit.v[t.nom],hit.v[t.prenom])!==name)
+        return stop('Vérifier le nom, les doublons d’adresse et le lien M/Y entre le listing et Contacts.');
+      t.hit=hit;
+      t.formulas=t.tab.sheet.getRange(hit.row,1,1,t.id+1).getFormulas()[0];
+      for(const key of keys){
+        const index=cols[key][i],current=str(hit.v[index]),value=str(m[key]),formula=t.formulas[index];
+        const compare=key==='email'?email:key==='telephone'?phone:str;
+        if(current&&compare(current)!==compare(prior[key])&&compare(current)!==compare(value))
+          return stop('Une coordonnée diffère déjà dans '+(i?'Contacts':'le listing')+'. Vérifier la fiche avant de la remplacer.');
+        if(i&&formula){
+          if(!followsListing(formula,hit.row,key))return stop('Une formule personnalisée de Contacts doit être vérifiée.');
+          continue;
+        }
+        // Un contact désactivé peut volontairement avoir une adresse vide.
+        if(i&&key==='email'&&!current&&str(targets[0].hit.v[0])!=='1')continue;
+        if(current===value)continue;
+        if(formula)return stop('Une cellule du listing à modifier est calculée. Vérifier la formule.');
+        patches.push({sheet:t.tab.sheet,row:hit.row,col:index+1,value:regSafe_(value),existing:!!current&&!!str(prior[key])});
+      }
+    }
+    if(!known)return {ok:true,message:'Aucune fiche de publipostage liée. Aucun ajout.'};
+    const shared=patches.some(p=>p.value)&&!registryMailPrivate_(book);
+    if(shared){
+      // Aucun ajout dans une cellule vide d’un fichier dont le partage privé n’est pas établi.
+      if(!m.actif||str(targets[0].hit.v[0])!=='1'||patches.some(p=>p.value&&!p.existing))
+        return stop('Partage privé du publipostage non vérifié. Aucun ajout de coordonnées dans ce classeur.');
+      if(op.publishExisting!==true)return {ok:false,publication:true,
+        message:'Le publipostage peut être partagé par lien. Les valeurs déjà renseignées ne seront remplacées qu’avec votre accord.'};
+    }
+    const result={ok:true,ids:{contactId:known},message:!patches.length?'Coordonnées déjà à jour dans le publipostage.':
+      targets[1].hit?'Correction des coordonnées dans le listing et Contacts.':'Correction du listing sans créer de contact.'};
+    if(dryRun||!patches.length)return result;
+    // Refuser une modification concurrente, y compris un changement de formule
+    // ou un nouveau doublon sur une ligne qui existait déjà au premier contrôle.
+    for(const [i,t] of targets.entries()){
+      const sheet=t.tab.sheet,hit=t.hit;
+      if(sheet.getLastRow()!==t.tab.rows.length+1)return stop('Le publipostage vient de changer. Relancer la correction.');
+      const rows=sheet.getRange(1,1,t.tab.rows.length+1,t.id+1).getDisplayValues().slice(1).map((v,n)=>({row:n+2,v}));
+      const matches=candidatesFor(t,rows);
+      if(!hit&&!matches.length)continue;
+      if(!hit||matches.length!==1||matches[0].row!==hit.row||
+         [0,t.id,t.nom,t.prenom,t.mail,...keys.map(k=>cols[k][i])].some(j=>matches[0].v[j]!==hit.v[j]))
+        return stop('La fiche du publipostage vient de changer. Relancer la correction.');
+      const formulas=sheet.getRange(hit.row,1,1,t.id+1).getFormulas()[0];
+      if(keys.some(k=>formulas[cols[k][i]]!==t.formulas[cols[k][i]]))return stop('Une formule du publipostage vient de changer.');
+    }
+    patches.forEach(p=>p.sheet.getRange(p.row,p.col).setValue(p.value));
+    return result;
+  }
+  const journal=table('Mouvements',["Date d'effet",'N Mat','Nom','Prénom','Mouvement','Ancien statut','Nouveau statut','Cayenne destination','Observations','Traitement','Date de traitement','Email','Erreur de traitement']);
+  const archive=table('Archives',['N Mat','Nom','Prénom','Dernier statut','Date de sortie','Motif','Cayenne destination','Observations','Historique - N Mat','Historique - N Fact','Historique - Nom','Historique - Prénom','Historique - Statut','Historique - Email','Historique - Paiement','Historique - Type d’envoi','Historique - Envoyer','Historique - Appel à cotisation envoyé','Historique - Relance envoyée','Historique - Reçu fiscal envoyé','Historique - Template Key','Historique - Envoyé le','Historique - Erreur','Historique - Note','Date de réintégration']);
+  if(!listing||!contacts||!journal||!archive)return stop('Structure du publipostage à vérifier avant toute modification.');
   if(op.before&&(op.type==='Identité'||op.type==='Annulation'&&(prior.nom!==m.nom||prior.prenom!==m.prenom))){
     // Corriger uniquement les cellules de nom. Pas de création, de réactivation,
     // de changement de matricule ni de réécriture des mouvements historiques.

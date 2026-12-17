@@ -2,6 +2,7 @@
 // restent attachés à leur ID jeune, y compris après un départ ou une réception.
 function registryYoung_(book,op,dryRun) {
   const b=op.before||{}, a=op.after, fields=op.fields||[], sync=op.type==='Synchronisation';
+  const contactEdit=op.type==='Coordonnées'||op.type==='Annulation'&&op.contactEdit===true;
   const rename=op.before&&(op.type==='Identité'||op.type==='Annulation'&&(b.nom!==a.nom||b.prenom!==a.prenom));
   const text=v=>String(v==null?'':v).trim(), email=v=>text(v).toLowerCase();
   const phone=v=>text(v).replace(/\D/g,'').replace(/^(?:0033|33)(?=\d{9}$)/,'0');
@@ -20,6 +21,13 @@ function registryYoung_(book,op,dryRun) {
   if (rename&&(b.id!==a.id||text(b.youngId)!==text(a.youngId)||text(b.contactId)!==text(a.contactId)||
       !regNorm_(b.nom)||!regNorm_(b.prenom)||!regNorm_(a.nom)||!regNorm_(a.prenom)))
     return fail('La correction doit conserver les identifiants de la fiche du 1er en ville.');
+  if (contactEdit) {
+    if (!op.before||['id','nom','prenom','youngId','contactId','statut','situation','actif','cayenne'].some(k=>a[k]!==b[k])||
+        fields.some(k=>!['email','telephone','metier','secteur','province','adresse','cp','ville'].includes(k)))
+      return fail('La correction doit conserver les identifiants, le rang et la situation de la fiche du 1er en ville.');
+    if (!['email','telephone','metier','secteur','province'].some(k=>fields.includes(k)&&text(a[k])!==text(b[k])))
+      return {ok:true,message:'Aucun champ du 1er en ville concerné.'};
+  }
   if (!rename&&!young&&!b.jeune&&!known&&!sync) return {ok:true,message:'Hors du suivi des jeunes.'};
   if (known&&b.youngId&&text(b.youngId)!==known) return fail('Deux identifiants jeunes différents pour cette fiche.');
   if (contact&&!/^[1-9]\d{0,8}$/.test(contact)) return fail('Identifiant du publipostage à vérifier.');
@@ -46,7 +54,7 @@ function registryYoung_(book,op,dryRun) {
   if (candidates.length>1) return fail('Plusieurs fiches possibles dans Jeunes. Vérifier les identités avant de relancer.');
   const index=candidates[0], create=index===undefined;
   if (create&&known) return fail('ID jeune absent du listing. Vérifier le lien avec le 1er en ville.');
-  if (create&&!young&&!rename) return {ok:true,message:'Aucune fiche jeune à archiver.'};
+  if (create&&!young&&!rename&&!contactEdit) return {ok:true,message:'Aucune fiche jeune à archiver.'};
   const row=people[index]||[], state=states[index]||[], coords=contacts[index]||[];
   const sameEmail=!!email(coords[0])&&emails.includes(email(coords[0]));
   const rowName=regName_(row[2],row[3]);
@@ -60,7 +68,7 @@ function registryYoung_(book,op,dryRun) {
   }
   if (!create) {
     if (op.type==='Admission'&&text(row[0])!==id) return fail('Une fiche existe déjà. Vérifier son identité avant toute nouvelle admission.');
-    if (!text(row[0])||(known&&text(row[0])!==known)) return fail('Identifiant différent de celui du suivi. Aucun écrasement.');
+    if (!text(row[0])||(known&&text(row[0])!==known)||(contactEdit&&!known)) return fail('Identifiant différent de celui du suivi. Aucun écrasement.');
     if (rename) {
       // Une relance peut retrouver la nouvelle identité. Ni un nom seul, ni un
       // e-mail seul, ni une inversion ne suffisent à identifier la ligne.
@@ -89,16 +97,16 @@ function registryYoung_(book,op,dryRun) {
     const matches=ids.slice(1).filter(pair=>text(pair[0])===youngId||text(pair[1])===contact);
     if (matches.length>1||matches.some(pair=>text(pair[0])!==youngId||text(pair[1])!==contact))
       return fail('Le lien entre le jeune et le publipostage est ambigu. Vérifier les identifiants.');
-    if (rename&&create&&matches.length) return fail('Le lien du 1er en ville désigne une fiche introuvable.');
+    if ((rename||contactEdit)&&create&&matches.length) return fail('Le lien du 1er en ville désigne une fiche introuvable.');
     if (variant&&!matches.length) return fail('Le nom diffère et le lien du jeune ne peut pas être confirmé.');
     // L'ID issu du registre rend la reprise possible si Contacts a échoué à l'admission.
     // Les instantanés de l'ancien synchroniseur (colonnes C à H) restent sous son contrôle.
-    if (!rename&&!matches.length&&young&&youngId===generated) {
+    if (!rename&&!contactEdit&&!matches.length&&young&&youngId===generated) {
       if (ids.length>=links.getMaxRows()) return fail('Agrandir la liaison publipostage du 1er en ville.');
       newLink={sheet:links,last:ids.length};
     }
   }
-  if (rename&&create) return {ok:true,message:'Aucune fiche du 1er en ville à corriger.'};
+  if ((rename||contactEdit)&&create) return {ok:true,message:'Aucune fiche du 1er en ville à corriger.'};
   const sectors=['Bâtiment','Métiers de bouche'];
   const sector=sectors.find(value=>regNorm_(value)===regNorm_(a.secteur));
   const activeState=pending?'Situation à confirmer':'Confirmé';
@@ -123,36 +131,40 @@ function registryYoung_(book,op,dryRun) {
     if (a.prenom!==b.prenom&&text(row[3])!==a.prenom) changes.push([4,a.prenom]);
   } else {
     const archived=['Archivé — Compagnon','Archivé — retrait'].includes(text(state[0]));
-    const restore=sync||op.type==='Réintégration'||op.type==='Annulation'&&!b.jeune;
+    const restore=!contactEdit&&(sync||op.type==='Réintégration'||op.type==='Annulation'&&!b.jeune);
     if (young&&archived&&!restore) return fail('Fiche déjà archivée. Valider la réintégration ou la synchronisation.');
-    if (op.type==='Admission') return result(newLink?'Liaison de la fiche existante au publipostage.':'La fiche du 1er en ville existe déjà.');
-    if (!young&&!b.jeune&&!sync&&!undoReview&&op.type!=='Confirmation') return result('Historique du jeune conservé.');
-    // Un changement de coordonnées ne peut pas rouvrir ni reclasser une fiche.
-    if (undoReview) {
-      if (text(state[0])!==activeState) changes.push([18,activeState]);
-    } else if (!young) {
-      const reason=a.actif&&promoted?'Archivé — Compagnon':'Archivé — retrait';
-      if (text(state[0])!==reason&&(!archived||b.jeune)) changes.push([18,reason]);
-    } else if (archived||sync||op.type==='Réintégration'||op.type==='Confirmation') {
-      if (text(state[0])!==activeState) changes.push([18,activeState]);
-    }
-    const rank=a.statut==='Compagnon vétéran'?'Vétéran':a.statut;
-    if ((young||a.actif&&promoted||undoReview&&['Visiteur','Sociétaire','Aspirant'].includes(a.statut))&&
-        (sync||fields.includes('statut')||op.type==='Réintégration'||op.type==='Changement de rang')) {
-      if (regRole_(row[5])!==a.statut&&text(row[5])!==rank) {
-        if (!sync&&text(row[5])&&regRole_(row[5])!==b.statut) return fail('Rang différent dans Jeunes. Confirmer le rang avant de le remplacer.');
-        changes.push([6,rank]);
+    // Une correction de coordonnées et son annulation ne modifient ni le statut
+    // ni la situation du dossier, même en attente de confirmation ou archivé.
+    if (!contactEdit) {
+      if (op.type==='Admission') return result(newLink?'Liaison de la fiche existante au publipostage.':'La fiche du 1er en ville existe déjà.');
+      if (!young&&!b.jeune&&!sync&&!undoReview&&op.type!=='Confirmation') return result('Historique du jeune conservé.');
+      if (undoReview) {
+        if (text(state[0])!==activeState) changes.push([18,activeState]);
+      } else if (!young) {
+        const reason=a.actif&&promoted?'Archivé — Compagnon':'Archivé — retrait';
+        if (text(state[0])!==reason&&(!archived||b.jeune)) changes.push([18,reason]);
+      } else if (archived||sync||op.type==='Réintégration'||op.type==='Confirmation') {
+        if (text(state[0])!==activeState) changes.push([18,activeState]);
+      }
+      const rank=a.statut==='Compagnon vétéran'?'Vétéran':a.statut;
+      if ((young||a.actif&&promoted||undoReview&&['Visiteur','Sociétaire','Aspirant'].includes(a.statut))&&
+          (sync||fields.includes('statut')||op.type==='Réintégration'||op.type==='Changement de rang')) {
+        if (regRole_(row[5])!==a.statut&&text(row[5])!==rank) {
+          if (!sync&&text(row[5])&&regRole_(row[5])!==b.statut) return fail('Rang différent dans Jeunes. Confirmer le rang avant de le remplacer.');
+          changes.push([6,rank]);
+        }
       }
     }
-    if (young) {
+    if (young||contactEdit) {
       const attrs=[['secteur',2,row[1]],['metier',5,row[4]],['province',7,row[6]],['email',11,coords[0]],['telephone',12,coords[1]]];
       for (const [field,col,current] of attrs) {
         if (sync?!text(a[field]):!fields.includes(field)) continue;
+        if (contactEdit&&text(a[field])===text(b[field])) continue;
         if (field==='secteur'&&!sector) return fail('Choisir Bâtiment ou Métiers de bouche pour le secteur.');
         const value=field==='secteur'?sector:text(a[field]);
         const compare=field==='email'?email:field==='telephone'?phone:text;
-        if (compare(current)===compare(value)) continue;
-        if (!sync&&text(current)&&compare(current)!==compare(b[field])) return fail('Une coordonnée diffère déjà dans Jeunes. Vérifier avant de la remplacer.');
+        if (contactEdit?text(current)===text(value):compare(current)===compare(value)) continue;
+        if (!sync&&text(current)&&compare(current)!==compare(b[field])&&compare(current)!==compare(value)) return fail('Une coordonnée diffère déjà dans Jeunes. Vérifier avant de la remplacer.');
         changes.push([col,value]);
       }
     }
@@ -170,6 +182,12 @@ function registryYoung_(book,op,dryRun) {
       const current=sheet.getRange(target,3,1,2).getDisplayValues()[0];
       if (current[0]!==row[2]||current[1]!==row[3]) return fail('Le nom ou le prénom a changé. Vérifier le 1er en ville.');
     }
+    if (contactEdit) {
+      const current=sheet.getRange(target,1,1,7).getDisplayValues()[0].concat(sheet.getRange(target,11,1,2).getDisplayValues()[0]);
+      const first=row.concat(coords);
+      if (current.some((v,i)=>v!==first[i])||sheet.getRange(target,18).getDisplayValue()!==state[0])
+        return fail('La fiche du 1er en ville vient de changer. Relancer la correction.');
+    }
     // Grouper uniquement les cellules contiguës, sans toucher à l’ordre technique en U.
     changes.sort((u,v)=>u[0]-v[0]);
     for (let j=0;j<changes.length;) {
@@ -179,6 +197,7 @@ function registryYoung_(book,op,dryRun) {
     }
   }
   if (rename) return result(dryRun?'Correction du nom ou du prénom dans le 1er en ville.':'Identité corrigée dans le 1er en ville.');
+  if (contactEdit) return result('Correction des coordonnées du 1er en ville sans modifier la situation du dossier.');
   if (undoReview) return result('Retour de la fiche en situation à confirmer.');
   if (!young) return result(dryRun?'Archivage du jeune avec conservation de son dossier.':'Fiche archivée. Progression et entretiens conservés.');
   return result(dryRun?'Mise à jour de la fiche du 1er en ville.':'Fiche du 1er en ville mise à jour.');

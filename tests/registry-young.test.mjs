@@ -242,3 +242,52 @@ test('1er en ville · refuser la correction en cas de doublon, conflit d’ident
     assert.equal(f.writes.length,0);
   }
 });
+
+test('1er en ville · coordonnées et annulation sur dossier en attente ou archivé, sans changement de situation',()=>{
+  for(const situation of ['Actif','À confirmer','Mutation à dater','Mutation','Démission','Décès']){
+    const {apply,grid,writes,links}=fixture();
+    const before={...person,situation,actif:situation==='Actif',jeune:situation==='Actif'};
+    if(!before.actif)grid[1][17]=situation==='À confirmer'?'Situation à confirmer':'Archivé — retrait';
+    const old=structuredClone(grid[1]),liaison=structuredClone(links);
+    const changes={secteur:'Métiers de bouche',metier:'Cuisinier',province:'Touraine',email:'test@example.test',
+      telephone:'+33100000000',adresse:'Adresse du listing',cp:'06000',ville:'Nice'};
+    const expected=structuredClone(old);
+    for(const [key,col] of [['secteur',1],['metier',4],['province',6],['email',10],['telephone',11]])expected[col]=changes[key];
+    const correction=op('Coordonnées',changes,before);
+    assert.equal(apply(correction,true).ok,true);assert.equal(writes.length,0);
+    assert.equal(apply(correction).ok,true);assert.equal(apply(correction).ok,true);
+    assert.equal(grid[1][19],7);assert.equal(grid.length,2);
+    assert.deepEqual(grid[1].slice(0,18),expected.slice(0,18));assert.equal(grid[1][20],old[20]);
+    const prior=Object.fromEntries(Object.keys(changes).map(k=>[k,before[k]]));
+    const undo={...op('Annulation',prior,correction.after),contactEdit:true};
+    assert.equal(apply(undo,true).ok,true);assert.equal(apply(undo).ok,true);
+    assert.deepEqual(grid[1].slice(0,18),old.slice(0,18));assert.equal(grid[1][19],8);
+    assert.deepEqual(links,liaison);
+  }
+});
+
+test('1er en ville · une modification sans fiche liée ne crée ni fiche ni liaison',()=>{
+  const absent=fixture(true);
+  assert.equal(absent.apply(op('Coordonnées',{email:'a2@example.test'},{...person,youngId:''})).ok,true);
+  assert.equal(absent.writes.length,0);assert.equal(absent.grid.length,1);assert.equal(absent.links.length,1);
+  const known=fixture();known.links.pop();known.grid[1][0]='J-123';
+  const existing=op('Coordonnées',{email:'corrige@example.test'},{...person,youngId:'J-123'});
+  assert.equal(known.apply(existing).ok,true);
+  assert.equal(known.links.length,1);
+  assert.equal(known.grid[1][10],'corrige@example.test');
+  assert.equal(known.apply(op('Coordonnées',{email:'tiers@example.test'},{...person,youngId:''})).ok,false);
+});
+
+test('1er en ville · une correction de coordonnées nécessite une liaison certaine, sans remplacer de formule',()=>{
+  for(const mutate of [
+    f=>f.grid[1][0]='J-404',f=>f.grid[1][2]='Autre',
+    f=>f.grid.push(['J-999','','Dupont','Test','','','','','','','nouveau@example.test']),
+    f=>f.links[1][1]=42,f=>f.grid[1][10]='concurrent@example.test',
+    f=>f.grid[1][19]='non valide',...[11,12,19,20].map(c=>f=>f.formulas.add(c))
+  ]){
+    const f=fixture();mutate(f);
+    const correction=op('Coordonnées',{email:'nouveau@example.test',telephone:'0100000000'});
+    for(const preview of [true,false])assert.equal(f.apply(correction,preview).ok,false,String(mutate));
+    assert.equal(f.writes.length,0);
+  }
+});
