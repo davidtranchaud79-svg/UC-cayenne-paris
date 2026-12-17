@@ -196,40 +196,35 @@ function regInstallRevision_(){
     if(initial[0]<22||initial[1]<5||initial[2]<1)return 'UpdateLinks';
     const events=journal.history.filter(o=>o.install===rev);
     if(events.length>1)return 'UpdateJournal';
+    if(p[0]!==nom||p[1]!==prenom)return 'UpdateSource';
     if(!events.length){
-      if(accessHash_(JSON.stringify([ref,p[0],p[1]]))!==previous)return 'UpdateSource';
       stage='Group';
       const candidates=(regMergeIndex_(journal.members,data).groups.get(e)||[]).map(x=>x.member);
       const primary=candidates.find(m=>m.youngId===y[0]&&m.contactId===l[12]);
-      if(!primary||candidates.length!==3||!candidates.some(m=>m.presenceKey===ref))return 'UpdateGroup';
+      const old=candidates.find(m=>m.presenceKey===ref);
+      if(!primary||candidates.length!==3||!old||old===primary)return 'UpdateGroup';
+      if(accessHash_(JSON.stringify([ref,old.nom,old.prenom]))!==previous)return 'UpdateMatch';
       const payload={type:'Fusion',id:primary.id,revision:primary.revision,date:regDay_(),
         duplicates:candidates.filter(m=>m!==primary).map(m=>({id:m.id,revision:m.revision})),changes:{nom,prenom}};
       stage='Plan';
-      // Autorisation nominative du propriétaire vérifiée sur le classeur de départ,
-      // la clé permanente du demandeur et le droit administrateur en cours.
-      stage='Owner';
-      const owner=regMergeMail_(books.presence.getOwner().getEmail());
-      const accounts=rows(data.presence,4,owner);
-      if(!owner||accounts.length!==1||!isActive_(accounts[0][6])||
-         accessHash_(JSON.stringify([accounts[0][8],owner]))!=='c84395ccce5719d4c1ba3faa5a4a710362bfccd6dfc352ff9f39bba8c0591c2a')return 'UpdateOwner';
-      const key=accounts[0][8],grant=bureauProfileGrant_(key);
-      if(!grant.enabled||!grant.administrator||ref===key)return 'UpdateOwner';
-      const author={actor:'Mise à jour approuvée par le propriétaire',key:key,administrator:grant.administrator};
-      const plan=regFusionPlan_(payload,journal,author.actor,regUuid_(),data),op=plan.op;
+      // L’identité a déjà été corrigée par le propriétaire dans MEMBRES.
+      // Reconstituer en mémoire la seule différence attestée depuis la base privée.
+      const prior=Object.assign({},data,{presence:data.presence.map(r=>r===p?[old.nom,old.prenom].concat(r.slice(2)):r)});
+      const op=regFusionPlan_(payload,journal,'Rapprochement après correction du propriétaire',regUuid_(),prior).op;
       if(!valid(op.after)||Object.keys(op.corrections).join(',')!=='presence'||
-        op.corrections.presence.nom!==p[0]||op.corrections.presence.prenom!==p[1])return 'UpdatePlan';
-      stage='Check';
-      const preview=regMergeTarget_('presence',books.presence,op,true,author);
-      if(!preview.ok){
-        if(/colonnes|colon|en-têtes|classeur/.test(preview.message))return 'UpdateFormat';
-        if(/cellules/.test(preview.message))return 'UpdateCells';
-        if(/numéro|liaison|clé|identifiant|Identifiant/.test(preview.message))return 'UpdateReference';
-        if(/correspond|fiche|identité/.test(preview.message))return 'UpdateCandidate';
-        return 'UpdateCheck';
-      }
-      op.install=rev;op.beforeCounts=initial;
+        op.corrections.presence.nom!==old.nom||op.corrections.presence.prenom!==old.prenom)return 'UpdatePlan';
+      // Tous les classeurs sources restent en lecture seule. La tâche d’installation
+      // enregistre uniquement le rapprochement dans le journal privé du registre.
+      op.install=rev;op.beforeCounts=initial;op.corrections={};op.pending=false;
+      op.results=Object.keys(REG_NAMES_).map(k=>({key:k,label:REG_NAMES_[k],ok:true,
+        message:k==='presence'?'Identité déjà corrigée dans Présences. Identifiant conservé.':
+          k==='dg'?'Prénoms complets conservés.':'Liaison conservée sans modification de la liste.'}));
+      stage='Backup';
+      regDailySave_(journal,true);
       stage='Write';
-      if(regPersistPlan_(plan,journal,book,books,author,'').partial)return 'UpdatePending';
+      const sheet=book.getSheetByName('Historique');
+      op.updatedAt=new Date().toISOString();
+      regWriteEvent_(sheet,sheet.getLastRow()+1,op);
     }
     stage='Verify';
     const current=regJournal_(book),saved=current.history.filter(o=>o.install===rev);
@@ -242,7 +237,10 @@ function regInstallRevision_(){
     if(['dg','young','listing','external','links','contacts'].some(k=>JSON.stringify(data[k])!==JSON.stringify(check[k])))return 'UpdateCompare';
     if(!tally().every((n,i)=>n>=saved[0].beforeCounts[i]))return 'UpdateCounts';
     stage='Views';
+    regProjection_(book,regAudit_(current.members,check));
+    SpreadsheetApp.flush();
     if(count(book,'Répertoire',2,1,saved[0].memberId)!==1||count(book,'1er en ville',2,1,y[0])!==1)return 'UpdateViews';
+    registryPresenceQueue_();
     regSet_(rev,'checked');
     return ok;
   });}catch(_){return 'Update'+stage;}

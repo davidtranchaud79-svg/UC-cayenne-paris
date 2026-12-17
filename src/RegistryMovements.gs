@@ -211,10 +211,6 @@ function applyRegistryMovement(payload,token){
 function regCommitPlan_(plan,journal,book,books,session,approvalKey){
     const op=plan.op,merge=op.type==='Fusion';
     if(merge)regCheckMergeAdmin_(session);
-    return regPersistPlan_(plan,journal,book,books,session,approvalKey);
-}
-function regPersistPlan_(plan,journal,book,books,session,approvalKey){
-    const op=plan.op,merge=op.type==='Fusion';
     const sheet=book.getSheetByName('Historique'),row=plan.retry?plan.row:sheet.getLastRow()+1;
     regDailySave_(journal,merge&&!plan.retry);
     if(approvalKey)CacheService.getScriptCache().remove(approvalKey);
