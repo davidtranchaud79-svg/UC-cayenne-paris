@@ -205,12 +205,28 @@ function regInstallRevision_(){
       const payload={type:'Fusion',id:primary.id,revision:primary.revision,date:regDay_(),
         duplicates:candidates.filter(m=>m!==primary).map(m=>({id:m.id,revision:m.revision})),changes:{nom,prenom}};
       stage='Plan';
-      const author={actor:'Mise à jour approuvée du registre',key:rev,administrator:false};
+      // Autorisation nominative du propriétaire vérifiée sur le classeur de départ,
+      // la clé permanente du demandeur et le droit administrateur en cours.
+      stage='Owner';
+      const owner=regMergeMail_(books.presence.getOwner().getEmail());
+      const accounts=rows(data.presence,4,owner);
+      if(!owner||accounts.length!==1||!isActive_(accounts[0][6])||
+         accessHash_(JSON.stringify([accounts[0][8],owner]))!=='c84395ccce5719d4c1ba3faa5a4a710362bfccd6dfc352ff9f39bba8c0591c2a')return 'UpdateOwner';
+      const key=accounts[0][8],grant=bureauProfileGrant_(key);
+      if(!grant.enabled||!grant.administrator||ref===key)return 'UpdateOwner';
+      const author={actor:'Mise à jour approuvée par le propriétaire',key:key,administrator:grant.administrator};
       const plan=regFusionPlan_(payload,journal,author.actor,regUuid_(),data),op=plan.op;
       if(!valid(op.after)||Object.keys(op.corrections).join(',')!=='presence'||
         op.corrections.presence.nom!==p[0]||op.corrections.presence.prenom!==p[1])return 'UpdatePlan';
       stage='Check';
-      if(!regMergeTarget_('presence',books.presence,op,true,author).ok)return 'UpdateCheck';
+      const preview=regMergeTarget_('presence',books.presence,op,true,author);
+      if(!preview.ok){
+        if(/colonnes|colon|en-têtes|classeur/.test(preview.message))return 'UpdateFormat';
+        if(/cellules/.test(preview.message))return 'UpdateCells';
+        if(/numéro|liaison|clé|identifiant|Identifiant/.test(preview.message))return 'UpdateReference';
+        if(/correspond|fiche|identité/.test(preview.message))return 'UpdateCandidate';
+        return 'UpdateCheck';
+      }
       op.install=rev;op.beforeCounts=initial;
       stage='Write';
       if(regPersistPlan_(plan,journal,book,books,author,'').partial)return 'UpdatePending';

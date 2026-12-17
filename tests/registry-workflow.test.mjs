@@ -432,3 +432,15 @@ test('fusion • contact absent, fiche Présences conservée comme référence, 
   assert.equal(journal.members[0].contactId,'4');
   assert.equal(data.contacts.length,0);
 });
+
+test('fusion • une adresse commune ne permet pas de réunir des familles différentes ou deux comptes',()=>{
+  const a=mergeFixture(d=>{d.presence[0][1]=d.moves[0][2]='Dupont';});
+  assert.throws(()=>a.preview(a.request),/noms de famille/);
+  assert.equal(a.calls.length,0);
+  const b=mergeFixture();
+  const base=b.ctx.regOpen_().getSheetByName('Base initiale');
+  const row=base.rows.slice(1).find(r=>JSON.parse(r[1]).youngId);
+  row[1]=JSON.stringify({...JSON.parse(row[1]),presenceKey:'ID2'});
+  assert.throws(()=>b.preview(b.request),/comptes Présences/);
+  assert.equal(b.calls.length,0);
+});
