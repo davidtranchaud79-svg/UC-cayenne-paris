@@ -326,10 +326,11 @@ function regCanRetry_(e){return !e.legacy&&(e.pending||e.results.some(r=>!r.ok))
 function regPublicHistory_(journal,canWrite,canMerge){
   return journal.history.slice().reverse().map(function(e){
     const memberId=journal.aliases.get(e.memberId)||e.memberId||'';
-    const last=journal.latest.get(memberId),current=canWrite&&last&&last.event.id===e.id&&(e.type!=='Fusion'||canMerge);
+    const last=journal.latest.get(memberId),allowed=e.type==='Fusion'?canMerge:canWrite;
+    const current=allowed&&last&&last.event.id===e.id;
     const previous=canWrite&&regIdentityEdit_(e)?'Ancienne identité · '+e.before.prenom+' '+e.before.nom:'';
     return {id:e.id,memberId:memberId,nom:e.nom,prenom:e.prenom,type:e.type,date:e.date||'',
-      actor:canWrite?(e.actor||'Historique DG'):'',reason:canWrite&&(e.type!=='Fusion'||canMerge)?[previous,e.reason].filter(Boolean).join(' · '):'',results:canWrite?(e.results||[]):[],
+      actor:canWrite?(e.actor||'Historique DG'):'',reason:allowed?[previous,e.reason].filter(Boolean).join(' · '):'',results:canWrite||allowed?(e.results||[]):[],
       canUndo:!!current&&regCanUndo_(e),canRetry:!!current&&regCanRetry_(e)};
   });
 }
@@ -378,13 +379,13 @@ function getMemberRegistry(token,focusKey){
   regAuth_(token,'read');
   return accessLocked_(function(){
     const session=regAuth_(token,'read'),canWrite=session.administrator===true||session.modules.registre==='manage';
-    const book=regOpen_(),journal=regJournal_(book),notices=[];
+    const book=regOpen_(),journal=regJournal_(book),notices=[],canMerge=regMayMerge_(session);
     let members=journal.members,mergeIndex=null,directoryId='';
     try{
       const data=regData_(regBooks_());
       if(!data.missing.length)members=regAudit_(members,data);
       if(canWrite&&focusKey&&typeof focusKey==='object')directoryId=regDirectoryFocus_(session,focusKey,members,data);
-      if(!data.missing.length&&session.administrator===true)mergeIndex=regMergeIndex_(members,data);
+      if(!data.missing.length&&canMerge)mergeIndex=regMergeIndex_(members,data);
       if(data.missing.length)notices.push('Sources non contrôlées • '+data.missing.join(', '));
     }catch(_){notices.push('Rapprochement en direct indisponible. Les fiches affichées proviennent du registre privé.');}
     // Raccourci depuis Membres. Ne jamais associer deux fiches par le nom affiché.
@@ -393,7 +394,7 @@ function getMemberRegistry(token,focusKey){
     const targets=fromPresence?members.filter(m=>m.presenceKey===focusKey):[];
     const focusId=targets.length===1&&!targets[0].ambiguous?targets[0].id:directoryId;
     const protectedKeys=canWrite?regProtectedKeys_(members):new Set();
-    const history=regPublicHistory_(journal,canWrite,!!mergeIndex);
+    const history=regPublicHistory_(journal,canWrite,canMerge);
     const visible=members.map(function(m){
       const o=Object.assign({},m,{issues:(m.issues||[]).slice()});
       if(canWrite)o.protectedEmail=protectedKeys.has(m.presenceKey)||m.presenceKey===session.key;
@@ -403,12 +404,12 @@ function getMemberRegistry(token,focusKey){
         const info=mergeIndex.lookup.get(m.id);o.links=info.links;o.mergeGroup=info.group||'';
       }
       const last=journal.latest.get(m.id);
-      if(last&&regCanRetry_(last.event))o.issues.push(canWrite?'Mise à jour incomplète. Voir le dernier mouvement pour la relancer.':'Mise à jour incomplète. Prévenir un gestionnaire du registre.');
+      if(last&&regCanRetry_(last.event))o.issues.push((last.event.type==='Fusion'?canMerge:canWrite)?'Mise à jour incomplète. Voir le dernier mouvement pour la relancer.':'Mise à jour incomplète. Prévenir un gestionnaire du registre.');
       return o;
     });
     if(regGet_('clock')!=='1')notices.push('Planification automatique à contrôler.');
     if(regGet_('problem'))notices.push(regGet_('problem'));
     if(!regGet_('saved')||Date.now()-regDate_(regGet_('saved')).getTime()>40*3600000)notices.push('Sauvegarde quotidienne à vérifier.');
-    return {members:visible,history:history,checkedAt:new Date().toISOString(),backup:regGet_('saved'),canWrite:canWrite,canMerge:!!mergeIndex,focusId:focusId,notice:notices.join(' ')};
+    return {members:visible,history:history,checkedAt:new Date().toISOString(),backup:regGet_('saved'),canWrite:canWrite,canMerge:canMerge,mergeAvailable:!!mergeIndex,focusId:focusId,notice:notices.join(' ')};
   });
 }

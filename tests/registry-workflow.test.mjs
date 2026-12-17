@@ -401,7 +401,7 @@ test('fusion • le registre conserve les clés, les archives et les prénoms DG
   for(const h of visible.history)assert.ok(!('merged' in h)&&!('before' in h)&&!('after' in h));
 });
 
-test('fusion • aperçu et enregistrement réservés aux administrateurs personnels, y compris si le rôle change',()=>{
+test('fusion • aperçu et enregistrement réservés aux profils personnels habilités, y compris si le rôle change',()=>{
   const {ctx,request,calls,preview,get}=mergeFixture();
   const {confirmation}=preview(request);assert.ok(confirmation);
   for(const token of ['reader','manager','test','shared']){
@@ -448,7 +448,7 @@ test('fusion • révisions, sélection, homonyme et liaison modifiée sont vér
   assert.equal(ctx.regJournal_(ctx.regOpen_()).history.length,1);
 });
 
-test('fusion • après incident, la relance reste administrative et ne duplique pas le mouvement',()=>{
+test('fusion • après incident, la relance exige le droit de fusion et ne duplique pas le mouvement',()=>{
   const {ctx,calls,request,effects,correct,apply,get,payload}=mergeFixture();
   effects.presence=(op,dry)=>dry?correct(op,true):{ok:false,message:'Écriture interrompue'};
   assert.equal(apply(request).partial,true);
@@ -538,4 +538,85 @@ test('registre • seule la capacité de protection du courriel est exposée aux
     assert.ok(!JSON.stringify(m).includes('confidentiel'));props.delete(name+hash);
   }
   assert.equal(get().members[0].protectedEmail,false);
+});
+
+function grantFusion(f,type='read'){
+  const original=f.ctx.assertBureauSession_;
+  const grant={active:true};
+  f.ctx.assertBureauSession_=token=>{
+    const auth=original(token);
+    if(token==='delegate')return {...auth,modules:{registre:type,...(grant.active?{fusion_registre:'manage'}:{})}};
+    return auth;
+  };
+  return grant;
+}
+test('fusion nominative • consulter et fusionner sans aucun autre mouvement, gestion sans fusion inchangée',()=>{
+  const f=mergeFixture(),{ctx,request,calls,get,payload}=f;grantFusion(f);
+  const state=ctx.getMemberRegistry('delegate');
+  assert.equal(state.canWrite,false);assert.equal(state.canMerge,true);assert.equal(state.mergeAvailable,true);
+  assert.ok(state.members.every(m=>m.mergeGroup&&m.links));
+  for(const other of ['manager','reader','shared','test'])assert.throws(()=>ctx.previewRegistryMovement(request,other));
+  for(const t of ['Identité','Admission','Démission','Coordonnées','Synchronisation','Mutation'])
+    assert.throws(()=>ctx.previewRegistryMovement({...payload(t),fusion_registre:'manage'},'delegate'),/autorisé/);
+  const view=ctx.previewRegistryMovement(request,'delegate');assert.ok(view.confirmation);
+  assert.equal(calls.length,0);
+  assert.equal(ctx.applyRegistryMovement({...request,confirmation:view.confirmation},'delegate').partial,false);
+  assert.equal(get().members.length,1);assert.equal(calls.length,1);
+  assert.throws(()=>ctx.applyRegistryMovement({...request,confirmation:view.confirmation},'delegate'));
+});
+test('fusion nominative • révocation avant validation, accès Bureau et alias historiques vérifiés sous verrou',()=>{
+  for(const block of ['revoke','other','alias','own','missing','other-person']){
+    const f=mergeFixture(),{ctx,request,privileged,calls,get}=f;
+    const grant=grantFusion(f,'manage');
+    const view=ctx.previewRegistryMovement(request,'delegate');assert.ok(view.confirmation);
+    const table=ctx.getTableData_;
+    ctx.accessLocked_=fn=>{
+      if(block==='revoke')grant.active=false;
+      if(block==='other')privileged.add('ID1');
+      if(block==='alias')privileged.add('previous');
+      ctx.getTableData_=()=>{
+        const t=table();
+        if(block==='alias')t.rows[0].Cle_Historique='previous';
+        if(block==='own')t.rows[0].Cle_Historique='key-delegate';
+        if(block==='missing')t.rows=[];
+        if(block==='other-person')t.rows.push({...t.rows[0],ID_Membre:'ID2'});
+        return t;
+      };
+      return fn();
+    };
+    assert.throws(()=>ctx.applyRegistryMovement({...request,confirmation:view.confirmation},'delegate'));
+    assert.equal(calls.length,0);assert.equal(get().members.length,3);
+  }
+});
+test('fusion nominative • la relance reste limitée au dernier événement de fusion',()=>{
+  const f=mergeFixture(),{ctx,effects,correct,apply,request,get,payload,privileged}=f;
+  grantFusion(f);
+  effects.presence=(op,dry)=>dry?correct(op,true):{ok:false,message:'Reprendre'};
+  assert.equal(apply(request).partial,true);
+  const last=ctx.getMemberRegistry('delegate').history[0];assert.equal(last.canRetry,true);assert.equal(last.canUndo,false);
+  const retry={...payload('Relance'),eventId:last.id};
+  effects.presence=correct;
+  privileged.add('ID1');
+  assert.throws(()=>ctx.previewRegistryMovement(retry,'delegate'),/accès Bureau/);
+  privileged.clear();
+  const view=ctx.previewRegistryMovement(retry,'delegate');
+  assert.equal(ctx.applyRegistryMovement({...retry,confirmation:view.confirmation},'delegate').partial,false);
+  assert.equal(get().members.length,1);
+  const b=platform();grantFusion(b);b.ctx.regEnsure_();
+  b.effects.contacts=()=>({ok:false,message:'Incident'});
+  b.apply(b.payload('Coordonnées',{ville:'Nantes'}));
+  const other=b.get().history[0];
+  assert.throws(()=>b.ctx.previewRegistryMovement({...b.payload('Relance'),eventId:other.id},'delegate'),/autorisé/);
+});
+test('fusion nominative • absence temporaire d’une liste et absence de droit restent distinctes',()=>{
+  const f=mergeFixture();grantFusion(f);f.data.missing.push('Source');
+  const state=f.ctx.getMemberRegistry('delegate');
+  assert.ok(state.canMerge);assert.equal(state.mergeAvailable,false);
+  assert.throws(()=>f.ctx.previewRegistryMovement(f.request,'delegate'),/indisponible/);
+  assert.equal(f.calls.length,0);
+});
+test('fusion • deux prénoms sans rapport et une adresse familiale ne prouvent pas un doublon',()=>{
+  const f=mergeFixture(data=>{data.dg[0][2]='Anne';});
+  assert.throws(()=>f.preview(f.request),/prénoms différents/);
+  assert.equal(f.calls.length,0);
 });

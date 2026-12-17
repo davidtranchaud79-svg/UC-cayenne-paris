@@ -198,13 +198,24 @@ function regApproval_(plan,preview,token){
 }
 function regRequestPlan_(payload,journal,session,nonce,books){
   if(payload&&payload.type==='Fusion'){
-    regCheckMergeAdmin_(session);
+    regCheckMergeRight_(session);
     return regFusionPlan_(payload,journal,session.actor,nonce,regData_(books));
   }
-  return regPlan_(payload,journal,session.actor,nonce);
+  const plan=regPlan_(payload,journal,session.actor,nonce);
+  // L’historique, jamais le navigateur, détermine le droit exigé pour la reprise.
+  if(plan.op.type==='Fusion')regCheckMergeRight_(session);
+  else if(!session.administrator&&session.modules.registre!=='manage')throw new Error('Accès non autorisé pour ce mouvement.');
+  return plan;
+}
+function regMovementAuth_(token,payload){
+  const type=payload&&payload.type;
+  if(type!=='Fusion'&&type!=='Relance')return regAuth_(token,'manage');
+  const session=regAuth_(token,'read');
+  if(type==='Fusion'||(!session.administrator&&session.modules.registre!=='manage'))regCheckMergeRight_(session);
+  return session;
 }
 function previewRegistryMovement(payload,token){
-  const session=regAuth_(token,'manage');
+  const session=regMovementAuth_(token,payload);
   const journal=regJournal_(regOpen_()),nonce=regUuid_(),books=regBooks_();
   const plan=regRequestPlan_(payload,journal,session,nonce,books),preview=regPreflight_(plan,books,session);
   if(preview.blocked)return preview;
@@ -218,9 +229,9 @@ function regWriteEvent_(sheet,row,op){
   SpreadsheetApp.flush();
 }
 function applyRegistryMovement(payload,token){
-  regAuth_(token,'manage');
+  regMovementAuth_(token,payload);
   return accessLocked_(function(){
-    const session=regAuth_(token,'manage'),nonce=regText_(payload&&payload.confirmation,80);
+    const session=regMovementAuth_(token,payload),nonce=regText_(payload&&payload.confirmation,80);
     const cache=CacheService.getScriptCache(),key=regKey_('approval.'+nonce),approval=cache.get(key);
     if(!nonce||!approval)throw new Error('Validation expirée ou déjà utilisée. Vérifiez à nouveau la fiche.');
     const book=regOpen_(),journal=regJournal_(book),books=regBooks_();
@@ -237,7 +248,8 @@ function applyRegistryMovement(payload,token){
 // Appel interne sous le verrou du registre, après relecture et validation de l’aperçu.
 function regCommitPlan_(plan,journal,book,books,session,approvalKey){
     const op=plan.op,merge=op.type==='Fusion';
-    if(merge)regCheckMergeAdmin_(session);
+    if(merge)regCheckMergeRight_(session,op);
+    else if(!session.administrator&&session.modules.registre!=='manage')throw new Error('Accès non autorisé pour ce mouvement.');
     const sheet=book.getSheetByName('Historique'),row=plan.retry?plan.row:sheet.getLastRow()+1;
     regDailySave_(journal,merge&&!plan.retry);
     if(approvalKey)CacheService.getScriptCache().remove(approvalKey);

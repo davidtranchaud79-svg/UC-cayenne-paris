@@ -15,7 +15,8 @@ const history=[{id:'H-1',memberId:person.id,nom:person.nom,prenom:person.prenom,
 
 function fixture(t,opts={}){
   const login={token:'TEST',personal:true,administrator:true,actor:'Bureau',modules:{},...opts.login};
-  const data={members:opts.members||[person,moved,pending],history:opts.history||history,canWrite:opts.canWrite!==false,canMerge:opts.canMerge,checkedAt:'2026-03-05T05:10:00Z',focusId:opts.focusId};
+  const data={members:opts.members||[person,moved,pending],history:opts.history||history,canWrite:opts.canWrite!==false,
+    canMerge:opts.canMerge,mergeAvailable:opts.mergeAvailable,checkedAt:'2026-03-05T05:10:00Z',focusId:opts.focusId};
   const calls=[],queue=[],errors=[];
   const virtualConsole=new VirtualConsole();
   virtualConsole.on('jsdomError',e=>errors.push(e.message));
@@ -516,15 +517,99 @@ test('Fusion · repli sur e-mail sans groupe, limite de trois et refus du nom se
   assert.equal(requests('applyRegistryMovement').length,0);
 });
 
-test('Fusion · actions réservées à un administrateur personnel habilité et aucune annulation',t=>{
-  for(const opt of [{},{canMerge:true,canWrite:false},{canMerge:true,login:{administrator:false,modules:{registre:'manage'}}},{canMerge:true}]){
+const readerWithMerge={canWrite:false,canMerge:true,login:{administrator:false,modules:{registre:'read',fusion_registre:'manage'}}};
+test('Fusion · aucun filtre, aucune fusion ni relance sans le droit nominatif et la validation serveur',t=>{
+  for(const opt of [{},{canMerge:true,canWrite:false,login:{administrator:false,modules:{registre:'read'}}},
+    {canMerge:true,login:{administrator:false,modules:{registre:'manage'}}},
+    {canMerge:true,login:{administrator:false,modules:{registre:'manage',fusion_registre:'read'}}},
+    {...readerWithMerge,canMerge:false},{canMerge:true}]){
     const {q,click}=fixture(t,{...opt,history:[{...history[0],type:'Fusion'}]});
+    const allowed=opt.canMerge===true&&!opt.login;
+    assert.equal(!!q('[data-filter=duplicates]'),allowed);
     click('[data-member="M-1"]');
-    const allowed=opt.canMerge===true&&!opt.login&&opt.canWrite!==false;
     assert.equal(!!q('[data-operation=Fusion]'),allowed);
     assert.equal(!!q('[data-operation=Relance]'),allowed);
     assert.equal(q('[data-operation=Annulation]'),null);
   }
+});
+
+test('Fusion · en lecture, accès aux seuls groupes proposés et à la fusion sans les autres mouvements',t=>{
+  const {q,click,flush,requests}=fixture(t,{...readerWithMerge,members:mergeMembers});
+  assert.equal(q('#registryNew').hidden,true);
+  click('#registryNew');assert.equal(q('#registryForm'),null);
+  assert.equal(q('[data-filter=duplicates] strong').textContent,'3');
+  click('[data-filter=duplicates]');
+  assert.match(q('#registryMergeSummary').textContent,/fiche à conserver.*Fusionner les doublons/);
+  assert.equal(q('#registryList').querySelectorAll('[data-member]').length,3);
+  assert.match(q('[data-member="M-2"]').textContent,/Groupe 1/);
+  assert.equal(q('[data-member="M-4"], [data-member="M-5"]'),null);
+  click('[data-member="M-2"]');
+  assert.equal(q('#registryActions').querySelectorAll('button').length,1);
+  click('[data-operation=Fusion]');click('input[name=duplicate]');
+  click('#registryPreview');flush();
+  assert.equal(requests('previewRegistryMovement')[0][1].id,'M-2');
+  click('#registryConfirm');flush();
+  assert.equal(requests('applyRegistryMovement')[0][1].type,'Fusion');
+  assert.equal(q('#registryNew').hidden,true);
+  assert.equal(q('[data-operation]'),null);
+});
+
+test('Fusion · le gestionnaire habilité conserve les mouvements et voit la fusion en premier depuis Doublons',t=>{
+  const {q,click}=fixture(t,{canMerge:true,login:{administrator:false,modules:{registre:'manage',fusion_registre:'manage'}},
+    members:[...mergeMembers,{...person,id:'M-6',mergeGroup:'B',nom:'Autre'}]});
+  assert.equal(q('#registryNew').hidden,false);
+  click('[data-filter=duplicates]');
+  assert.equal(q('[data-filter=duplicates] strong').textContent,'5');
+  const rows=Array.from(q('#registryList').querySelectorAll('[data-member]'),m=>m.dataset.member);
+  assert.equal(Math.abs(rows.indexOf('M-6')-rows.indexOf('M-4')),1);
+  click('[data-member="M-2"]');
+  assert.equal(q('#registryActions button').dataset.operation,'Fusion');
+  assert.ok(q('[data-operation="Identité"]'));
+  click('[data-operation=Fusion]');
+  assert.equal(q('#registryForm').querySelectorAll('input[name=duplicate]').length,2);
+});
+
+test('Fusion · la lecture avec droit de fusion ne permet de relancer que les fusions autorisées',t=>{
+  const {q,click,flush,requests}=fixture(t,{...readerWithMerge,history:[...history,
+    {...history[0],id:'H-2',type:'Fusion'},{...history[0],id:'H-3',type:'Fusion',canRetry:false}]});
+  click('[data-filter=history]');
+  assert.equal(q('#registryList').querySelectorAll('[data-operation]').length,1);
+  click('[data-operation=Relance]');click('#registryPreview');flush();
+  assert.equal(requests('previewRegistryMovement')[0][1].eventId,'H-2');
+  click('#registryConfirm');flush();
+  const [,payload]=requests('applyRegistryMovement')[0];
+  assert.equal(payload.eventId,'H-2');
+  assert.equal(payload.type,'Relance');
+  assert.equal(q('#registryNew').hidden,true);
+});
+
+test('Fusion · distinguer un contrôle sans doublon et une liste indisponible',t=>{
+  const empty=fixture(t,{...readerWithMerge,members:mergeMembers.map(m=>({...m,mergeGroup:''}))});
+  empty.click('[data-filter=duplicates]');
+  assert.equal(empty.q('[data-filter=duplicates] strong').textContent,'0');
+  assert.match(empty.q('#registryMergeSummary').textContent,/Aucun doublon proposé.*nom seul/);
+  empty.click('[data-filter=all]');empty.click('[data-member="M-1"]');empty.click('[data-operation=Fusion]');
+  assert.equal(empty.q('input[name=duplicate]'),null);
+  const missing=fixture(t,{...readerWithMerge,mergeAvailable:false,members:mergeMembers,history:[{...history[0],memberId:'M-2',type:'Fusion'}]});
+  missing.click('[data-filter=duplicates]');
+  assert.equal(missing.q('[data-filter=duplicates] strong').textContent,'—');
+  assert.match(missing.q('#registryMergeSummary').textContent,/indisponible.*Contrôler les listes/);
+  missing.click('[data-filter=all]');missing.click('[data-member="M-2"]');
+  assert.match(missing.q('#registryPanel').textContent,/Fusion indisponible/);
+  assert.equal(missing.q('[data-operation]'),null);
+});
+
+test('Fusion · révocation entre aperçu et confirmation, verrouillage et purge des groupes',t=>{
+  const {q,click,flush,requests}=fixture(t,{...readerWithMerge,members:mergeMembers,
+    fail:'applyRegistryMovement',error:'Accès non autorisé à cette fonction.'});
+  click('[data-filter=duplicates]');click('[data-member="M-1"]');click('[data-operation=Fusion]');
+  click('input[name=duplicate]');click('#registryPreview');flush();
+  click('#registryConfirm');flush();
+  assert.equal(requests('applyRegistryMovement').length,1);
+  assert.equal(q('#accessPanel').hidden,false);
+  assert.match(q('#adminNotice').textContent,/droits sur le registre/);
+  assert.equal(q('[data-filter=duplicates], #registryConfirm'),null);
+  assert.doesNotMatch(q('#screen-registre').textContent,/Éloïse|Martinot|Groupe 1/);
 });
 
 test('Coordonnées · confirmation de diffusion explicite et décochée par défaut',t=>{

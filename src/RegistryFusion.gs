@@ -1,8 +1,33 @@
 // Une fusion réunit les références du registre. Elle ne supprime aucune ligne source,
 // ne transfère aucun identifiant de connexion et n’en crée jamais un deuxième.
-function regCheckMergeAdmin_(session){
-  if(!session||session.administrator!==true||session.personal!==true||session.test||!session.key)
-    throw new Error('Fusion réservée à un administrateur personnel du Bureau des compagnons.');
+function regMayMerge_(session){
+  if(!session||session.personal!==true||session.test||!session.key)return false;
+  const rights=session.modules||{};
+  return session.administrator===true||
+    (['read','manage'].includes(rights.registre)&&rights.fusion_registre==='manage');
+}
+function regCheckMergeRight_(session,op){
+  if(!regMayMerge_(session))throw new Error('Accès non autorisé. Le droit « Fusionner les doublons » est nécessaire sur votre profil personnel.');
+  if(!op||session.administrator===true)return;
+  // La délégation sert uniquement aux fiches ordinaires. Inclure les identifiants
+  // historiques, même si Présences est déjà à jour ou si on relance une autre liste.
+  const selected=[op.before,op.after].concat(op.merged||[]).filter(Boolean);
+  const keys=new Set(selected.map(m=>clean_(m.presenceKey)).filter(Boolean));
+  const names=new Set(selected.flatMap(m=>[regName_(m.nom,m.prenom),regName_(m.prenom,m.nom)]));
+  const emails=new Set(selected.map(m=>regMergeMail_(m.email)).filter(Boolean));
+  const table=getTableData_(UC_APP.sheets.membres);
+  if(!table.headerRow||!table.rows.length)throw new Error('Vérification des accès Bureau indisponible.');
+  const linked=table.rows.filter(m=>keys.has(clean_(m.ID_Membre))||names.has(regName_(m.Nom,m.Prenom))||
+    emails.has(regMergeMail_(m.Email))||memberAliases_(m).some(k=>keys.has(k)));
+  if(keys.size>1||linked.length!==keys.size||linked.some(m=>!keys.has(clean_(m.ID_Membre))))
+    throw new Error('Identifiants Présences à vérifier avant de fusionner ces fiches.');
+  const aliases=new Set(linked.flatMap(m=>memberAliases_(m)));
+  if(table.rows.some(m=>!linked.includes(m)&&memberAliases_(m).some(k=>aliases.has(k))))
+    throw new Error('Identifiant historique ambigu dans Présences.');
+  for(const key of new Set([...keys,...aliases])){
+    if(key===session.key||bureauMemberHasPrivilegedAccess_(key))
+      throw new Error('Cette fusion concerne votre compte ou un accès Bureau. Elle nécessite un administrateur.');
+  }
 }
 function regMergeMail_(s){return clean_(s).toLowerCase();}
 function regMergeName_(m){return regName_(m.nom,m.prenom);}
@@ -71,6 +96,12 @@ function regFusionPlan_(payload,journal,actor,nonce,data){
   // Une boîte familiale ne suffit pas pour rapprocher des noms sans rapport.
   if(selected.some(m=>![m.nom,m.prenom].some(v=>regNorm_(v)===regNorm_(nom))))
     throw new Error('Les noms de famille ne concordent pas. Vérifiez les identités avant de fusionner.');
+  // Ne pas confondre deux membres d’une famille partageant une boîte mail.
+  // Un prénom usuel peut être suivi des autres prénoms dans le fichier DG.
+  const firstNames=selected.filter(m=>regNorm_(m.nom)===regNorm_(nom))
+    .map(m=>regNorm_(clean_(m.prenom).split(/\s+/)[0]));
+  if(new Set(firstNames).size>1)
+    throw new Error('Des prénoms différents utilisent la même adresse. Vérifiez les fiches avant toute fusion.');
   for(const person of selected.concat([{nom:nom,prenom:prenom}])){
     labels.add(regMergeName_(person));labels.add(regName_(person.prenom,person.nom));
     if(person.dgNom)labels.add(regName_(person.dgNom,person.dgPrenom));
@@ -93,8 +124,12 @@ function regFusionPlan_(payload,journal,actor,nonce,data){
        (!['dg','external'].includes(source)&&(!ref||ref!==row.ref))||
        (source==='external'&&ref&&row.ref!==ref))
       throw new Error('Plusieurs correspondances ou liaison incertaine dans '+(REG_NAMES_[source]||'le listing')+'. Aucune fusion.');
-    const owners=selected.filter(m=>regMergeName_(m)===regMergeName_(row)||
+    let owners=selected.filter(m=>regMergeName_(m)===regMergeName_(row)||
       source==='dg'&&m.dgNom&&regName_(m.dgNom,m.dgPrenom)===regMergeName_(row));
+    if(owners.length>1&&row.ref&&ref){
+      const field=source==='presence'?'presenceKey':source==='young'?'youngId':'contactId';
+      owners=owners.filter(m=>m[field]===row.ref);
+    }
     if(owners.length!==1)throw new Error('Identité de la source à contrôler. Une fiche a pu changer.');
     proofs.add(owners[0].id);
     rows[source]=row;
@@ -146,7 +181,7 @@ function regMergeTarget_(key,book,op,dryRun,session){
     fields:['nom','prenom'].filter(k=>before[k]!==op.after[k])},dryRun,session);
 }
 function regMergePreview_(plan,books,session){
-  regCheckMergeAdmin_(session);
+  regCheckMergeRight_(session,plan.op);
   const op=plan.op,results=regTargets_(plan).map(k=>regMergeTarget_(k,books[k],op,true,session));
   const warnings=results.filter(r=>!r.ok).map(r=>r.label+' · '+r.message);
   const impacts=results.filter(r=>r.ok).map(r=>r.label+' · '+r.message);
@@ -154,3 +189,75 @@ function regMergePreview_(plan,books,session){
   return {summary:(plan.retry?'Reprise de la fusion':'Fusion de '+(op.merged.length+1)+' fiches')+' · '+op.after.prenom+' '+op.after.nom+
     ' · '+op.after.statut+' · '+op.after.situation,impacts:impacts,warnings:warnings,blocked:warnings.length>0};
 }
+
+// BEGIN_DEPLOY_20261217_7
+// Installation nominative demandée par le propriétaire du classeur, identifié
+// avant la publication. Aucun champ de requête HTTP ne fournit le destinataire,
+// les autorisations ou les informations d’authentification.
+function regReleaseProfile_(){
+  const target='c84395ccce5719d4c1ba3faa5a4a710362bfccd6dfc352ff9f39bba8c0591c2a';
+  const all=getTableData_(UC_APP.sheets.membres).rows;
+  const matches=all.filter(m=>m.ID_Membre&&m.Email&&
+      accessHash_(JSON.stringify([clean_(m.ID_Membre),regMergeMail_(m.Email)]))===target);
+  if(matches.length!==1)return null;
+  const member=matches[0],key=clean_(member.ID_Membre);
+  if(!isActive_(member.Actif)||bureauUniqueEmailMember_(member.Email,all)!==member||
+      all.some(m=>m!==member&&memberAliases_(m).includes(key)))return null;
+  const grant=bureauProfileGrant_(key);
+  return {key,grant,hash:accessHash_(JSON.stringify([key,grant]))};
+}
+// Le contrôle d’installation ne modifie aucun profil. Il enregistre au maximum
+// une tâche ponctuelle privée, sans argument utilisable depuis un navigateur.
+function regReleaseState_(){
+  const tag='install.20261217.7';
+  try{return accessLocked_(function(){
+    const status=regGet_(tag);
+    if(status&&status!=='Pending')return status;
+    if(status==='Pending')return 'Pending';
+    const target=regReleaseProfile_();
+    if(!target)return 'Review';
+    if(!target.grant.enabled)return 'Inactive';
+    if(target.grant.administrator||target.grant.modules.fusion_registre==='manage'){
+      regSet_(tag,'Current');return 'Current';
+    }
+    const job=ScriptApp.newTrigger('regReleaseWorker_').timeBased().after(1000).create();
+    regSet_(tag+'.job',JSON.stringify({id:String(job.getUniqueId()),expected:target.hash,expires:Date.now()+600000}));
+    regSet_(tag,'Pending');return 'Pending';
+  });}catch(_){return 'Review';}
+}
+function regReleaseWorker_(event){
+  const tag='install.20261217.7';
+  if(!event||!event.triggerUid)return;
+  accessLocked_(function(){
+    if(regGet_(tag)!=='Pending')return;
+    const job=JSON.parse(regGet_(tag+'.job')||'{}');
+    if(!job.id||String(event.triggerUid)!==job.id)return;
+    // Consommer la demande avant l’écriture. Ne jamais rétablir un droit retiré.
+    regSet_(tag,'Review');
+    try{
+      if(!(Date.now()<job.expires))return;
+      const t=regReleaseProfile_();
+      if(!t||t.hash!==job.expected||!t.grant.enabled||t.grant.administrator)return;
+      const prop=bureauProfileProperty_(t.key),store=regProp_(),raw=store.getProperty(prop);
+      const old=JSON.parse(raw);
+      if(!old||old.v!==1||old.enabled!==true||old.administrator!==false||
+          old.revision!==t.grant.revision||!old.modules||old.modules.fusion_registre)return;
+      const modules=bureauNormalizeModules_(Object.assign({},old.modules,{fusion_registre:'manage'}));
+      if(!modules.registre)modules.registre='read';
+      const next=Object.assign({},old,{modules,revision:Utilities.getUuid()});
+      if(raw!==store.getProperty(prop))return;
+      store.setProperty(prop,JSON.stringify(next));
+      const actual=regReleaseProfile_();
+      if(!actual||actual.key!==t.key||actual.grant.revision!==next.revision||
+          actual.grant.administrator||!actual.grant.enabled||
+          !['read','manage'].includes(actual.grant.modules.registre)||actual.grant.modules.fusion_registre!=='manage'||
+          Object.keys(old.modules).some(k=>actual.grant.modules[k]!==old.modules[k]))return;
+      regSet_(tag+'.audit',JSON.stringify({date:new Date().toISOString(),profile:accessHash_(t.key),
+        before:t.hash,after:actual.hash,modules:Object.keys(modules).filter(k=>!(k in old.modules))}));
+      regSet_(tag,'Applied');
+    }finally{
+      regProp_().deleteProperty(regKey_(tag+'.job'));
+    }
+  });
+}
+// END_DEPLOY_20261217_7

@@ -553,3 +553,39 @@ test('Administration des accès · attribuer, modifier puis retirer le droit Reg
     assert.equal(select().value,mode);
   }
 });
+
+test('Administration des accès · la fusion se choisit séparément de la gestion et suit le retrait du registre',t=>{
+  const profiles=[{...profile('MEM-ONE','Camille'),hasBureauPassword:true}];
+  const catalog=vm.runInNewContext(read('BureauProfiles.gs')+'\nbureauModuleCatalog_()');
+  const a=fixture({login:{token:'ADMIN-PERSONAL',personal:true,administrator:true,key:'MEM-ADMIN',modules:{}},
+    profiles,listBureauAccessProfiles:()=>({profiles,catalog})});
+  t.after(()=>a.dom.window.close());
+  a.login();a.openAdmin();a.select('MEM-ONE');
+  const field=id=>a.doc.getElementById('access-module-'+id),fusion=()=>field('fusion_registre');
+  const select=(id,value)=>{
+    const el=field(id);el.value=value;el.dispatchEvent(new a.dom.window.Event('change',{bubbles:true}));
+  };
+  const save=()=>{
+    a.submit('bureauAccessEditor');a.flush();
+    const [payload]=a.calls.filter(c=>c.method==='saveBureauAccessProfile').at(-1).args;
+    assert.equal(payload.sendInvitation,false);
+    return structuredClone(payload.bureau.modules);
+  };
+  assert.equal(fusion().labels[0].textContent,'Fusionner les doublons');
+  assert.deepEqual(Array.from(fusion().options,o=>o.textContent),['Aucun accès','Autoriser']);
+  assert.match(a.doc.getElementById(fusion().getAttribute('aria-describedby')).textContent,/compte personnel/);
+  a.change('bureauAccessEnabled',true);
+  assert.equal(fusion().disabled,true);
+  select('registre','read');assert.equal(fusion().disabled,false);assert.equal(fusion().value,'');
+  select('fusion_registre','manage');
+  assert.deepEqual(save(),{registre:'read',fusion_registre:'manage'});
+  assert.equal(fusion().value,'manage');select('fusion_registre','');
+  assert.deepEqual(save(),{registre:'read'});
+  select('registre','manage');assert.equal(fusion().value,'');
+  select('fusion_registre','manage');select('registre','');
+  assert.equal(fusion().disabled,true);assert.equal(fusion().value,'');
+  assert.deepEqual(save(),{});
+  select('registre','manage');assert.equal(fusion().value,'');
+  a.change('bureauAccessAdministrator',true);assert.equal(fusion().disabled,true);
+  assert.match(a.doc.getElementById('bureauMergeHelp').textContent,/administrateur personnel/);
+});

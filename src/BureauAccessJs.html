@@ -3,8 +3,9 @@ const bureauAccessState={profiles:[],catalog:[],policy:null,selected:'',request:
 function isBureauAdministrator(){return !!state.token&&state.bureauAuth?.administrator===true;}
 function bureauCan(module,mode='read'){
   if(!state.token)return false;
-  if(module==='registre'&&(state.bureauAuth?.personal!==true||state.testSession))return false;
+  if((module==='registre'||module==='fusion_registre')&&(state.bureauAuth?.personal!==true||state.testSession))return false;
   if(isBureauAdministrator())return true;
+  if(module==='fusion_registre'&&!bureauCan('registre'))return false;
   const granted=state.bureauAuth?.modules?.[module];
   return mode==='manage'?granted==='manage':mode==='open'?granted==='open':granted==='read'||granted==='manage';
 }
@@ -137,6 +138,7 @@ function selectedBureauAccessProfile(){return bureauAccessState.profiles.find(pr
 function bureauAccessDraft(){
   const enabled=document.getElementById('bureauAccessEnabled').checked,administrator=enabled&&document.getElementById('bureauAccessAdministrator').checked,modules={};
   if(enabled&&!administrator)document.querySelectorAll('[data-access-module-choice]').forEach(select=>{if(select.value)modules[select.dataset.accessModuleChoice]=select.value;});
+  if(!['read','manage'].includes(modules.registre))delete modules.fusion_registre;
   const youthEnabled=document.getElementById('bureauAccessYouthEnabled').checked,rights=youthEnabled?Array.from(document.querySelectorAll('[data-access-youth-right]:checked'),input=>input.dataset.accessYouthRight):[];
   return {bureau:{enabled,administrator,modules},youth:{enabled:youthEnabled,rights}};
 }
@@ -196,12 +198,18 @@ function selectBureauAccessPerson(key){
     const select=document.createElement('select');select.id=label.htmlFor;select.dataset.accessModuleChoice=item.id;
     const none=document.createElement('option');none.value='';none.textContent='Aucun accès';select.appendChild(none);
     const labels={read:'Consulter',manage:'Gérer',open:'Ouvrir le raccourci'};
+    if(item.id==='fusion_registre')labels.manage='Autoriser';
     (item.modes||[]).filter(mode=>Object.prototype.hasOwnProperty.call(labels,mode)).forEach(mode=>{const option=document.createElement('option');option.value=mode;option.textContent=labels[mode];select.appendChild(option);});
     select.value=profile.bureau?.modules?.[item.id]||'';row.appendChild(label);row.appendChild(select);
     if(item.id==='registre'){
       const note=document.createElement('small');
       note.id='bureauRegistryHelp';select.setAttribute('aria-describedby',note.id);
       note.textContent='« Consulter » donne accès aux fiches, aux coordonnées et à l’historique. « Gérer » permet de corriger les noms, e-mails et autres coordonnées et de répercuter les mouvements dans les listes, dont le 1er en ville. L’adresse de connexion au Bureau et les droits restent sous contrôle administrateur.';
+      row.appendChild(note);
+    }
+    if(item.id==='fusion_registre'){
+      const note=document.createElement('small');
+      note.id='bureauMergeHelp';select.setAttribute('aria-describedby',note.id);
       row.appendChild(note);
     }
     if(item.external){const note=document.createElement('small');note.textContent='Application séparée · autorisation propre à vérifier';row.appendChild(note);}modules.appendChild(row);
@@ -217,6 +225,14 @@ function applyBureauAccessEditorState(){
   document.getElementById('bureauAccessEnabled').disabled=blocked;
   document.getElementById('bureauAccessAdministrator').disabled=blocked||!enabled;
   document.querySelectorAll('[data-access-module-choice]').forEach(input=>{input.disabled=blocked||!enabled||administrator;});
+  const merge=document.getElementById('access-module-fusion_registre');
+  if(merge){
+    const canRead=['read','manage'].includes(document.getElementById('access-module-registre')?.value);
+    if(!canRead){merge.disabled=true;merge.value='';}
+    document.getElementById('bureauMergeHelp').textContent=enabled&&administrator?
+      'La fusion est incluse avec un compte administrateur personnel.':
+      'Choisissez « Consulter » ou « Gérer » pour le registre, puis autorisez la fusion sur ce compte personnel. Retirer l’accès au registre retire aussi le droit de fusion.';
+  }
   document.getElementById('bureauAccessYouthEnabled').disabled=blocked;
   document.querySelectorAll('[data-access-youth-right]').forEach(input=>{input.disabled=blocked||!document.getElementById('bureauAccessYouthEnabled').checked;});
   const draft=bureauAccessDraft(),hasBureau=draft.bureau.enabled||draft.youth.enabled,changed=bureauAccessRightsChanged(p),address=String(p?.email||'').trim(),invitation=document.getElementById('bureauAccessSendInvitation'),pending=bureauAccessInvitationPending(p);

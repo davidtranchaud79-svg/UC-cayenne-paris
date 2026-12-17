@@ -8,6 +8,7 @@ function bureauModuleCatalog_() {
     {id:'presences',label:'Présences, événements et pointage',group:'Vie de la Cayenne',modes:['read','manage'],external:false},
     {id:'agapes',label:'Organisation des agapes',group:'Vie de la Cayenne',modes:['read','manage'],external:false},
     {id:'registre',label:'Registre des membres',group:'Répertoires',modes:['read','manage'],external:false},
+    {id:'fusion_registre',label:'Fusionner les doublons',group:'Répertoires',modes:['manage'],external:false},
     {id:'contacts',label:'Contacts du publipostage',group:'Répertoires',modes:['read'],external:false},
     {id:'listing_dg',label:'Listing DG',group:'Répertoires',modes:['read'],external:false},
     {id:'integrations',label:'Pilotage des applications',group:'Contrôle',modes:['read'],external:false},
@@ -53,6 +54,7 @@ function bureauProfileGrant_(key) {
     const record=JSON.parse(raw);
     if(!record||record.v!==1||typeof record.enabled!=='boolean'||typeof record.administrator!=='boolean'||typeof record.revision!=='string')throw new Error();
     const modules=bureauNormalizeModules_(record.modules);
+    if(!['read','manage'].includes(modules.registre))delete modules.fusion_registre;
     return {enabled:record.enabled,administrator:record.enabled&&record.administrator,modules:record.enabled?modules:{},revision:record.revision};
   }catch(_){return {enabled:false,administrator:false,modules:{},revision:'invalid'};}
 }
@@ -129,12 +131,17 @@ function assertBureauSession_(token) {
   const mainOk=session.test!==true&&expected&&session.version===expected;
   const testOk=session.test===true&&testHash&&session.version===testHash;
   if(!mainOk&&!testOk)throw new Error('SESSION_EXPIRED: Reconnectez-vous avec le code du bureau.');
-  return Object.assign({},session,{personal:false,administrator:true,actor:session.test===true?'Profil test administrateur':'Code commun du Bureau principal',modules:bureauAllModules_()});
+  const modules=bureauAllModules_();
+  delete modules.fusion_registre;
+  return Object.assign({},session,{personal:false,administrator:true,actor:session.test===true?'Profil test administrateur':'Code commun du Bureau principal',modules:modules});
 }
 function assertBureauAccess_(token,module,mode) {
   const session=assertBureauSession_(token),required=mode||'read';
   const item=bureauModuleCatalog_().find(function(entry){return entry.id===module;});
   if(!item||!item.modes.includes(required))throw new Error('Autorisation demandée invalide.');
+  if(module==='fusion_registre'&&(session.personal!==true||session.test||!session.key||
+      !session.administrator&&!['read','manage'].includes(session.modules.registre)))
+    throw new Error('Accès non autorisé. La fusion exige un accès personnel au registre.');
   if(session.administrator)return session;
   const granted=session.modules[module];
   if(granted!==required&&!(required==='read'&&granted==='manage'))throw new Error('Accès non autorisé à cette fonction. Contactez un administrateur.');
@@ -230,6 +237,8 @@ function saveBureauAccessProfile(payload,token) {
     if(!bureau||typeof bureau.enabled!=='boolean'||typeof bureau.administrator!=='boolean'||!youth||typeof youth.enabled!=='boolean'||!Array.isArray(youth.rights))
       throw new Error('Profil d’accès invalide.');
     const modules=bureauNormalizeModules_(bureau.modules||{}),knownYouth=youthRightIds_();
+    if(bureau.enabled&&!bureau.administrator&&modules.fusion_registre&&!['read','manage'].includes(modules.registre))
+      throw new Error('Pour autoriser la fusion, choisissez « Consulter » ou « Gérer » dans Registre des membres.');
     if(youth.rights.some(function(right){return !knownYouth.includes(right);}))throw new Error('Droit du Bureau des jeunes inconnu.');
     if(!isActive_(member.Actif)&&(bureau.enabled||youth.enabled))throw new Error('Réactivez d’abord le membre avant de lui attribuer un accès Bureau.');
     if(!bureau.enabled||!bureau.administrator)assertBureauAdministratorRetained_(key,'demote');

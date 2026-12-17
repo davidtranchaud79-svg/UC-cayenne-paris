@@ -8,6 +8,7 @@
   .reg-tools,.reg-filters,.reg-actions,.reg-top,.reg-heading,.reg-message{margin-bottom:16px}
   .reg-message{white-space:pre-line}
   .reg-filters{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+  @media(min-width:901px){.reg-filters.reg-with-merge{grid-template-columns:repeat(7,minmax(0,1fr))}}
   .reg-filter,.reg-person{appearance:none;display:flex;align-items:center;gap:9px;min-width:0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;color:var(--ink);font-weight:650;text-align:left}
   .reg-filter{justify-content:center;flex-direction:column;text-align:center;gap:5px;font-size:13px;line-height:1.28;padding:14px 5px}
   .reg-filter strong{font-weight:700;font-size:22px;line-height:1.1;color:var(--wine)}
@@ -52,7 +53,11 @@
   #registryBusy:not(:empty){margin:12px 0;font-weight:650;color:var(--wine)}
   .reg-history-meta{font-size:13px;color:var(--muted);margin-top:5px}
   @media(hover:hover) and (pointer:fine){.reg-filter:hover,.reg-person:hover{border-color:var(--wine)}}
-  @media(max-width:900px){.reg-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  @media(max-width:900px){
+    .reg-filters{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .reg-filters [data-filter="duplicates"]{grid-column:1/-1;flex-direction:row;min-height:44px;padding:5px}
+    .reg-filters [data-filter="duplicates"] strong{font-size:17px}
+  }
   @media(max-width:580px){
     #screen-registre .panel-pad{padding:16px}
     .reg-grid,.reg-data{grid-template-columns:minmax(0,1fr);gap:12px}
@@ -76,6 +81,7 @@
   <div id="registryDirectory" hidden>
     <div id="registrySummary" class="small reg-message"></div>
     <div id="registryFilters" class="reg-filters" role="group" aria-label="Affichage du registre"></div>
+    <p id="registryMergeSummary" class="small reg-message" hidden></p>
     <p id="registryYoungSummary" class="small reg-message" hidden></p>
     <div class="reg-heading">
       <div class="search-box">
@@ -104,10 +110,23 @@ const MemberRegistryUI=(()=>{
   const labels={nom:'Nom',prenom:'Prénom',statut:'Statut',email:'Adresse e-mail',telephone:'Téléphone',adresse:'Adresse',cp:'Code postal',ville:'Ville',metier:'Métier',secteur:'Secteur',province:'Nom de province',destination:'Cayenne de destination'};
   const types={email:'email',telephone:'tel',date:'date'};
   let members=[],history=[],filter='all',request=0,loaded=false,busy=false,authorized=false,mergeAllowed=false;
+  let mergeAvailable=false;
+  const groups=new Map();
+  const group=m=>typeof m.mergeGroup==='string'?m.mergeGroup.trim():'';
   const visible=()=>state.currentScreen==='registre'&&bureauScreenAllowed('registre');
   const personal=()=>visible()&&bureauCan('registre');
   const canWrite=()=>personal()&&authorized&&bureauCan('registre','manage');
-  const canMerge=()=>canWrite()&&mergeAllowed&&isBureauAdministrator()&&state.bureauAuth?.personal===true&&!state.testSession;
+  const mergeRight=()=>personal()&&mergeAllowed&&bureauCan('fusion_registre','manage');
+  const canMerge=()=>mergeRight()&&mergeAvailable;
+  const allowedOperation=(type,eventId)=>{
+    if(type==='Fusion')return canMerge();
+    if(type==='Relance'){
+      const event=history.find(h=>h.id===eventId);
+      if(!event||event.canRetry!==true)return false;
+      if(event.type==='Fusion')return canMerge();
+    }
+    return canWrite();
+  };
   const name=m=>[m.prenom,m.nom].filter(Boolean).join(' ');
   const info=m=>[m.statut,m.situation,m.cayenne].filter(Boolean).join(' · ');
   const issues=m=>Array.isArray(m.issues)?m.issues.filter(Boolean):[];
@@ -115,6 +134,7 @@ const MemberRegistryUI=(()=>{
   const pendingTransfer=m=>!m.actif&&Ui.normalize(m.situation).includes('mutation a dater');
   const unresolved=m=>issues(m).length>0||uncertain(m)||m.ambiguous===true;
   const filtered={
+    duplicates:['Doublons',m=>groups.has(group(m))],
     all:['Répertoire',()=>true],
     active:['Actifs',m=>m.actif&&!uncertain(m)],
     young:['1er en ville',m=>m.jeune||m.suiviJeune],
@@ -148,15 +168,15 @@ const MemberRegistryUI=(()=>{
     panel.setAttribute('aria-busy',String(busy));
   }
   function clear(){
-    request++;members=[];history=[];loaded=false;authorized=false;mergeAllowed=false;filter='all';
+    request++;members=[];history=[];loaded=false;authorized=false;mergeAllowed=false;mergeAvailable=false;groups.clear();filter='all';
     search.value='';clearNotice();
     panel.hidden=directory.hidden=byId('New').hidden=true;
     byId('Tools').hidden=false;
-    for(const id of ['Panel','Summary','YoungSummary','Count','List','Filters'])byId(id).replaceChildren();
+    for(const id of ['Panel','Summary','YoungSummary','MergeSummary','Count','List','Filters'])byId(id).replaceChildren();
     setBusy();
   }
   function call(method,payload,success,onFailure){
-    const permitted=()=>personal()&&(method==='load'||(payload?.type==='Fusion'?canMerge():canWrite()));
+    const permitted=()=>personal()&&(method==='load'||allowedOperation(payload?.type,payload?.eventId));
     if(busy||!permitted())return;
     const token=pin(),session=state.session,serial=++request;
     const valid=()=>{
@@ -194,11 +214,19 @@ const MemberRegistryUI=(()=>{
       history=data.history;
       authorized=data.canWrite===true&&bureauCan('registre','manage');loaded=true;
       mergeAllowed=data.canMerge===true;
-      filter=feedback?'history':oldFilter;
+      mergeAvailable=data.mergeAvailable!==false;
+      if(canMerge()){
+        const sizes=new Map();
+        members.forEach(m=>{const key=group(m);if(key)sizes.set(key,(sizes.get(key)||0)+1);});
+        for(const [key,n] of sizes)if(n>1)groups.set(key,groups.size+1);
+      }
+      filter=feedback?'history':oldFilter==='duplicates'&&!mergeRight()?'all':oldFilter;
       search.value=feedback?'':oldQuery;
       byId('New').hidden=!canWrite();
       byId('Summary').textContent=[
-        canWrite()?'':'Consultation seule. Pour enregistrer un mouvement, demandez le droit « Gérer » à un administrateur.',
+        canWrite()?'':mergeRight()?'Consultation et fusion des doublons autorisées.':
+          'Consultation seule. Pour enregistrer un mouvement, demandez le droit « Gérer » à un administrateur.',
+        mergeRight()&&!mergeAvailable?'Fusion momentanément indisponible. Relancez « Contrôler les listes » lorsque les sources sont accessibles.':'',
         data.notice,
         data.checkedAt?'Contrôle du '+displayDate(data.checkedAt):'',
         data.backup?'Sauvegarde du '+displayDate(data.backup):''
@@ -218,13 +246,16 @@ const MemberRegistryUI=(()=>{
     panel.hidden=true;panel.replaceChildren();directory.hidden=false;byId('Tools').hidden=false;
     const root=byId('Filters');
     root.replaceChildren();
+    root.classList.toggle('reg-with-merge',mergeRight());
     Object.entries(filtered).forEach(([key,[label,match]])=>{
+      if(key==='duplicates'&&!mergeRight())return;
       const btn=document.createElement('button');
       btn.type='button';btn.className='reg-filter';btn.dataset.filter=key;
       const count=key==='history'?history.length:members.filter(match).length;
       const linked=key==='young'?members.filter(m=>m.suiviJeune).length:0;
-      btn.innerHTML='<strong>'+(key==='young'&&linked<count?linked+' + '+(count-linked):count)+'</strong>'+esc(label);
+      btn.innerHTML='<strong>'+(key==='duplicates'&&!mergeAvailable?'—':key==='young'&&linked<count?linked+' + '+(count-linked):count)+'</strong>'+esc(label);
       if(key==='young')btn.setAttribute('aria-label',label+' · '+linked+' dossiers liés et '+(count-linked)+' à relier');
+      if(key==='duplicates')btn.setAttribute('aria-label',label+' · '+(mergeAvailable?count+' fiches à comparer':'contrôle indisponible'));
       btn.addEventListener('click',()=>{filter=key;clearNotice();renderList();});
       root.appendChild(btn);
     });
@@ -243,6 +274,14 @@ const MemberRegistryUI=(()=>{
     });
     const kind=showHistory?'mouvement':'fiche';
     byId('Count').textContent=rows.length+' '+kind+(rows.length>1?'s':'');
+    const duplicateView=filter==='duplicates',hint=byId('MergeSummary');
+    hint.hidden=!duplicateView;
+    if(duplicateView){
+      rows.sort((a,b)=>groups.get(group(a))-groups.get(group(b)));
+      hint.textContent=!mergeAvailable?'Une liste est indisponible. Relancez « Contrôler les listes » pour retrouver le bouton « Fusionner les doublons » sur les fiches.':
+        !groups.size?'Aucun doublon proposé. Le nom seul ne suffit pas. Vérifiez les adresses e-mail des deux fiches dans « Répertoire », puis relancez « Contrôler les listes ».':
+        'Ouvrez la fiche à conserver, puis choisissez « Fusionner les doublons ». Comparez les fiches du même groupe avant de confirmer.';
+    }
     byId('YoungSummary').hidden=filter!=='young';
     if(filter==='young'){
       const linked=rows.filter(m=>m.suiviJeune),review=linked.filter(uncertain).length;
@@ -259,12 +298,13 @@ const MemberRegistryUI=(()=>{
       btn.type='button';btn.className='reg-person';btn.dataset.member=m.id;
       const label=issues(m).length;
       btn.innerHTML='<span>'+esc(name(m))+'<small>'+esc(info(m))+'</small>'+
+        (duplicateView?'<small class="reg-alert">Groupe '+groups.get(group(m))+'</small>':'')+
         (m.jeune||m.suiviJeune?'<small>1er en ville'+(!m.suiviJeune?' · À relier':m.jeune?'':uncertain(m)?' · À confirmer':' · Dossier conservé')+(m.secteur?' · '+esc(m.secteur):'')+'</small>':'')+
         (label?'<small class="reg-alert">'+label+' point'+(label>1?'s':'')+' à vérifier</small>':'')+'</span>'+Ui.icon('chevron');
       btn.addEventListener('click',()=>openMember(m));
       list.appendChild(btn);
     });
-    if(!rows.length)list.innerHTML='<p class="small">Aucun résultat pour cette sélection.</p>';
+    if(!rows.length&&(!duplicateView||groups.size))list.innerHTML='<p class="small">Aucun résultat pour cette sélection.</p>';
   }
   function showPanel(html,back,label='Retour au registre'){
     clearNotice();
@@ -289,7 +329,7 @@ const MemberRegistryUI=(()=>{
       (event.reason?'<p>'+esc(event.reason)+'</p>':'')+
       (results.length?'<ul>'+results.map(r=>'<li><span class="'+(r.ok?'reg-good':'reg-alert')+'">'+esc(r.label)+'</span> · '+esc(r.message)+'</li>').join('')+'</ul>':'');
     const actions=document.createElement('div');actions.className='reg-actions';
-    if(m&&!m.ambiguous&&canWrite()&&(event.type!=='Fusion'||canMerge())){
+    if(m&&!m.ambiguous&&(event.type==='Fusion'?canMerge():canWrite())){
       for(const [allowed,type,label] of [[event.canRetry,'Relance','Réessayer les mises à jour en échec'],[event.canUndo,'Annulation','Annuler ce mouvement']]){
         if(allowed!==true||event.type==='Fusion'&&type==='Annulation')continue;
         const btn=document.createElement('button');
@@ -308,7 +348,8 @@ const MemberRegistryUI=(()=>{
     const matching=history.filter(h=>h.memberId===m.id);
     showPanel('<h2>'+esc(name(m))+'</h2><p>'+esc(info(m))+'</p>'+
       (unresolved(m)?'<div class="reg-note"><strong>À vérifier</strong>'+asList(issues(m).length?issues(m):['Situation à confirmer.'])+
-        (m.ambiguous?'Plusieurs identités possibles. '+(canMerge()?'Comparez les fiches avant toute fusion.':'Un administrateur doit vérifier les fiches.'):'')+'</div>':'')+
+        (m.ambiguous?'Plusieurs identités possibles. '+(mergeRight()?'Comparez les fiches avant toute fusion.':'Un administrateur doit vérifier les fiches.'):'')+'</div>':'')+
+      (mergeRight()&&!mergeAvailable?'<p class="reg-note">Fusion indisponible. Revenez au registre et relancez « Contrôler les listes ».</p>':'')+
       '<div class="reg-actions" id="registryActions"></div>'+
       '<dl class="reg-data">'+fields.filter(([,v])=>v).map(([label,v])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>'+
       '<h3>Historique de la fiche</h3><div class="reg-timeline" id="registryTimeline"></div>',()=>returnToDirectory(m.id));
@@ -330,10 +371,11 @@ const MemberRegistryUI=(()=>{
     }
     if(canMerge()){
       const btn=document.createElement('button');
-      btn.type='button';btn.className='btn secondary';btn.dataset.operation='Fusion';
+      btn.type='button';btn.className=filter==='duplicates'?'btn':'btn secondary';btn.dataset.operation='Fusion';
       btn.textContent='Fusionner les doublons';
       btn.addEventListener('click',()=>mergeForm(m));
-      byId('Actions').appendChild(btn);
+      if(filter==='duplicates')byId('Actions').prepend(btn);
+      else byId('Actions').appendChild(btn);
     }
     const container=byId('Timeline');
     matching.forEach(h=>container.appendChild(historyItem(h)));
@@ -357,14 +399,13 @@ const MemberRegistryUI=(()=>{
   function mergeForm(m,draft){
     if(!canMerge()||busy||!members.includes(m))return;
     const email=x=>String(x.email||'').trim().toLowerCase();
-    const group=x=>typeof x.mergeGroup==='string'?x.mergeGroup.trim():'';
-    const candidates=members.filter(x=>x.id!==m.id&&(group(m)||group(x)?
+    const candidates=members.filter(x=>x.id!==m.id&&('mergeGroup' in m||'mergeGroup' in x?
       group(m)&&group(m)===group(x):email(m)&&email(x)===email(m)));
     const heading='<h2>Fusionner les doublons</h2><h3>Fiche de référence</h3>'+
       '<div class="reg-compare-card">'+compareCard(m)+'</div>';
     const back=()=>openMember(m);
     if(!candidates.length){
-      showPanel(heading+'<p class="reg-note">Aucune autre fiche avec une adresse e-mail commune vérifiée. Le nom seul ne permet pas de confirmer un doublon.</p>',back,'Retour à la fiche');
+      showPanel(heading+'<p class="reg-note">Aucune autre fiche avec une adresse e-mail commune vérifiée. Le nom seul ne suffit pas. Vérifiez les coordonnées et relancez « Contrôler les listes » depuis le registre.</p>',back,'Retour à la fiche');
       return;
     }
     showPanel(heading+'<p>La fiche de référence conserve son numéro. Les fiches proposées ont une adresse e-mail commune'+
@@ -397,7 +438,7 @@ const MemberRegistryUI=(()=>{
     });
   }
   function start(type,m,event,draft={}){
-    if(!canWrite()||busy||m?.ambiguous)return;
+    if(!allowedOperation(type,event?.id)||busy||m?.ambiguous)return;
     const creating=type==='Admission',rank=type==='Changement de rang',restore=type==='Réintégration',confirming=type==='Confirmation';
     const transfer=type==='Mutation'&&pendingTransfer(m);
     const identity=type==='Identité',contact=type==='Coordonnées',sync=type==='Synchronisation',undo=type==='Annulation';
@@ -463,7 +504,7 @@ const MemberRegistryUI=(()=>{
     }
     form.addEventListener('submit',e=>{
       e.preventDefault();
-      if(busy||!canWrite()||!form.isConnected||!form.reportValidity())return;
+      if(busy||!allowedOperation(type,event?.id)||!form.isConnected||!form.reportValidity())return;
       const values=Object.fromEntries(Array.from(new FormData(form),([k,v])=>[k,v.trim()]));
       if(((creating||identity)&&(!values.nom||!values.prenom))||(undo&&!values.reason)||(type==='Mutation'&&!values.destination)){
         notify('Complétez les champs obligatoires.');return;
@@ -510,7 +551,7 @@ const MemberRegistryUI=(()=>{
       edit,'Modifier la saisie');
     if(blocked)return;
     byId('Confirm').addEventListener('click',()=>{
-      if(!canWrite()||busy)return;
+      if(!allowedOperation(payload.type,payload.eventId)||busy)return;
       const approval={...payload,confirmation:result.confirmation};
       if(result.publication===true&&byId('PublishExisting')?.checked)approval.publishExisting=true;
       call('apply',approval,response=>{

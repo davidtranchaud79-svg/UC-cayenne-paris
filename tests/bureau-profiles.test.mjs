@@ -307,3 +307,31 @@ test('Caisse jeunes — le lien de gestion Google exige un administrateur du Bur
   assert.equal(session.launchTargets.caisse_jeunes,targets.caisse_jeunes);
   assert.throws(()=>f.ctx.getBureauLaunchTarget('acces_caisse_jeunes',session.token),/invalide/);
 });
+
+test('fusion nominative · la consultation suffit, le retrait s’applique immédiatement sans autre changement',()=>{
+  const f=fixture(),admin=f.admin(),key='MEM-OP',merge={fusion_registre:'manage'};
+  const list=f.ctx.listBureauAccessProfiles(admin.token),item=list.catalog.find(row=>row.id==='fusion_registre');
+  assert.equal(item.label,'Fusionner les doublons');assert.equal(item.group,'Répertoires');
+  assert.deepEqual(Array.from(item.modes),['manage']);
+  const before=JSON.stringify([...f.props]);
+  assert.throws(()=>f.save(key,{modules:merge},undefined,admin.token),/Registre des membres/);
+  assert.throws(()=>f.save(key,{modules:{registre:'read',fusion_registre:'read'}},undefined,admin.token),/invalide/);
+  assert.equal(JSON.stringify([...f.props]),before);
+  f.save(key,{modules:{registre:'read',...merge}},undefined,admin.token);
+  const token=f.ctx.loginBureau(f.issue(key,admin.token).code).token;
+  const session=f.ctx.assertBureauAccess_(token,'fusion_registre','manage');
+  assert.equal(session.administrator,false);assert.equal(session.personal,true);
+  assert.equal(session.modules.registre,'read');assert.equal(session.modules.contacts,undefined);
+  assert.throws(()=>f.ctx.assertBureauAccess_(token,'registre','manage'),/non autorisé/);
+  assert.throws(()=>f.ctx.assertBureauAccess_(f.shared,'fusion_registre','manage'),/non autorisé/);
+  assert.equal(f.ctx.assertBureauSession_(f.shared).modules.fusion_registre,undefined);
+  assert.equal(f.ctx.assertBureauAccess_(admin.token,'fusion_registre','manage').administrator,true);
+  f.save(key,{modules:{registre:'manage'}},undefined,admin.token);
+  assert.throws(()=>f.ctx.assertBureauAccess_(token,'fusion_registre','manage'),/non autorisé/);
+  f.ctx.assertBureauAccess_(token,'registre','manage');
+  f.save(key,{modules:{registre:'manage',...merge}},undefined,admin.token);
+  f.ctx.assertBureauAccess_(token,'fusion_registre','manage');
+  f.save(key,{modules:{}},undefined,admin.token);
+  assert.throws(()=>f.ctx.assertBureauAccess_(token,'fusion_registre','manage'),/non autorisé/);
+  assert.equal(f.sent.length,0);
+});
