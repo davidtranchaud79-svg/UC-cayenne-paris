@@ -203,7 +203,17 @@ function regRequestPlan_(payload,journal,session,nonce,books){
   }
   const plan=regPlan_(payload,journal,session.actor,nonce);
   // L’historique, jamais le navigateur, détermine le droit exigé pour la reprise.
-  if(plan.op.type==='Fusion')regCheckMergeRight_(session);
+  if(plan.op.type==='Fusion'){
+    regCheckMergeRight_(session);
+    if(plan.op.relink){
+      const op=plan.op,selected=[op.before].concat(op.merged),data=regData_(books);
+      if(journal.members.some(m=>m.id!==op.memberId&&([op.relink.from,op.relink.to].includes(clean_(m.contactId))||
+          m.presenceKey===op.after.presenceKey||m.youngId===op.after.youngId||
+          regMergeMail_(m.email)===regMergeMail_(op.after.email))))
+        throw new Error('La liaison est utilisée sur une autre fiche. Vérifiez le registre.');
+      regResolveMailLink_(selected,regMergeIndex_(selected,data),data,op.after,op.relink);
+    }
+  }
   else if(!session.administrator&&session.modules.registre!=='manage')throw new Error('Accès non autorisé pour ce mouvement.');
   return plan;
 }
@@ -239,6 +249,8 @@ function applyRegistryMovement(payload,token){
     const preview=regPreflight_(plan,books,session);
     if(preview.blocked||approval!==regApproval_(plan,preview,token))
       throw new Error('La fiche ou une destination a changé. Contrôlez le nouvel aperçu.');
+    if(preview.relink===true&&payload.confirmRelink!==true)
+      throw new Error('Confirmez la correction du matricule de liaison avant de fusionner les fiches.');
     // L’accord ne concerne que les valeurs déjà publiées vues dans cet aperçu.
     // Ni le journal ni une relance ne peuvent réutiliser cette décision.
     plan.publishExisting=preview.publication===true&&payload.publishExisting===true;
@@ -265,7 +277,7 @@ function regCommitPlan_(plan,journal,book,books,session,approvalKey){
       const result=merge?regMergeTarget_(k,books[k],op,false,session):regTarget_(k,books[k],op,false,session,plan.publishExisting);
       op.results=op.results.filter(r=>r.key!==k).concat([result]);
       regWriteEvent_(sheet,row,op);
-      if(k==='presence'&&!result.ok)break;
+      if((k==='presence'||merge&&op.relink&&k==='contacts')&&!result.ok)break;
     }
     op.pending=op.results.length!==Object.keys(REG_NAMES_).length||merge&&op.results.some(r=>!r.ok);
     regWriteEvent_(sheet,row,op);

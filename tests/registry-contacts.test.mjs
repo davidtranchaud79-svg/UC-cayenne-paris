@@ -385,3 +385,111 @@ test('Publipostage • une liste partagée nécessite un accord ciblé et ne re�
   assert.equal(writes.length,0);
   assert.ok(run({...op,publishExisting:true}).ok);assert.equal(l[1][8],op.after.email);
 });
+
+function detachedContact(){
+  const f=fixture([{type:'anyone',role:'reader'}]),{l,c,sheets}=f;
+  const listing={nom:'Moulin',prenom:'Léa'},contacts={nom:'Moulin du Pont',prenom:'Léa'};
+  l[1][4]=listing.nom;l[1][7]='01 99 00 00 00';
+  c[1][2]=contacts.nom;c[1][3]=contacts.prenom;c[1][5]=m.email.toUpperCase();c[1][24]=92;
+  c[1].fill('',16,23);
+  const formulas=sheets.Contacts.formulas;
+  for(const key of Object.keys(formulas))delete formulas[key];
+  for(const [i,col] of [...'HJKLCFG'].entries())
+    formulas['2,'+(17+i)]="=XLOOKUP($Y2;'listing 2026'!$M$2:$M;'listing 2026'!$"+col+"$2:$"+col+';"")&""';
+  const before={...m,...contacts,contactId:'92'};
+  f.op=operation('Fusion',{...contacts,nom:'MOULIN DU PONT',contactId:'14',telephone:'+33 1 99 00 00 00'},before);
+  f.op.relink={from:'92',to:'14',listing,contacts};
+  return f;
+}
+
+test('Fusion • reprendre les noms de Contacts et la clé du listing, sans autre diffusion ni renumérotation',()=>{
+  const {run,l,c,j,a,sheets,writes,op}=detachedContact();
+  // Les références de facture et les anciens numéros affichés ne sont pas des clés internes.
+  a.push([89,'Exemple','Autre','','','','','',92,'2026-14']);
+  j.push(['2026-01-03',89,'Exemple','Autre']);
+  const formulas=sheets.Contacts.formulas,expected=structuredClone({l,c,j,a,formulas});
+  assert.equal(run(op,true).ok,true);assert.equal(writes.length,0);
+  assert.equal(run(op).ids.contactId,'14');
+  expected.l[1][3]=c[1][3];expected.l[1][4]=c[1][2];expected.c[1][24]=14;
+  assert.deepEqual({l,c,j,a,formulas},expected);
+  c[1][16]=l[1][7]; // Les coordonnées suivent la liaison lors du recalcul.
+  assert.match(run(op).message,/déjà reliés/);
+  assert.deepEqual(writes,[['listing 2026',2,4],['Contacts',2,25]]);
+});
+
+test('Fusion • relance quand une seule des deux corrections a été appliquée',()=>{
+  for(const renamed of [false,true]){
+    const {l,c,run,op,writes}=detachedContact();
+    if(renamed){l[1][3]=c[1][3];l[1][4]=c[1][2];}
+    else c[1][24]=14;
+    assert.ok(run(op).ok);assert.ok(run(op).ok);
+    assert.deepEqual(writes,[renamed?['Contacts',2,25]:['listing 2026',2,4]]);
+    assert.equal(c[1][24],14);assert.deepEqual(l[1].slice(3,5),[c[1][3],c[1][2]]);
+  }
+});
+
+test('Fusion • conserver le type de la clé M et accepter le zéro initial affiché sur un téléphone numérique',()=>{
+  const {l,c,run,op,sheets}=detachedContact();
+  l[1][12]='14';l[1][7]=199000000;
+  for(const [key,value] of Object.entries(sheets.Contacts.formulas)){
+    sheets.Contacts.formulas[key]=value.replaceAll(';',', ');
+  }
+  assert.equal(run(op).ok,true);
+  assert.equal(c[1][24],'14');assert.equal(l[1][7],199000000);
+});
+
+test('Fusion • refuser changement de titulaire, doublon, coordonnées, statut ou historique incompatibles',()=>{
+  for(const change of [
+    f=>delete f.op.relink,f=>f.op.relink.from='14',f=>f.op.after.contactId='92',
+    f=>f.op.after.nom='Tiers',f=>f.op.after.situation='Mutation',f=>f.op.after.actif=false,
+    f=>f.op.before.contactId='84',f=>f.c[1][16]='01 99 00 00 12',
+    f=>f.op.after.telephone='',f=>f.op.after.email='',
+    f=>f.l[1][12]=92,f=>f.c[1][24]=15,f=>f.l[1][0]=0,f=>f.l[1][2]='Lyon',
+    f=>f.l[1][4]='Autre',f=>f.c[1][3]='Autre',f=>f.c[1][2]='=Moulin du Pont',
+    f=>f.l[1][7]='01 99 00 00 12',f=>f.l[1][8]='',f=>f.c[1][5]='autre@example.org',
+    f=>f.l[1][1]='Compagnons',f=>f.c[1][4]='Compagnons',
+    f=>f.c.push(['1','2026-01','Autre','Personne','',m.email]),
+    f=>f.l.push([1,'Aspirant','PARIS','Léa','Moulin']),f=>f.c.push(['','','Léa','Moulin du Pont']),
+    f=>f.l[2][12]=92,f=>f.l[2][12]=14,f=>f.c.push([...Array(24),14]),f=>f.c.push([...Array(24),92]),
+    f=>f.a.push([14]),f=>f.a.push(['092']),f=>f.j.push(['',14]),f=>f.j.push(['',92]),
+    f=>f.a[0][0]='Ancienne clé'
+  ]){
+    const f=detachedContact();change(f);
+    for(const dry of [true,false])assert.equal(f.run(f.op,dry).ok,false,String(change));
+    assert.deepEqual(f.writes,[]);
+  }
+});
+
+test('Fusion • refuser les cellules calculées ou les recherches personnalisées dépendant de Y',()=>{
+  for(const [tab,cols] of [['listing 2026',[1,2,3,4,5,6,7,8,9,10,11,12,13]],['Contacts',[3,4,5,6,17,18,19,20,21,22,23,25]]]){
+    for(const col of cols){
+      const {sheets,op,run,writes}=detachedContact();
+      const formulas=sheets[tab].formulas,k='2,'+col;
+      formulas[k]=formulas[k]?.replace('$Y2','$Y3')||'=A1';
+      assert.match(run(op).message,/Formule inattendue/,tab+k);assert.equal(writes.length,0);
+    }
+  }
+  const {sheets,run,op,writes}=detachedContact();
+  const formulas=sheets.Contacts.formulas;
+  formulas['2,17']=formulas['2,18'];
+  assert.equal(run(op).ok,false);delete formulas['2,17'];assert.equal(run(op).ok,false);
+  assert.equal(writes.length,0);
+});
+
+test('Fusion • relire les quatre onglets avant chaque correction, y compris après un renommage partiel',()=>{
+  for(const change of [
+    f=>f.c[1][24]=90,f=>f.c[1][5]='autre@example.org',f=>f.l[2][12]=92,
+    f=>f.sheets.Contacts.formulas['2,25']='=A1',f=>f.a.push([92]),f=>f.j.push(['',14])
+  ]){
+    for(const when of [2,3]){
+      const f=detachedContact(),sheet=f.sheets['listing 2026'],range=sheet.getRange;
+      let reads=0;
+      sheet.getRange=(...args)=>{
+        if(args[0]===1&&++reads===when)change(f);
+        return range(...args);
+      };
+      assert.equal(f.run(f.op).ok,false,String(change));
+      assert.deepEqual(f.writes,when===2?[]:[['listing 2026',2,4]]);
+    }
+  }
+});

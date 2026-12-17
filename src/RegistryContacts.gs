@@ -14,16 +14,18 @@ function registryContacts_(book,op,dryRun) {
     if(!sheet||sheet.getSheetId()!==expected[name])return null;
     const length=sheet.getLastRow();
     if(length<1||length>6000)return null;
-    const rows=sheet.getRange(1,1,length,header.length).getDisplayValues();
+    const range=sheet.getRange(1,1,length,header.length);
+    // Pour une réparation, vérifier les clés réelles même si un format masque la valeur.
+    const rows=op.type==='Fusion'?range.getValues():range.getDisplayValues();
     if(header.some(function(h,i){return h&&str(rows[0][i])!==h;}))return null;
-    return {sheet:sheet,rows:rows.slice(1).map(function(v,i){return {row:i+2,v:v};})};
+    return {sheet:sheet,rows:rows.slice(1).map(function(v,i){return {row:i+2,v:v};}),reload:()=>table(name,header)};
   }
   const listing=table('listing 2026',['Actif (1/0)','Statut','Cayenne','Prénom','Nom','Nom de province','Métier','Téléphone','Email','Adresse','Code postal','Ville','N Mat (liaison)','Ordre de classement','N Mat','N Fact']);
   const contacts=table('Contacts',['N Mat','N Fact','Nom','Prénom','Statut','Email','Paiement','Type d’envoi','Envoyer','Appel à cotisation envoyé','Relance envoyée','Reçu fiscal envoyé','Template Key','Envoyé le','Erreur','Note','Téléphone','Adresse','Code postal','Ville','Cayenne','Nom de province','Métier','Ordre de classement','Identifiant membre interne','N Fact avant renumérotation']);
   const m=op.after, prior=op.before||{}, fields=op.fields||[], sync=op.type==='Synchronisation';
   const name=regName_(m.nom,m.prenom), reverse=regName_(m.prenom,m.nom), marker='[Registre '+op.id+']';
   const known=str(m.contactId||prior.contactId);
-  if(!op.id||!regNorm_(m.nom)||!regNorm_(m.prenom)||(prior.contactId&&str(prior.contactId)!==known)||typeof m.actif!=='boolean'||(known&&!/^[1-9]\d{0,8}$/.test(known)))return stop('Identité ou identifiant du publipostage à vérifier.');
+  if(!op.id||!regNorm_(m.nom)||!regNorm_(m.prenom)||(op.type!=='Fusion'&&prior.contactId&&str(prior.contactId)!==known)||typeof m.actif!=='boolean'||(known&&!/^[1-9]\d{0,8}$/.test(known)))return stop('Identité ou identifiant du publipostage à vérifier.');
   if(op.type==='Coordonnées'||op.type==='Annulation'&&op.contactEdit===true){
     // L'historique de cette correction est dans le registre. Aucun mouvement de
     // sortie ou d'entrée, aucune création, aucune action de publipostage.
@@ -106,6 +108,73 @@ function registryContacts_(book,op,dryRun) {
   const journal=table('Mouvements',["Date d'effet",'N Mat','Nom','Prénom','Mouvement','Ancien statut','Nouveau statut','Cayenne destination','Observations','Traitement','Date de traitement','Email','Erreur de traitement']);
   const archive=table('Archives',['N Mat','Nom','Prénom','Dernier statut','Date de sortie','Motif','Cayenne destination','Observations','Historique - N Mat','Historique - N Fact','Historique - Nom','Historique - Prénom','Historique - Statut','Historique - Email','Historique - Paiement','Historique - Type d’envoi','Historique - Envoyer','Historique - Appel à cotisation envoyé','Historique - Relance envoyée','Historique - Reçu fiscal envoyé','Historique - Template Key','Historique - Envoyé le','Historique - Erreur','Historique - Note','Date de réintégration']);
   if(!listing||!contacts||!journal||!archive)return stop('Structure du publipostage à vérifier avant toute modification.');
+  if(op.type==='Fusion'){
+    // Le serveur a vérifié la sélection et recueille l’accord de partage.
+    // Les seules valeurs recopiées proviennent des deux lignes du même classeur.
+    const link=op.relink||{},from=str(link.from),to=str(link.to),short=link.listing||{},full=link.contacts||{};
+    const address=email(m.email);
+    // getValues peut perdre le zéro initial d’un numéro affiché sur dix chiffres.
+    const phone=v=>typeof v==='number'&&/^[1-9]\d{8}$/.test(str(v))?'0'+v:
+      str(v).replace(/\D/g,'').replace(/^(?:0033|33)(?=\d{9}$)/,'0');
+    const validName=v=>typeof v==='string'&&regNorm_(v)&&
+      !/^[\s]*[=+@’'-]|[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(v);
+    if(![from,to].every(v=>/^[1-9]\d{0,8}$/.test(v))||from===to||str(m.contactId)!==to||
+       ![short.nom,short.prenom,full.nom,full.prenom].every(validName)||regName_(full.nom,full.prenom)!==name||
+       prior.contactId&&![from,to].includes(str(prior.contactId))||
+       !m.actif||m.situation!=='Actif'||!['Sociétaire','Aspirant'].includes(m.statut)||
+       !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)||!/^0[1-9]\d{8}$/.test(phone(m.telephone)))
+      return stop('La réparation nécessite deux clés distinctes et une fiche active avec identité, rang, téléphone et e-mail vérifiés.');
+    const original=regName_(short.nom,short.prenom);
+    const names=[original,regName_(short.prenom,short.nom),name,reverse];
+    const linked=v=>[from,to].includes(str(v).replace(/^0+(?=\d)/,''));
+    function find(tab,key,last,mail){
+      return tab.rows.filter(({v})=>linked(v[key])||names.includes(regName_(v[last],v[3]))||email(v[mail])===address);
+    }
+    function follows(formula,row,source){
+      const lookup="=XLOOKUP($Y"+row+";'listing 2026'!$M$2:$M;'listing 2026'!$"+source+"$2:$"+source+';"")';
+      const compact=f=>f.toUpperCase().replace(/,/g,';').replace(/\s*(\$|[();=!&])\s*/g,'$1');
+      return [compact(lookup),compact(lookup)+'&""'].includes(compact(formula));
+    }
+    const tabs=[listing,contacts,journal,archive];
+    function check([l,c,j,a]){
+      if(!l||!c||!j||!a)return stop('Structure du publipostage modifiée. Relancer le contrôle.');
+      if(j.rows.some(r=>linked(r.v[1]))||a.rows.some(r=>linked(r.v[0])))
+        return stop('Un des deux identifiants est référencé dans Mouvements ou Archives. Vérifier son historique avant de les réunir.');
+      const ls=find(l,12,4,8),cs=find(c,24,2,5),lr=ls[0],cr=cs[0];
+      if(ls.length!==1||cs.length!==1||str(lr.v[12])!==to||![from,to].includes(str(cr.v[24])))
+        return stop('Liaison M/Y ambiguë. Vérifier les clés réattribuées, les homonymes et les adresses en double dans le listing et Contacts.');
+      const lv=lr.v,cv=cr.v;
+      if(![lv[3],lv[4],cv[2],cv[3]].every(validName)||![original,name].includes(regName_(lv[4],lv[3]))||regName_(cv[2],cv[3])!==name)
+        return stop('L’identité du listing ou de Contacts diffère des fiches sélectionnées. Relancer le contrôle.');
+      if(str(lv[0])!=='1'||regNorm_(lv[2])!=='PARIS'||role(lv[1])!==m.statut||role(cv[4])!==m.statut)
+        return stop('Activité, cayenne ou rang différent dans le listing ou Contacts. Vérifier les deux fiches.');
+      if(email(lv[8])!==address||email(cv[5])!==address||phone(lv[7])!==phone(m.telephone)||
+         str(cv[16])&&phone(cv[16])!==phone(m.telephone))
+        return stop('Vérifier les deux adresses e-mail et le téléphone du listing. Les coordonnées ne concordent plus.');
+      const lf=l.sheet.getRange(lr.row,1,1,13).getFormulas()[0],cf=c.sheet.getRange(cr.row,1,1,25).getFormulas()[0];
+      if(lf.some(Boolean)||[2,3,4,5,24].some(i=>cf[i])||[...'HJKLCFG'].some((source,i)=>!follows(cf[16+i],cr.row,source)))
+        return stop('Formule inattendue dans le listing ou Contacts. Vérifier les cellules saisies et les recherches Q à W liées à Y.');
+      return {ok:true,listing:lr.row,contact:cr.row,values:[lv.slice(0,13),cv.slice(2,6),str(cv[24])],
+        formulas:[lf,cf],lengths:[l,c,j,a].map(t=>t.rows.length)};
+    }
+    const state=check(tabs);
+    if(!state.ok)return state;
+    const [lv,cv,key]=state.values,rename=lv[3]!==cv[1]||lv[4]!==cv[0],relink=key!==to;
+    const result={ok:true,ids:{contactId:to},message:!rename&&!relink?'Le listing et Contacts sont déjà reliés au même identifiant.':
+      'Identité reprise de Contacts et liaison Y sur la clé M du listing. Aucun changement de facture, d’envoi ou d’historique.'};
+    if(dryRun||(!rename&&!relink))return result;
+    // Relire aussi les autres lignes avant chaque écriture. Un second essai
+    // accepte une première étape terminée, sans toucher à une autre personne.
+    function unchanged(){return JSON.stringify(check(tabs.map(t=>t.reload())))===JSON.stringify(state);}
+    if(!unchanged())return stop('Le publipostage vient de changer. Relancer la vérification des deux fiches.');
+    if(rename){
+      listing.sheet.getRange(state.listing,4,1,2).setValues([[cv[1],cv[0]]]);
+      lv[3]=cv[1];lv[4]=cv[0];
+      if(!unchanged())return stop('Le listing a été renommé, puis le publipostage a changé. Vérifier la liaison Y avant de relancer.');
+    }
+    if(relink)contacts.sheet.getRange(state.contact,25).setValue(lv[12]);
+    return result;
+  }
   if(op.before&&(op.type==='Identité'||op.type==='Annulation'&&(prior.nom!==m.nom||prior.prenom!==m.prenom))){
     // Corriger uniquement les cellules de nom. Pas de création, de réactivation,
     // de changement de matricule ni de réécriture des mouvements historiques.

@@ -37,7 +37,8 @@ function fixture(t,opts={}){
               listMemberAccess:[],getBureauCredentialSecurityStatus:{codes:{}},logoutAccess:{},
               getBureauDirectory:{rows:opts.directoryRows||[]},
               getMemberRegistry:data,
-              previewRegistryMovement:{summary:'Vérifiez <script> la saisie',impacts:['1er en ville','Présences'],confirmation:'SIMULATION',warnings:['Alerte <img>'],blocked:opts.blocked,publication:opts.publication},
+              previewRegistryMovement:{summary:opts.summary||'Vérifiez <script> la saisie',impacts:opts.impacts||['1er en ville','Présences'],
+                confirmation:'SIMULATION',warnings:['Alerte <img>'],blocked:opts.blocked,publication:opts.publication,relink:opts.relink},
               applyRegistryMovement:{message:'Une liste à contrôler',partial:true}
             };
             assert.ok(Object.hasOwn(results,method),'API inconnue '+String(method));
@@ -488,7 +489,7 @@ test('Fusion · fiche ambiguë, comparaison des liens, aucune présélection, ap
 });
 
 test('Fusion · une autre référence réinitialise la sélection et un blocage ne permet aucune écriture',t=>{
-  const {q,click,flush,requests}=fixture(t,{canMerge:true,members:mergeMembers,blocked:true});
+  const {q,click,flush,requests}=fixture(t,{canMerge:true,members:mergeMembers,blocked:true,relink:true});
   click('[data-member="M-1"]');click('[data-operation="Fusion"]');
   click('input[name=duplicate]');click('[data-merge-reference="0"]');
   assert.equal(q('#registryField-prenom').value,'Éloïse Marie');
@@ -496,6 +497,7 @@ test('Fusion · une autre référence réinitialise la sélection et un blocage 
   click('input[name=duplicate]');click('#registryPreview');flush();
   assert.equal(requests('previewRegistryMovement')[0][1].id,'M-2');
   assert.equal(q('#registryConfirm'),null);
+  assert.equal(q('#registryConfirmRelink'),null);
   assert.equal(requests('applyRegistryMovement').length,0);
 });
 
@@ -518,6 +520,86 @@ test('Fusion · repli sur e-mail sans groupe, limite de trois et refus du nom se
 });
 
 const readerWithMerge={canWrite:false,canMerge:true,login:{administrator:false,modules:{registre:'read',fusion_registre:'manage'}}};
+test('Fusion · recopier une identité sans changer le numéro ni la sélection et corriger après une erreur',t=>{
+  const options={...readerWithMerge,members:mergeMembers,fail:'previewRegistryMovement',error:'Error: Error: Vérifiez les deux matricules.'};
+  const {q,click,flush,requests}=fixture(t,options);
+  click('[data-member="M-1"]');click('[data-operation=Fusion]');
+  assert.equal(q('#registryPanel').querySelectorAll('[data-merge-identity]').length,3);
+  click('[data-merge-identity="0"]');
+  assert.equal(q('#registryField-prenom').value,'Éloïse Marie');
+  assert.equal(q('#registryForm input:checked'),null);
+  click('input[name=duplicate][value="0"]');click('input[name=duplicate][value="1"]');
+  click('[data-merge-identity="1"]');
+  assert.equal(q('#registryField-prenom').value,'Éloïse');
+  assert.equal(q('#registryField-nom').value,'Martinot');
+  assert.equal(requests('previewRegistryMovement').length,0);
+  click('#registryPreview');flush();
+  assert.equal(q('#registryNotice').textContent.trim(),'Vérifiez les deux matricules.');
+  assert.equal(q('#registryForm').querySelectorAll('input:checked').length,2);
+  assert.equal(q('#registryPreview').disabled,false);
+  options.fail=null;
+  click('[data-merge-identity=reference]');
+  assert.equal(q('#registryField-nom').value,'Martin');
+  assert.equal(q('#registryField-prenom').value,'Éloïse');
+  click('[data-merge-identity="0"]');click('#registryPreview');flush();
+  const payloads=requests('previewRegistryMovement').map(row=>row[1]);
+  assert.equal(payloads[0].id,'M-1');
+  assert.deepEqual(payloads[1],{...payloads[0],changes:{nom:'Martin',prenom:'Éloïse Marie'}});
+  assert.equal(q('#registryConfirmRelink'),null);
+  assert.ok(q('#registryConfirm'));
+  assert.equal(requests('applyRegistryMovement').length,0);
+});
+
+test('Fusion · corriger deux matricules exige un nouvel accord après chaque retour ou modification',t=>{
+  const {q,click,flush,requests}=fixture(t,{...readerWithMerge,members:mergeMembers,relink:true,
+    summary:'Conserver le matricule 1234',impacts:['Contacts · le matricule 9876 sera rattaché à 1234']});
+  click('[data-member="M-1"]');click('[data-operation=Fusion]');
+  click('input[name=duplicate][value="0"]');click('input[name=duplicate][value="1"]');
+  click('#registryPreview');flush();
+  const consent='#registryConfirmRelink',oldConfirm=q('#registryConfirm');
+  assert.match(q('#registryPanel').textContent,/Conserver le matricule 1234.*9876 sera rattaché à 1234/s);
+  assert.match(q('#registryRelinkNote').textContent,/publipostage peut être partagé.*formules.*coordonnées/);
+  assert.match(q(consent).parentElement.textContent,/Je confirme qu’il s’agit de la même personne et j’autorise la correction du lien entre le listing et Contacts\./);
+  assert.equal(q(consent).required,true);
+  assert.equal(q(consent).checked,false);
+  assert.equal(oldConfirm.disabled,true);
+  click('#registryConfirm');
+  click(consent);assert.equal(oldConfirm.disabled,false);
+  click(consent);assert.equal(oldConfirm.disabled,true);
+  click('#registryConfirm');click(consent);click('#registryBack');
+  oldConfirm.click();
+  assert.equal(requests('applyRegistryMovement').length,0);
+  click('[data-merge-identity="0"]');click('#registryPreview');flush();
+  assert.equal(q(consent).checked,false);
+  assert.equal(q('#registryConfirm').disabled,true);
+  assert.equal(requests('previewRegistryMovement').some(([,payload])=>'confirmRelink' in payload),false);
+  click(consent);click('#registryConfirm');click('#registryConfirm');flush();
+  const [,previewPayload]=requests('previewRegistryMovement')[1];
+  assert.deepEqual(requests('applyRegistryMovement'),[['applyRegistryMovement',
+    {...previewPayload,confirmation:'SIMULATION',confirmRelink:true},'TEST']]);
+});
+
+test('Fusion · une relance qui corrige le lien Contacts impose le même accord',t=>{
+  const {q,click,flush,requests}=fixture(t,{...readerWithMerge,relink:true,history:[{...history[0],type:'Fusion'}]});
+  click('[data-filter=history]');click('[data-operation=Relance]');click('#registryPreview');flush();
+  assert.equal(q('#registryConfirmRelink').checked,false);
+  click('#registryConfirm');
+  assert.equal(requests('applyRegistryMovement').length,0);
+  click('#registryConfirmRelink');click('#registryConfirm');flush();
+  const [,payload]=requests('applyRegistryMovement')[0];
+  assert.equal(payload.type,'Relance');
+  assert.equal(payload.eventId,'H-1');
+  assert.equal(payload.confirmRelink,true);
+});
+
+test('Fusion · un indicateur de correction sur un autre mouvement ne peut pas valider le lien',t=>{
+  const {q,click,flush,requests}=fixture(t,{canMerge:true,relink:true});
+  click('[data-filter=history]');click('[data-operation=Relance]');click('#registryPreview');flush();
+  assert.equal(q('#registryConfirmRelink'),null);
+  assert.equal(q('#registryConfirm'),null);
+  assert.equal(requests('applyRegistryMovement').length,0);
+});
+
 test('Fusion · le lien direct ouvre le filtre autorisé après connexion sans présélection ni écriture',t=>{
   for(const opt of [{canMerge:true},readerWithMerge,{...readerWithMerge,canMerge:false}]){
     const {q,requests}=fixture(t,{...opt,initial:'doublons',members:mergeMembers});

@@ -620,3 +620,148 @@ test('fusion • deux prénoms sans rapport et une adresse familiale ne prouvent
   assert.throws(()=>f.preview(f.request),/prénoms différents/);
   assert.equal(f.calls.length,0);
 });
+
+// Deux fiches complémentaires, avec un nom composé et une liaison M/Y rompue.
+// Les valeurs sont fictives et la simulation ne contacte aucun service Google.
+function linkFixture(){
+  const f=platform(),{data,ctx,effects}=f;
+  const full='MARTIN DU VAL',short='MARTIN',phone='06 00 00 00 00',email='alexis@example.invalid';
+  data.dg=[['',full,'Alexi','Aspirant','Actif','Boulanger',phone,email,'PARIS']];
+  data.presence=[['Martin du Val','Alexi','Aspirant','Paris',email,'','','','ID1']];
+  data.listing=[['1','Aspirant','PARIS','Alexie',short,'Parisien','Boulanger',phone,email,'','','','314']];
+  data.external=[data.listing[0].slice()];
+  data.contacts=[['','','Martin du Val','Alexi','Aspirant',email,...Array(18).fill(''),'51']];
+  data.young=[['J-1','Métiers de bouche',short,'Alexie','Boulanger','Aspirant','Parisien','','','',email,phone]];
+  data.links=[['J-1','314']];
+  data.moves[0][1]=full;data.moves[0][2]='Alexi';
+  assert.equal(ctx.regEnsure_(),'Ready');
+  grantFusion(f);
+  const state=ctx.getMemberRegistry('delegate'),m=state.members.find(m=>m.nom===full);
+  assert.equal(state.members.length,2);
+  assert.ok(m&&m.mergeGroup);
+  const ref=m=>({id:m.id,revision:m.revision});
+  const request={type:'Fusion',...ref(m),duplicates:state.members.filter(v=>v!==m).map(ref),
+    changes:{nom:m.nom,prenom:m.prenom},date:'2026-01-03'};
+  const preview=r=>ctx.previewRegistryMovement(r,'delegate');
+  const apply=(r,confirmation,confirmRelink)=>ctx.applyRegistryMovement({...r,confirmation,confirmRelink},'delegate');
+  effects.contacts=(op,dryRun)=>{
+    assert.deepEqual([op.relink.from,op.relink.to],['51','314']);
+    assert.equal(op.type,'Fusion');
+    if(!dryRun){
+      data.contacts[0][24]=op.relink.to;
+      data.listing[0][3]=op.after.prenom;data.listing[0][4]=op.after.nom;
+    }
+    return {ok:true,message:'Liaison certifiée.'};
+  };
+  for(const key of ['young','external'])effects[key]=(op,dryRun)=>{
+    if(!dryRun){data[key][0][key==='young'?2:4]=op.after.nom;data[key][0][3]=op.after.prenom;}
+    return {ok:true,message:'Nom contrôlé.'};
+  };
+  return {...f,request,preview,apply};
+}
+test('fusion • deux clés complémentaires, aperçu lié aux sources, accord explicite et conservation des identifiants',()=>{
+  const {ctx,data,calls,get,preview,request,apply}=linkFixture();
+  const original=structuredClone(data);
+  const view=preview({...request,relink:{from:'51',to:'700'},confirmRelink:true});
+  assert.equal(view.blocked,false);assert.equal(view.relink,true);
+  assert.match(view.impacts.join(' '),/51 → 314/);
+  for(const agree of [false,undefined,'true',1])assert.throws(()=>apply(request,view.confirmation,agree),/Confirmez/);
+  assert.equal(calls.length,0);assert.deepEqual(data,original);assert.equal(get().members.length,2);
+  assert.equal(apply(request,view.confirmation,true).partial,false);
+  assert.deepEqual(calls.map(c=>c[0]),['contacts','young','external']);
+  assert.deepEqual(data.presence,original.presence);assert.deepEqual(data.dg,original.dg);
+  assert.deepEqual(data.links,original.links);assert.equal(data.contacts[0][24],'314');
+  const saved=ctx.regJournal_(ctx.regOpen_());
+  assert.equal(saved.members.length,1);
+  const m=saved.members[0];
+  assert.deepEqual([m.id,m.contactId,m.presenceKey,m.youngId,m.nom,m.prenom],
+    [request.id,'314','ID1','J-1',request.changes.nom,request.changes.prenom]);
+  assert.equal(saved.history.at(-1).before.contactId,'51');
+  assert.equal(saved.history.at(-1).merged[0].contactId,'314');
+  assert.equal(saved.history.at(-1).confirmRelink,undefined);
+  assert.equal(get().members[0].mergeGroup,'');
+  assert.throws(()=>apply(request,view.confirmation,true));
+});
+test('fusion • ancien numéro réattribué, changement de coordonnées ou compte protégé bloquent les deux matricules',()=>{
+  for(const change of [
+    d=>d.listing.push(['1','Aspirant','Paris','Léo','Leroy','','','','','','','','51']),
+    d=>d.contacts.push(['','','Leroy','Léo',...Array(20).fill(''),'314']),
+    d=>d.links.push(['J-2','51']),d=>d.links.push(['J-2','314']),
+    d=>d.dg[0][6]='',d=>d.contacts[0][16]='01 00 00 00 00',d=>d.listing[0][7]='06 00 00 00 01',
+    d=>d.young[0][10]='tiers@example.invalid',d=>d.young[0][17]='Archivé',
+    d=>d.external[0][12]='51',d=>d.external[0][1]='Sociétaire',d=>d.contacts[0][4]='Compagnon',
+    d=>d.dg[0][4]='Mutation',d=>d.listing[0][0]='0',d=>d.presence[0][6]='Non',
+    d=>d.contacts[0][24]='314',d=>d.external.push([...d.external[0]]),
+    (d,f)=>f.privileged.add('ID1'),
+    (d,f)=>f.ctx.regOpen_().getSheetByName('Base initiale').rows.push(['UC-other',JSON.stringify({id:'UC-other',revision:'x',contactId:'51',nom:'Autre',prenom:'Personne'})])
+  ]){
+    const f=linkFixture(),view=f.preview(f.request);
+    change(f.data,f);
+    assert.throws(()=>f.apply(f.request,view.confirmation,true));
+    assert.equal(f.calls.length,0);
+  }
+  const f=linkFixture();
+  assert.throws(()=>f.preview({...f.request,changes:{nom:'MARTIN',prenom:'Alexie'}}),/listing DG/);
+});
+test('fusion • une interruption du publipostage suspend les autres écritures et exige un nouvel accord à la relance',()=>{
+  const f=linkFixture(),{ctx,data,preview,request,apply,calls,effects}=f;
+  const contact=effects.contacts;
+  effects.contacts=(op,dryRun)=>dryRun?contact(op,true):{ok:false,message:'Erreur temporaire'};
+  const first=preview(request);assert.equal(apply(request,first.confirmation,true).partial,true);
+  assert.deepEqual(calls.map(c=>c[0]),['contacts']);
+  const state=ctx.getMemberRegistry('delegate'),m=state.members[0];
+  const retry={type:'Relance',date:request.date,id:m.id,revision:m.revision,eventId:state.history[0].id};
+  effects.contacts=contact;
+  const view=preview(retry);
+  assert.equal(view.relink,true);assert.throws(()=>apply(retry,view.confirmation,false),/Confirmez/);
+  data.links.push(['J-99','51']);assert.throws(()=>apply(retry,view.confirmation,true));
+  data.links.pop();
+  assert.equal(apply(retry,view.confirmation,true).partial,false);
+  assert.equal(ctx.regJournal_(ctx.regOpen_()).history.filter(o=>o.type==='Fusion').length,1);
+  assert.deepEqual(calls.map(c=>c[0]),['contacts','contacts','young','external']);
+});
+test('fusion • les trois adaptateurs mettent à jour uniquement les cellules visées dans les classeurs simulés',()=>{
+  const {ctx,data,preview,apply,request,get}=linkFixture();
+  vm.runInContext(['RegistryContacts','RegistryYoung','RegistryDG'].map(read).join('\n'),ctx);
+  const books={contacts:new Book(),young:new Book(),external:new Book(),dg:new Book(),presence:new Book()};
+  ctx.regBooks_=()=>books;
+  const writes=[];
+  function table(book,tab,gid,header,rows,formulas=[]){
+    const sheet=books[book].insertSheet(tab),range=sheet.getRange.bind(sheet);
+    sheet.getSheetId=()=>gid;
+    sheet.rows=[header.split('|'),...rows];
+    sheet.getRange=(r,c,n=1,m=1)=>{
+      const region=range(r,c,n,m);
+      const put=region.setValues;
+      const display=()=>region.getValues().map(row=>row.map(String));
+      return {...region,getDisplayValues:display,getDisplayValue:()=>display()[0][0],
+        getFormulas:()=>display().map((row,i)=>row.map((_,j)=>r+i===2?formulas[c-1+j]||'':'')),
+        setValues(v){writes.push([book,tab,c,m]);return put(v);},
+        setValue(v){return this.setValues([[v]]);}
+      };
+    };
+  }
+  const header='Actif (1/0)|Statut|Cayenne|Prénom|Nom|Nom de province|Métier|Téléphone|Email|Adresse|Code postal|Ville|N Mat (liaison)';
+  const contact='N Mat|N Fact|Nom|Prénom|Statut|Email|Paiement|Type d’envoi|Envoyer|Appel à cotisation envoyé|Relance envoyée|Reçu fiscal envoyé|Template Key|Envoyé le|Erreur|Note|Téléphone|Adresse|Code postal|Ville|Cayenne|Nom de province|Métier|Ordre de classement|Identifiant membre interne|N Fact avant renumérotation';
+  const formulas=Array(16).fill('').concat([...'HJKLCFG'].map(c=>"=XLOOKUP($Y2;'listing 2026'!$M$2:$M;'listing 2026'!$"+c+"$2:$"+c+';"")&""'));
+  const mailing=data.contacts[0];
+  mailing[0]='A';mailing[1]='B';mailing[6]='Oui';mailing[25]='Z';
+  // Les clés numériques du tableur sont des chaînes lors de la lecture affichée du registre.
+  data.listing[0][12]=314;mailing[24]=51;
+  data.young[0][19]='1';
+  table('contacts','listing 2026',922757281,header+'|Ordre de classement|N Mat|N Fact',data.listing);
+  table('contacts','Contacts',1275803827,contact,data.contacts,formulas);
+  table('contacts','Mouvements',1930041201,"Date d'effet|N Mat|Nom|Prénom|Mouvement|Ancien statut|Nouveau statut|Cayenne destination|Observations|Traitement|Date de traitement|Email|Erreur de traitement",[]);
+  table('contacts','Archives',1930041202,'N Mat|Nom|Prénom|Dernier statut|Date de sortie|Motif|Cayenne destination|Observations|Historique - N Mat|Historique - N Fact|Historique - Nom|Historique - Prénom|Historique - Statut|Historique - Email|Historique - Paiement|Historique - Type d’envoi|Historique - Envoyer|Historique - Appel à cotisation envoyé|Historique - Relance envoyée|Historique - Reçu fiscal envoyé|Historique - Template Key|Historique - Envoyé le|Historique - Erreur|Historique - Note|Date de réintégration',[]);
+  table('young','Jeunes',6400102,'ID jeune|Secteur|Nom|Prénom|Métier|Statut|Province||||Email|Téléphone||||||Situation|Dernière mise à jour|Version',data.young);
+  table('young','Liaison publipostage',1606318393,'ID jeune|N Mat listing',data.links);
+  table('external','listing 2026',1769495468,header,data.external);
+  const view=preview(request);
+  assert.deepEqual(writes,[]);assert.equal(view.blocked,false,view.warnings.join(' '));
+  assert.equal(apply(request,view.confirmation,true).partial,false);
+  assert.deepEqual(writes,[['contacts','listing 2026',4,2],['contacts','Contacts',25,1],
+    ['young','Jeunes',3,2],['young','Jeunes',19,2],['external','listing 2026',4,2]]);
+  assert.deepEqual([mailing[0],mailing[1],mailing[6],mailing[24],mailing[25]],['A','B','Oui',314,'Z']);
+  assert.deepEqual([data.listing[0][4],data.young[0][2],data.external[0][4]].map(s=>s.toUpperCase()),Array(3).fill(request.changes.nom));
+  assert.equal(get().members.length,1);assert.equal(get().members[0].ambiguous,false);
+});

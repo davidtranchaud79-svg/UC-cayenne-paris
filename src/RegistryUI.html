@@ -38,7 +38,8 @@
   .reg-compare-card:has(input:checked){border-color:var(--wine);background:var(--reg-soft)}
   .reg-compare-card label{display:flex;align-items:flex-start;gap:10px;cursor:pointer;flex:1}
   .reg-compare-card small{display:block;color:var(--muted);margin-top:5px;font-weight:500;line-height:1.4}
-  #screen-registre .reg-compare-card input[type=checkbox]{flex:0 0 22px;width:22px;height:22px;min-height:22px;margin:0;accent-color:var(--wine)}
+  .reg-consent{display:flex;align-items:flex-start;gap:10px;cursor:pointer}
+  #screen-registre .reg-compare-card input[type=checkbox],#screen-registre .reg-consent input[type=checkbox]{flex:0 0 22px;width:22px;height:22px;min-height:22px;margin:0;accent-color:var(--wine)}
   .reg-compare-card .text-button{align-self:flex-start;min-height:44px;text-align:left}
   .reg-panel{max-width:870px;margin:0 auto}
   .reg-panel h2,.reg-panel h3{line-height:1.3}
@@ -193,7 +194,7 @@ const MemberRegistryUI=(()=>{
     }).withFailureHandler(error=>{
       if(!valid())return;
       setBusy();
-      const message=String(error?.message||error||'Opération impossible.');
+      const message=String(error?.message||error||'').replace(/^(?:\s*Error\s*:)+\s*/i,'')||'Opération impossible.';
       if(message.includes('SESSION_EXPIRED')){lockSession();Ui.notice('adminNotice','Session expirée. Reconnectez-vous au Bureau.');return;}
       if(message.includes('Accès non autorisé')){lockSession();Ui.notice('adminNotice','Vos droits sur le registre ont changé. Reconnectez-vous au Bureau.');return;}
       if(onFailure)onFailure(message);
@@ -401,8 +402,10 @@ const MemberRegistryUI=(()=>{
     const email=x=>String(x.email||'').trim().toLowerCase();
     const candidates=members.filter(x=>x.id!==m.id&&('mergeGroup' in m||'mergeGroup' in x?
       group(m)&&group(m)===group(x):email(m)&&email(x)===email(m)));
+    const copyIdentity=(source,key)=>'<button type="button" class="text-button" data-merge-identity="'+key+
+      '" aria-label="Reprendre le nom et le prénom de '+esc(name(source))+'">Reprendre ce nom et ce prénom</button>';
     const heading='<h2>Fusionner les doublons</h2><h3>Fiche de référence</h3>'+
-      '<div class="reg-compare-card">'+compareCard(m)+'</div>';
+      '<div class="reg-compare-card">'+compareCard(m)+(candidates.length?copyIdentity(m,'reference'):'')+'</div>';
     const back=()=>openMember(m);
     if(!candidates.length){
       showPanel(heading+'<p class="reg-note">Aucune autre fiche avec une adresse e-mail commune vérifiée. Le nom seul ne suffit pas. Vérifiez les coordonnées et relancez « Contrôler les listes » depuis le registre.</p>',back,'Retour à la fiche');
@@ -415,11 +418,20 @@ const MemberRegistryUI=(()=>{
       '<div class="reg-compare">'+candidates.map((other,i)=>
         '<div class="reg-compare-card"><label><input type="checkbox" name="duplicate" value="'+i+'"'+
         (draft?.duplicates.some(d=>d.id===other.id)?' checked':'')+'>'+compareCard(other)+'</label>'+
-        '<button type="button" class="text-button" data-merge-reference="'+i+'">Utiliser comme référence</button></div>').join('')+'</div></fieldset>'+
-      '<h3>Identité à conserver</h3><p>Reprenez le nom et le prénom d’une des fiches sélectionnées.</p><div class="reg-grid">'+field('nom',draft?.changes.nom??m.nom,true)+
+        copyIdentity(other,i)+'<button type="button" class="text-button" data-merge-reference="'+i+'">Utiliser comme référence</button></div>').join('')+'</div></fieldset>'+
+      '<h3 id="registryIdentity" tabindex="-1">Identité à conserver</h3><p>Reprenez le nom et le prénom de la référence ou d’une fiche cochée. Ce choix conserve le numéro de la référence.</p><div class="reg-grid">'+field('nom',draft?.changes.nom??m.nom,true)+
       field('prenom',draft?.changes.prenom??m.prenom,true)+'</div><div class="reg-actions">'+
       '<button class="btn" type="submit" id="registryPreview">Vérifier la fusion '+Ui.icon('arrow')+'</button></div></form>',back,'Retour à la fiche');
     const form=byId('Form');
+    panel.querySelectorAll('[data-merge-identity]').forEach(button=>button.addEventListener('click',()=>{
+      if(busy||!canMerge()||!form.isConnected)return;
+      const key=button.dataset.mergeIdentity,source=key==='reference'?m:candidates[Number(key)];
+      form.elements.nom.value=source.nom||'';
+      form.elements.prenom.value=source.prenom||'';
+      clearNotice();
+      byId('Identity').focus({preventScroll:true});
+      byId('Identity').scrollIntoView?.({block:'start'});
+    }));
     form.querySelectorAll('[data-merge-reference]').forEach(button=>button.addEventListener('click',()=>{
       if(form.isConnected)mergeForm(candidates[Number(button.dataset.mergeReference)]);
     }));
@@ -524,8 +536,10 @@ const MemberRegistryUI=(()=>{
     });
   }
   function preview(result,payload,m,edit){
-    const blocked=result?.blocked===true||!result?.confirmation;
     const merge=payload.type==='Fusion';
+    const retryMerge=payload.type==='Relance'&&history.some(h=>h.id===payload.eventId&&h.type==='Fusion');
+    const relink=result?.relink===true;
+    const blocked=result?.blocked===true||!result?.confirmation||relink&&(!(merge||retryMerge)||!canMerge());
     const emailChange=payload.type==='Coordonnées'&&Object.prototype.hasOwnProperty.call(payload.changes,'email');
     const lines=Object.entries(payload.changes).filter(([key])=>!emailChange||key!=='email')
       .map(([key,v])=>labels[key]+' · '+(m?(m[key]||'Non renseigné')+' → ':'')+(v||'Effacer'));
@@ -545,14 +559,24 @@ const MemberRegistryUI=(()=>{
         '</bdi> → <bdi>'+esc(payload.changes.email||'Effacer l’adresse')+'</bdi></p>'+esc(emailNote(m))+'</div>':'')+
       (lines.length?asList(lines):'')+(impacts.length?'<h3>Listes concernées</h3>'+asList(impacts):'')+
       (warnings.length?'<div class="reg-note"><strong>Points à vérifier</strong>'+asList(warnings)+'</div>':'')+
-      (!blocked&&result?.publication===true?'<label class="reg-note" style="display:flex;align-items:flex-start;gap:10px"><input id="registryPublishExisting" type="checkbox" style="width:22px;height:22px;flex-shrink:0"><span>Remplacer aussi les coordonnées déjà renseignées dans le publipostage potentiellement partagé. Sans cette case, cette liste restera à vérifier.</span></label>':'')+
+      (!blocked&&result?.publication===true?'<label class="reg-note reg-consent"><input id="registryPublishExisting" type="checkbox"><span>Remplacer aussi les coordonnées déjà renseignées dans le publipostage potentiellement partagé. Sans cette case, cette liste restera à vérifier.</span></label>':'')+
+      (!blocked&&relink?'<div class="reg-note"><p id="registryRelinkNote">Le fichier de publipostage peut être partagé. Après la correction du lien, ses formules mettront automatiquement à jour les coordonnées.</p>'+
+        '<label class="reg-consent"><input type="checkbox" required autocomplete="off" id="registryConfirmRelink" aria-describedby="registryRelinkNote">'+
+        '<span>Je confirme qu’il s’agit de la même personne et j’autorise la correction du lien entre le listing et Contacts.</span></label></div>':'')+
       (blocked?'<p>Aucune modification effectuée. Revenez au formulaire pour corriger la saisie ou au registre pour relancer le contrôle.</p>':
         '<p class="small">Aucune modification avant votre confirmation.</p><div class="reg-actions"><button class="btn" type="button" id="registryConfirm">'+confirmLabel+'</button></div>'),
       edit,'Modifier la saisie');
     if(blocked)return;
-    byId('Confirm').addEventListener('click',()=>{
-      if(!allowedOperation(payload.type,payload.eventId)||busy)return;
+    const confirm=byId('Confirm'),consent=byId('ConfirmRelink');
+    if(relink){
+      consent.checked=false;
+      confirm.disabled=true;
+      consent.addEventListener('change',()=>{confirm.disabled=busy||!consent.checked;});
+    }
+    confirm.addEventListener('click',()=>{
+      if(!confirm.isConnected||!allowedOperation(payload.type,payload.eventId)||busy||relink&&!consent.checked)return;
       const approval={...payload,confirmation:result.confirmation};
+      if(relink)approval.confirmRelink=true;
       if(result.publication===true&&byId('PublishExisting')?.checked)approval.publishExisting=true;
       call('apply',approval,response=>{
         const refreshMembers=['Identité','Coordonnées','Annulation','Relance','Fusion'].includes(payload.type);
