@@ -11,7 +11,7 @@ export async function checkWebApp(deploymentId, request = fetch, expectedVersion
       const version = (body.match(/Version\s+(\d{4}\.\d{2}\.\d{2}\.\d+)/) || [])[1] || '';
       const accessible = response.ok && body.includes(marker);
       // Indicateur d'installation statique. Aucune identité ni donnée de membre.
-      const registry = name==='bureau' ? body.match(/ucReg(Ready|Update[A-Z][a-z]+|Manual|Waiting|Start|Read|Match|Private|Store|Views|Verify|Backup|Create|Drive|SaveId|Open|Owner|Sharing|Editors|Readers|Tabs|Headers|Format|CheckBase|Compress|Snapshot)(?:Access|Limit|Method|Range|Service)?\b/)?.[0]?.slice(5) : '';
+      const registry = name==='bureau' ? body.match(/ucReg(Ready|Manual|Waiting|Start|Read|Match|Private|Store|Views|Verify|Backup|Create|Drive|SaveId|Open|Owner|Sharing|Editors|Readers|Tabs|Headers|Format|CheckBase|Compress|Snapshot)(?:Access|Limit|Method|Range|Service)?\b/)?.[0]?.slice(5) : '';
       pages.push({ name, registry, status: response.status, accessible, version, ok: accessible && (!expectedVersion || version === expectedVersion) });
     } catch {
       pages.push({ name, status: 'réseau', ok: false });

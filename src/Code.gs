@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.17.4',
+  version: '2026.12.17.5',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -121,10 +121,7 @@ function doGet(e) {
   // vérifiés après connexion, y compris si le lien est enregistré en favori.
   template.registryState = 'ucRegWaiting';
   if(page==='admin'){
-    try{
-      template.registryState='ucReg'+regEnsure_();
-      if(template.registryState==='ucRegReady')template.registryState='ucReg'+regInstallRevision_();
-    }catch(_){}
+    try{template.registryState='ucReg'+regEnsure_();}catch(_){}
   }
   const bureauView = page === 'admin' ? String(e.parameter.vue || '') : '';
   template.youthInitialTab = page === 'jeunes' && e.parameter.vue === 'passes' ? 'past' : '';
