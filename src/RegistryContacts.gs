@@ -1,7 +1,7 @@
 /*
  * Le lien est M (listing) = Y (Contacts). A et B de Contacts dépendent de la
  * position des lignes. Ne jamais trier/supprimer une ligne pour une sortie.
- * Le contrôle administrateur et le verrou sont assurés par le registre.
+ * Le contrôle des droits et le verrou sont assurés par le registre.
  */
 function registryContacts_(book,op,dryRun) {
   function stop(message){return {ok:false,message:message};}
@@ -27,6 +27,73 @@ function registryContacts_(book,op,dryRun) {
   const name=regName_(m.nom,m.prenom), reverse=regName_(m.prenom,m.nom), marker='[Registre '+op.id+']';
   const known=str(m.contactId||prior.contactId);
   if(!op.id||!regNorm_(m.nom)||!regNorm_(m.prenom)||(prior.contactId&&str(prior.contactId)!==known)||typeof m.actif!=='boolean'||(known&&!/^[1-9]\d{0,8}$/.test(known)))return stop('Identité ou identifiant du publipostage à vérifier.');
+  if(op.before&&(op.type==='Identité'||op.type==='Annulation'&&(prior.nom!==m.nom||prior.prenom!==m.prenom))){
+    // Corriger uniquement les cellules de nom. Pas de création, de réactivation,
+    // de changement de matricule ni de réécriture des mouvements historiques.
+    const oldName=regName_(prior.nom,prior.prenom), keys=[oldName,regName_(prior.prenom,prior.nom),name,reverse];
+    const address=email(prior.email), patches=[];
+    if(!regNorm_(prior.nom)||!regNorm_(prior.prenom)||prior.id!==m.id||str(prior.contactId)!==str(m.contactId)||
+       [m.nom,m.prenom].some(v=>/^[=+@-]/.test(str(v))))return stop('Identité ou liaison du publipostage invalide.');
+    const targets=[
+      {tab:listing,id:12,mail:8,first:3,fields:['prenom','nom']},
+      {tab:contacts,id:24,mail:5,first:2,fields:['nom','prenom']}
+    ];
+    for(const t of targets){
+      const rows=t.tab.rows.filter(function(r){
+        return (known&&str(r.v[t.id])===known)||keys.includes(regName_(r.v[t.first],r.v[t.first+1]))||
+          (address&&email(r.v[t.mail])===address);
+      });
+      if(!rows.length&&(!known||t.tab===contacts))continue;
+      if(!known||rows.length!==1||str(rows[0].v[t.id])!==known)
+        return stop('Identité ambiguë ou liaison M/Y introuvable. Vérifier le listing et Contacts.');
+      const hit=rows[0], row=hit.v, formulas=t.tab.sheet.getRange(hit.row,t.first+1,1,2).getFormulas()[0];
+      if(address&&email(row[t.mail])&&email(row[t.mail])!==address)
+        return stop('Adresse différente dans le publipostage. Vérifier le rattachement de la fiche.');
+      const currentName=t.tab===listing?regName_(row[4],row[3]):regName_(row[2],row[3]);
+      if((t.tab===listing||!formulas.some(Boolean))&&currentName!==oldName&&currentName!==name)
+        return stop('L’identité du publipostage ne correspond ni à la fiche initiale ni à la correction.');
+      const pending=[];
+      for(let i=0;i<2;i++){
+        const key=t.fields[i],current=str(row[t.first+i]),formula=formulas[i];
+        if(formula&&t.tab===contacts){
+          const column=key==='nom'?'E':'D';
+          const expected="=XLOOKUP($Y"+hit.row+";'listing 2026'!$M$2:$M;'listing 2026'!$"+column+"$2:$"+column+';"")';
+          const compact=f=>f.toUpperCase().replace(/,/g,';').replace(/\s/g,'');
+          if(![compact(expected),compact(expected)+'&""'].includes(compact(formula)))
+            return stop('Formule de nom personnalisée dans Contacts. Vérifier la liaison au listing.');
+          // Une formule liée au listing suit sa correction, y compris en cas de relance.
+          if(![regNorm_(prior[key]),regNorm_(m[key])].includes(regNorm_(current)))
+            return stop('Le nom affiché par Contacts diffère de la fiche liée.');
+          continue;
+        }
+        if(regNorm_(current)!==regNorm_(prior[key])&&current!==str(m[key]))
+          return stop('Le nom du publipostage diffère de la fiche. Vérifier la correspondance.');
+        if(prior[key]===m[key]||current===str(m[key]))continue;
+        if(formula)return stop('Une cellule de nom du listing est calculée. Vérifier la formule.');
+        pending.push({column:t.first+i+1,value:regSafe_(m[key])});
+      }
+      if(pending.length)patches.push({tab:t.tab,row:hit.row,column:pending[0].column,values:pending.map(p=>p.value)});
+      t.hit=hit;t.formulas=formulas;
+    }
+    if(!known)return {ok:true,message:'Aucune fiche de publipostage liée. Aucun ajout.'};
+    if(patches.length&&!registryMailPrivate_(book))
+      return stop('Partage privé du publipostage non vérifié. Contrôler le nom dans cette liste.');
+    const result={ok:true,ids:{contactId:known},message:patches.length?
+      (targets[1].hit?'Correction du nom dans le listing et Contacts.':'Correction du nom dans le listing sans créer de contact.'):'Identité déjà à jour dans le publipostage.'};
+    if(dryRun||!patches.length)return result;
+    // Recontrôler les deux lignes avant la première écriture, notamment après la vérification Drive.
+    for(const t of targets){
+      const sheet=t.tab.sheet,hit=t.hit;
+      if(sheet.getLastRow()!==t.tab.rows.length+1)return stop('Le publipostage vient de changer. Relancer la correction.');
+      if(!hit)continue;
+      const row=sheet.getRange(hit.row,1,1,t.id+1).getDisplayValues()[0];
+      const formulas=sheet.getRange(hit.row,t.first+1,1,2).getFormulas()[0];
+      if([t.id,t.mail,t.first,t.first+1].some(i=>row[i]!==hit.v[i])||formulas.some((f,i)=>f!==t.formulas[i]))
+        return stop('La fiche du publipostage vient de changer. Relancer la correction.');
+    }
+    patches.forEach(p=>p.tab.sheet.getRange(p.row,p.column,1,p.values.length).setValues([p.values]));
+    return result;
+  }
   if(!m.actif&&['À confirmer','Mutation à dater'].includes(m.situation))return stop('Confirmer la situation avant de répercuter la fiche sur le publipostage.');
   const ranks={'Mère / Dh':['Mère / Dh','Mère',1],'Sociétaire':['Sociétaire','Sociétaire',3],
     'Aspirant':['Aspirant','Aspirant',4],'Compagnon':['Compagnons','Compagnons',5],

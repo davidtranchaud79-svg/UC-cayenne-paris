@@ -76,6 +76,85 @@ function fixture(permissions=[{type:'user',role:'owner'}]){
   return {sheets,writes,l,c,j,a,run:(op,dry=false)=>context.registryContacts_(book,op,dry)};
 }
 
+test('Publipostage • correction du nom et du prénom avec formules liées, relance et annulation',()=>{
+  const {run,l,c,j,a,sheets,writes}=fixture(),op=operation('Identité',{nom:'Durand',prenom:'Anaïs'});
+  const snapshot=structuredClone({l,c,j,a,formulas:sheets.Contacts.formulas});
+  assert.equal(run(op,true).ok,true);assert.equal(writes.length,0);
+  assert.equal(run(op).ids.contactId,'14');
+  assert.deepEqual(writes,[['listing 2026',2,4]]);
+  assert.deepEqual(l[1].slice(3,5),['Anaïs','Durand']);
+  assert.deepEqual(c,snapshot.c);assert.deepEqual(sheets.Contacts.formulas,snapshot.formulas);
+  c[1][2]='Durand';c[1][3]='Anaïs'; // Recalcul des formules liées effectué par Sheets.
+  assert.equal(run(op).ok,true);assert.equal(writes.length,1);
+  const undo=operation('Annulation',{nom:m.nom,prenom:m.prenom},op.after,'undo');
+  assert.equal(run(undo).ok,true);c[1][2]=m.nom;c[1][3]=m.prenom;
+  assert.deepEqual({l,c,j,a,formulas:sheets.Contacts.formulas},snapshot);
+});
+
+test('Publipostage • correction des noms saisis dans Contacts, sans réactivation ni envoi ni changement d’archive',()=>{
+  for(const situation of ['Actif','À confirmer','Mutation à dater','Démission']){
+    const {run,l,c,j,a,sheets,writes}=fixture();
+    const before={...m,situation,actif:situation==='Actif'};
+    if(!before.actif){l[1][0]=0;c[1][8]='';}
+    delete sheets.Contacts.formulas['2,3'];delete sheets.Contacts.formulas['2,4'];
+    j.push(['2026-01-03',14,m.nom,m.prenom,'Ancien']);a.push([14,m.nom,m.prenom]);
+    const expected=structuredClone({l,c,j,a});
+    expected.l[1][4]='Mârtin';expected.c[1][2]='Mârtin';
+    const op=operation('Identité',{nom:'Mârtin'},before);
+    assert.equal(run(op).ok,true);assert.equal(run(op).ok,true);
+    assert.deepEqual(writes,[['listing 2026',2,5],['Contacts',2,3]]);
+    assert.deepEqual({l,c,j,a},expected);
+  }
+});
+
+test('Publipostage • correction sans création de fiche pour un visiteur et sans rapprochement par nom seul',()=>{
+  const {run,c,l,writes}=fixture();c.pop();l[1][0]=0;
+  const visitor={...m,statut:'Visiteur'};
+  assert.equal(run(operation('Identité',{prenom:'Lou'},visitor)).ok,true);
+  assert.equal(l[1][3],'Lou');assert.equal(l[1][0],0);assert.equal(c.length,1);
+  assert.equal(run(operation('Identité',{nom:'Durand'},{...visitor,contactId:''})).ok,false);
+  const unknown=operation('Identité',{prenom:'Léon'},{...visitor,contactId:'',nom:'Autre',email:''});
+  assert.match(run(unknown).message,/Aucune fiche/);assert.equal(writes.length,1);
+});
+
+test('Publipostage • conflits d’identité, liaison erronée, formules inconnues et partage non vérifié bloquent la correction',()=>{
+  const op=operation('Identité',{nom:'Durand',prenom:'Anaïs'});
+  for(const change of [
+    f=>f.c[1][24]=13,f=>f.l[1][12]=15,f=>f.c[1][2]='Autre',f=>f.l[1][4]='Autre',
+    f=>f.l[1][3]='Anaïs',f=>f.c[1][5]='autre@example.org',
+    f=>f.l.push([...f.l[1]]),f=>f.c.push([...f.c[1]]),
+    f=>f.l.push([1,'Aspirant','PARIS','Anaïs','Durand','','','','','','','',16]),
+    f=>f.c.push(['2','2026-02','Anaïs','Durand']),
+    f=>f.sheets.Contacts.formulas['2,3']='=AUTRE()',
+    f=>f.sheets.Contacts.formulas['2,4']=f.sheets.Contacts.formulas['2,3'],
+    f=>f.sheets['listing 2026'].formulas['2,5']='=AUTRE()'
+  ]){
+    const f=fixture();change(f);
+    for(const dry of [true,false])assert.equal(f.run(op,dry).ok,false,String(change));
+    assert.equal(f.writes.length,0);
+  }
+  const f=fixture([{type:'anyone',role:'reader'}]);
+  assert.equal(f.run(op).ok,false);assert.equal(f.writes.length,0);
+});
+
+test('Publipostage • relance de la correction si Contacts n’a pas encore reçu le nouveau nom',()=>{
+  const {run,c,l,sheets,writes}=fixture(),op=operation('Identité',{nom:'Durand',prenom:'Anne'});
+  delete sheets.Contacts.formulas['2,4'];
+  l[1][3]='Anne';l[1][4]='Durand';c[1][2]='Durand';
+  assert.equal(run(op).ok,true);assert.equal(run(op).ok,true);
+  assert.equal(c[1][3],'Anne');assert.deepEqual(writes,[['Contacts',2,4]]);
+});
+
+test('Publipostage • une ligne déplacée avant écriture suspend toute la correction',()=>{
+  const {run,c,sheets,writes}=fixture(),op=operation('Identité',{nom:'Durand'});
+  const range=sheets.Contacts.getRange;
+  sheets.Contacts.getRange=(...args)=>{
+    if(args[0]===2&&args[1]===1)c[1][24]=15;
+    return range(...args);
+  };
+  assert.equal(run(op).ok,false);assert.equal(writes.length,0);
+});
+
 test('Publipostage • aperçu et changement de rang idempotent sans toucher aux références ni aux envois',()=>{
   const {run,l,c,j,writes}=fixture(),op=operation('Changement de rang',{statut:'Compagnon'});
   const initial=c[1].slice(0,23);

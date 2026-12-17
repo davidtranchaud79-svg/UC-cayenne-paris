@@ -10,17 +10,18 @@ function registryPresence_(book,op,dryRun) {
     return refused('Identité ou situation incomplète.');
   if(book.getId()!==UC_APP.spreadsheetId)return refused('Le classeur de présences ne correspond pas à cette application.');
   if(after.ambiguous)return refused('L’identité doit être confirmée avant de modifier Présences.');
+  const identity=regIdentityEdit_(op);
   // Une situation en attente n’est pas une sortie. Ne jamais fermer l’accès
   // d’un membre sur une simple modification de coordonnées.
-  if(!after.actif&&(op.type==='Coordonnées'||['ACONFIRMER','MUTATIONADATER'].includes(regNorm_(after.situation))))
+  if(!identity&&!after.actif&&(op.type==='Coordonnées'||['ACONFIRMER','MUTATIONADATER'].includes(regNorm_(after.situation))))
     return skip('Situation en attente. Aucun changement dans Présences.');
   const status=regRole_(after.statut), fields=op.fields||[];
   const returnToVisitor=status==='Visiteur'&&['Annulation','Changement de rang'].includes(op.type)
     &&UC_APP.defaults.statuses.includes(regRole_(before.statut));
   const active=after.actif&&!returnToVisitor;
-  if(active&&(!UC_APP.defaults.statuses.includes(status)||regNorm_(after.cayenne)!=='PARIS'))
+  if(!identity&&active&&(!UC_APP.defaults.statuses.includes(status)||regNorm_(after.cayenne)!=='PARIS'))
     return skip('Hors du périmètre des présences à Paris. Fiche inchangée.');
-  if(active&&['Coordonnées','Annulation'].includes(op.type)&&before.actif===after.actif&&before.statut===after.statut&&
+  if(!identity&&active&&['Coordonnées','Annulation'].includes(op.type)&&before.actif===after.actif&&before.statut===after.statut&&
      !fields.some(function(k){return k==='email'||k==='telephone';}))
     return skip('Aucun champ de présence concerné.');
 
@@ -33,25 +34,33 @@ function registryPresence_(book,op,dryRun) {
   const existingKey=clean_(after.presenceKey||before.presenceKey), newKey='MEM-'+after.id;
   if(before.presenceKey&&after.presenceKey&&before.presenceKey!==after.presenceKey)
     return refused('La liaison avec Présences a changé.');
-  const fullName=regName_(after.nom,after.prenom);
+  const fullName=regName_(after.nom,after.prenom),oldName=regName_(before.nom,before.prenom);
   const addresses=[before.email,after.email].map(normalizePasswordResetEmail_).filter(Boolean);
   const candidates=[];
   table.rows.forEach(function(row,i){
-    const sameName=regName_(row.Nom,row.Prenom)===fullName;
-    const reversed=regName_(row.Prenom,row.Nom)===fullName;
+    const label=regName_(row.Nom,row.Prenom),inverse=regName_(row.Prenom,row.Nom);
+    const sameName=label===fullName||identity&&label===oldName;
+    const reversed=inverse===fullName||identity&&inverse===oldName;
     const sameEmail=addresses.includes(normalizePasswordResetEmail_(row.Email));
     if(clean_(row.ID_Membre)===(existingKey||newKey)||sameName||reversed||sameEmail)
-      candidates.push({member:row,row:table.rowNumbers[i],identified:sameName||(reversed&&sameEmail)});
+      candidates.push({member:row,row:table.rowNumbers[i],identified:sameName||(!identity&&reversed&&sameEmail)});
   });
   if(candidates.length>1)return refused('Plusieurs fiches correspondent au nom ou à l’adresse e-mail dans Présences.');
   const hit=candidates[0],member=hit&&hit.member;
+  if(identity){
+    if(!member&&!existingKey)return skip('Aucune fiche Présences liée. Aucun ajout.');
+    if(!member||!existingKey||existingKey!==clean_(member.ID_Membre)||before.id!==after.id||
+        before.presenceKey!==after.presenceKey||!hit.identified)
+      return refused('Vérifier l’identité et le numéro permanent de la fiche Présences avant la correction.');
+  }
   if(!member&&!active)return skip('Aucun accès Présences à désactiver.');
   if(existingKey&&(member?clean_(member.ID_Membre)!==existingKey:existingKey!==newKey))
     return refused('La clé de présence enregistrée ne correspond plus à la fiche.');
   if(member&&(!hit.identified||!clean_(member.ID_Membre)))
     return refused('Identité incertaine dans Présences. Vérifier le nom et le numéro de membre.');
   const key=member?clean_(member.ID_Membre):newKey;
-  if(op.delegated&&(key===op.actorKey||bureauMemberHasPrivilegedAccess_(key)))
+  const ownCorrection=identity&&key===op.actorKey&&before.presenceKey===key;
+  if(op.delegated&&!ownCorrection&&(key===op.actorKey||bureauMemberHasPrivilegedAccess_(key)))
     return refused('Seul un administrateur peut modifier une fiche liée à un accès Bureau.');
   if(member){
     if(op.type==='Admission'&&key!==newKey)return refused('Fiche déjà présente. Vérifier si une réintégration est nécessaire.');
@@ -74,6 +83,23 @@ function registryPresence_(book,op,dryRun) {
       });
   };
 
+  if(identity){
+    // Corriger sur place, même sur une fiche archivée. Ne jamais repasser
+    // par les traitements d’admission, de départ ou de réactivation.
+    const updates=[['nom','Nom'],['prenom','Prenom']].filter(([field,col])=>
+      before[field]!==after[field]&&clean_(member[col])!==after[field]);
+    if(!updates.length)return ok('Nom et prénom déjà à jour dans Présences.');
+    if(updates.some(([field])=>/^[=+@-]/.test(clean_(after[field]))||clean_(after[field]).length>115)||
+       !writable(updates.map(pair=>pair[1])))
+      return refused('Vérifier les noms et les cellules calculées de la fiche Présences.');
+    const start=headers.indexOf(updates[0][1]);
+    if(updates.some((pair,i)=>headers.indexOf(pair[1])!==start+i))return refused('Vérifier les colonnes Nom et Prénom dans Présences.');
+    if(!dryRun){
+      registryPresenceQueue_();
+      sheet.getRange(hit.row,start+1,1,updates.length).setValues([updates.map(pair=>sheetLiteral_(after[pair[0]]))]);
+    }
+    return ok('Correction dans Présences, avec conservation du numéro, des accès et de l’historique.');
+  }
   if(!active){
     try{assertBureauAdministratorRetained_(key,'deactivate');}
     catch(_){return refused('Conserver au moins un administrateur personnel actif avant cette sortie.');}

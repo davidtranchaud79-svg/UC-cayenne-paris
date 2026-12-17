@@ -704,7 +704,7 @@
       notice.textContent='Contrôle impossible : '+String(error?.message||error);
     }).getIntegrationsAudit(token);
   }
-  function showScreen(screen){
+  function showScreen(screen,focusKey){
     if(!titles[screen])return;
     if(state.token&&!bureauScreenAllowed(screen)){Ui.notice('adminNotice','Cette fonction n’est pas autorisée pour votre profil.');return;}
     if(screen==='access-admin'&&!isBureauAdministrator()){Ui.notice('adminNotice','Connectez-vous avec un accès administrateur pour gérer les profils.');return;}
@@ -720,7 +720,7 @@
     document.getElementById('headerNewEvent').hidden=['applications','past','members','member-management','integrations','settings','access-admin','registre'].includes(screen);
     if(screen==='past')renderPastEvents();
     if(screen==='settings'&&isBureauAdministrator()){loadYouthProfiles();loadBureauTestStatus();}
-    if(screen==='registre')MemberRegistryUI.open();
+    if(screen==='registre')MemberRegistryUI.open(focusKey);
     if(screen==='access-admin'&&isBureauAdministrator())loadBureauAccessAdmin();
     if(screen==='agapes'&&bureauCan('agapes')&&window.agapesAdminLoad)window.agapesAdminLoad();
     if(screen==='integrations'&&bureauCan('integrations'))loadIntegrations();
@@ -1188,11 +1188,21 @@
   function renderMembers(){
     if(!state.dashboard)return;renderMemberDashboard(state.dashboard);const query=Ui.normalize(document.getElementById('memberSearch').value);const status=document.getElementById('memberStatusFilter').value;const members=state.dashboard.members.filter(m=>(!status||m.statut===status)&&Ui.normalize([m.nom,m.prenom,m.cayenne].join(' ')).includes(query));document.getElementById('memberCount').textContent=members.length+' membre'+(members.length>1?'s':'');
     if(!members.length){document.getElementById('membersRoot').innerHTML=Ui.empty('Aucun membre à afficher',query||status?'Modifiez votre recherche ou votre filtre.':'Les membres apparaîtront au fil des réponses.','users');return;}
-    function identity(m){return '<div class="member-cell"><span class="avatar">'+Ui.escape((m.prenom || '').slice(0,1)+(m.nom || '').slice(0,1))+'</span><span><strong>'+Ui.escape(m.prenom)+' '+Ui.escape(m.nom)+'</strong><small>'+Ui.escape(m.cayenne)+'</small></span></div>';}
+    function identity(m){
+      const label=Ui.escape(m.prenom)+' '+Ui.escape(m.nom);
+      const edit=m.key&&bureauCan('registre','manage')&&bureauCan('presences')?
+        '<button type="button" class="text-button" style="min-height:44px;display:block" data-rename-member="'+members.indexOf(m)+'" aria-label="Modifier le nom de '+label+'">Modifier le nom</button>':'';
+      return '<div class="member-cell"><span class="avatar">'+Ui.escape((m.prenom || '').slice(0,1)+(m.nom || '').slice(0,1))+'</span><span><strong>'+label+'</strong><small>'+Ui.escape(m.cayenne)+'</small>'+edit+'</span></div>';
+    }
     function rate(m){const p=Math.round(Math.max(0,Math.min(1,Number(m.presenceRate)||0))*100);return '<div class="rate"><div class="progress-track" aria-hidden="true"><span style="width:'+p+'%"></span></div><span>'+p+' %</span></div>';}
     const rows=members.map(m=>'<tr><td>'+identity(m)+'</td><td><span class="pill neutral">'+Ui.escape(m.statut)+'</span></td><td>'+Ui.count(m.presents)+'</td><td>'+Ui.count(m.excused)+'</td><td>'+Ui.count(m.absent)+'</td><td>'+Ui.count(m.undecided)+'</td><td>'+Ui.count(m.noResponse)+'</td><td>'+Ui.count(m.aids)+'</td><td>'+rate(m)+'</td></tr>').join('');
     const cards=members.map(m=>'<article class="member-card"><div class="section-head" style="margin-bottom:0">'+identity(m)+'<span class="pill neutral">'+Ui.escape(m.statut)+'</span></div>'+counts(m)+rate(m)+'</article>').join('');
     document.getElementById('membersRoot').innerHTML='<div class="member-table-wrap"><table class="member-table"><caption class="sr-only">Présences des membres en '+state.dashboard.year+'</caption><thead><tr><th scope="col">Membre</th><th scope="col">Statut</th><th scope="col">Présences annoncées</th><th scope="col">Excuses</th><th scope="col">Absents</th><th scope="col">Indécis</th><th scope="col">Sans réponse</th><th scope="col">Aides</th><th scope="col">Taux</th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="mobile-members">'+cards+'</div>';
+    document.querySelectorAll('#membersRoot [data-rename-member]').forEach(button=>button.addEventListener('click',()=>{
+      if(!button.isConnected||state.currentScreen!=='members'||!bureauCan('registre','manage')||!bureauCan('presences'))return;
+      const member=members[Number(button.dataset.renameMember)];
+      if(member?.key)showScreen('registre',member.key);
+    }));
   }
   renderEmptyState();applyBureauPermissions();init();
   </script>

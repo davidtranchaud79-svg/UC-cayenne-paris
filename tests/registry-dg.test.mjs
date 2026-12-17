@@ -217,3 +217,78 @@ test('listes annuelles • accès insuffisant signalé sans détail privé ni fa
   assert.doesNotMatch(r.message,/Privé/);
   assert.equal(t.writes.length,0);
 });
+
+test('identité • correction ciblée dans les deux sens, aperçu, relance et annulation sans modifier les références',()=>{
+  const op=event('Identité',{nom:'Durand',prenom:'Léane'});
+  for(const dg of [true,false]){
+    const t=fixture(dg),names=dg?[1,2]:[4,3];
+    t.notes[10]='Note conservée';
+    if(dg){t.row[9]='Historique';t.formulas[9]='=HYPERLINK("https://example.invalid")';}
+    const expected=t.row.slice();
+    assert.match(t.run(op,true).message,/liste partagée/);
+    assert.equal(t.writes.length,0);
+    expected[names[0]]='Durand';expected[names[1]]='Léane';
+    assert.equal(t.run(op).ok,true);
+    assert.deepEqual(t.row,expected);
+    assert.equal(t.run(op).ok,true);
+    assert.deepEqual(t.writes,[dg?[7,2,1,2]:[2,4,1,2]]);
+    const undo=event('Annulation',{nom:member.nom,prenom:member.prenom},op.after);
+    expected[names[0]]=member.nom;expected[names[1]]=member.prenom;
+    assert.equal(t.run(undo).ok,true);assert.equal(t.run(undo).ok,true);
+    assert.deepEqual(t.row,expected);assert.equal(t.writes.length,2);
+    assert.equal(t.notes[10],'Note conservée');
+  }
+});
+
+test('identité • accent corrigé seul, ligne archivée conservée inactive, aucun ajout aux listes',()=>{
+  const before={...member,actif:false,situation:'Mutation',cayenne:'Nice'};
+  const op=event('Identité',{...before,prenom:'Lea'},before);
+  for(const dg of [true,false]){
+    const t=fixture(dg);
+    t.row[dg?4:0]=dg?'Inactif':0;
+    t.row[dg?8:2]=dg?'NICE':'PARIS';
+    const expected=t.row.slice();expected[dg?2:3]='Lea';
+    assert.equal(t.run(op).ok,true);
+    assert.deepEqual(t.row,expected);
+    assert.deepEqual(t.writes,[dg?[7,3,1,1]:[2,4,1,1]]);
+    const missing=fixture(dg);missing.grid.pop();
+    assert.equal(missing.run(op).ok,true);
+    assert.match(missing.run(event('Identité',{nom:'Nouvel'})).message,/Aucune fiche/);
+    assert.equal(missing.writes.length,0);
+  }
+});
+
+test('identité • l’e-mail valide la DG, la liaison M ou à défaut l’e-mail valide le fichier externe',()=>{
+  const withoutMail={...member,email:''},withoutLink={...member,contactId:''};
+  const noMail=event('Identité',{...withoutMail,nom:'Nouveau'},withoutMail);
+  const noLink=event('Identité',{...withoutLink,nom:'Nouveau'},withoutLink);
+  const a=fixture(),b=fixture(false),c=fixture(false);
+  a.row[7]='';b.row[8]='';
+  assert.equal(a.run(noMail).ok,false);assert.equal(a.writes.length,0);
+  assert.equal(b.run(noMail).ok,true);assert.equal(b.row[4],'Nouveau');
+  assert.equal(c.run(noLink).ok,true);assert.equal(c.row[4],'Nouveau');
+  const d=fixture(false);
+  d.row[12]='76';assert.equal(d.run(event('Identité',{nom:'Nouveau'})).ok,false);
+  d.row[8]='';assert.equal(d.run(noLink).ok,false);assert.equal(d.writes.length,0);
+});
+
+test('identité • homonymes, autre ligne, formule, nouvelle adresse, saisie dangereuse ou modification concurrente bloquent la correction',()=>{
+  for(const dg of [true,false]){
+    const n=dg?1:4,p=dg?2:3,e=dg?7:8;
+    const op=event('Identité',{nom:'Nouveau'});
+    for(const mutate of [
+      t=>{const row=t.row.slice();row[n]='Nouveau';row[e]='';row[12]='';t.grid.push(row);},
+      t=>{const row=t.row.slice();row[n]='Léa';row[p]='Exemple';row[e]='';row[12]='';t.grid.push(row);},
+      t=>{t.row[n]='Autre';},t=>{t.row[p]='';},t=>{t.row[e]='autre@example.invalid';},
+      t=>{t.formulas[n]='=A1';},t=>{t.formulas[p]='=A1';},t=>{t.formulas[e]='=A1';},
+      t=>{const get=t.sheet.getRange;t.sheet.getRange=(...args)=>{if(args[0]===(dg?7:2))t.row[n]='Modifié';return get(...args);};}
+    ]){
+      const t=fixture(dg);mutate(t);
+      assert.equal(t.run(op).ok,false);assert.equal(t.writes.length,0);
+    }
+    for(const changes of [{nom:'=A1'},{nom:'Nouveau',email:'autre@example.invalid'},{nom:'Nouveau',statut:'Compagnon'}]){
+      const t=fixture(dg);
+      assert.equal(t.run(event('Identité',changes)).ok,false);assert.equal(t.writes.length,0);
+    }
+  }
+});

@@ -1,6 +1,6 @@
 /**
  * Les deux listes annuelles ne sont jamais une source de droits.
- * La seule sortie du registre est un rang, un état et, pour la DG, une date.
+ * Les corrections d’identité sont limitées aux fiches existantes et vérifiées.
  * Aucun nom n'est créé dans un classeur partagé. Les coordonnées, la cause
  * d'une sortie et la destination d'une mutation restent dans le registre.
  */
@@ -15,19 +15,25 @@ function registryAnnual_(book,op,dryRun,dg) {
   const pending=message=>({ok:false,message:message});
   const done=message=>({ok:true,message:message});
   const a=op.after,b=op.before,sync=op.type==='Synchronisation';
+  const identity=b&&a&&(op.type==='Identité'||op.type==='Annulation'&&(b.nom!==a.nom||b.prenom!==a.prenom));
   const leaving=['Mutation','Démission','Décès'].includes(op.type);
   // Le fichier externe suit le périmètre du publipostage. Les visiteurs
   // restent au registre, à la DG et au 1er en ville.
   if(!dg&&op.type==='Admission'&&a&&a.statut==='Visiteur')return done('Visiteur hors du listing externe.');
   if(op.type==='Admission')return pending('Admission à valider avant toute publication dans cette liste partagée.');
-  if(op.type==='Coordonnées'||(op.type==='Annulation'&&b&&a&&b.actif===a.actif&&b.statut===a.statut&&b.situation===a.situation)){
+  if(op.type==='Coordonnées'||(!identity&&op.type==='Annulation'&&b&&a&&b.actif===a.actif&&b.statut===a.statut&&b.situation===a.situation)){
     return pending('Coordonnées privées non diffusées. Vérifier la fiche dans cette liste si nécessaire.');
   }
-  if(!['Changement de rang','Mutation','Démission','Décès','Réintégration','Annulation','Synchronisation','Confirmation'].includes(op.type)||
+  if((!identity&&!['Changement de rang','Mutation','Démission','Décès','Réintégration','Annulation','Synchronisation','Confirmation'].includes(op.type))||
       !b||!a||!regNorm_(a.nom)||!regNorm_(a.prenom)||typeof a.actif!=='boolean'||
       (a.actif&&(leaving||regNorm_(a.cayenne)!=='PARIS'))||
-      regName_(a.nom,a.prenom)!==regName_(b.nom,b.prenom)){
+      (!identity&&regName_(a.nom,a.prenom)!==regName_(b.nom,b.prenom))){
     return pending('Identité ou mouvement à vérifier.');
+  }
+  if(identity&&(['id','email','contactId','actif','statut','situation','cayenne'].some(k=>a[k]!==b[k])||
+      !regNorm_(b.nom)||!regNorm_(b.prenom)||a.ambiguous||b.ambiguous||
+      [a.nom,a.prenom].some(s=>typeof s!=='string'||s!==s.trim()||/^[=+@'-]|[\x00-\x1f]/.test(s)))){
+    return pending('Vérifier la correction d’identité avant de modifier la liste partagée.');
   }
   // Le fichier externe 2027 conserve un onglet appelé « listing 2026 ».
   // Vérifier son identifiant en plus du titre pour épargner le vrai millésime 2026.
@@ -46,7 +52,7 @@ function registryAnnual_(book,op,dryRun,dg) {
     const rows=sheet.getRange(first,1,last-first+1,columns).getDisplayValues();
     const header=rows.shift();
     if(Object.keys(expected).some(i=>header[i]!==expected[i]))return pending(mismatch);
-    const key=regName_(a.nom,a.prenom);
+    const key=regName_(a.nom,a.prenom),previous=regName_(b.nom,b.prenom);
     const targetActive=a.actif&&(dg||a.statut!=='Visiteur');
     const priorActive=b.actif&&(dg||b.statut!=='Visiteur');
     const email=String(b.email||a.email||'').trim().toLowerCase();
@@ -55,15 +61,41 @@ function registryAnnual_(book,op,dryRun,dg) {
     rows.forEach(function(r,i){
       // Une identité inversée ou un identifiant porté par une autre ligne
       // déclenche un contrôle, jamais une écriture fondée sur ce seul indice.
-      if(regName_(r[names[0]],r[names[1]])===key||regName_(r[names[1]],r[names[0]])===key||
+      const current=regName_(r[names[0]],r[names[1]]),reversed=regName_(r[names[1]],r[names[0]]);
+      if(current===key||reversed===key||(identity&&(current===previous||reversed===previous))||
          (link&&r[12].trim()===link)||(email&&r[mail].trim().toLowerCase()===email))matches.push(i);
     });
+    if(identity&&!matches.length)return done('Aucune fiche correspondante dans cette liste. Aucune création.');
     if(!matches.length)return targetActive?pending('Fiche absente. Ajout à valider dans la liste partagée.'):done('Déjà absent de la liste.');
     const index=matches[0],r=rows[index];
-    if(matches.length!==1||regName_(r[names[0]],r[names[1]])!==key||
-       (link&&r[12].trim()!==link)||regNorm_(r[city])!=='PARIS'||
+    const current=regName_(r[names[0]],r[names[1]]),place=regNorm_(r[city]);
+    const archivedElsewhere=identity&&!a.actif&&place&&place===regNorm_(a.cayenne);
+    if(matches.length!==1||(current!==key&&!(identity&&current===previous))||
+       (link&&r[12].trim()!==link)||(place!=='PARIS'&&!archivedElsewhere)||
        (email&&r[mail].trim()&&r[mail].trim().toLowerCase()!==email)){
       return pending('Correspondance ambiguë. Vérifier l’identité et le rattachement à Paris.');
+    }
+    if(identity){
+      // Une ressemblance de nom seule ne suffit pas pour une liste partagée.
+      // La DG n'a pas d'identifiant M et exige donc toujours le même e-mail.
+      const emailMatch=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&r[mail].trim().toLowerCase()===email;
+      const stored=dg?'':r[12].trim();
+      if((!link&&!emailMatch)||(stored&&(!/^[1-9]\d{0,8}$/.test(stored)||rows.some((v,i)=>i!==index&&v[12].trim()===stored))))
+        return pending('Liaison insuffisante pour corriger cette identité dans la liste partagée.');
+      const row=first+1+index,source=sheet.getRange(row,1,1,columns),formulas=source.getFormulas()[0];
+      if(names.concat([mail,city],dg?[]:[12]).some(i=>formulas[i])||sheet.getLastRow()!==last||
+          JSON.stringify(source.getDisplayValues()[0])!==JSON.stringify(r)){
+        return pending('La ligne a changé ou dépend d’une formule. Vérifier avant de relancer.');
+      }
+      const patch={};
+      if(a.nom!==b.nom&&r[names[0]]!==a.nom)patch[names[0]]=a.nom;
+      if(a.prenom!==b.prenom&&r[names[1]]!==a.prenom)patch[names[1]]=a.prenom;
+      const changed=Object.keys(patch).map(Number);
+      if(!changed.length)return done('Identité déjà corrigée.');
+      if(dryRun!==false)return done('Correction du nom ou du prénom dans la liste partagée sur la fiche existante.');
+      sheet.getRange(row,changed[0]+1,1,changed.length).setValues([changed.map(i=>patch[i])]);
+      SpreadsheetApp.flush();
+      return done('Identité corrigée sans modifier le statut ni les références.');
     }
 
     const rankChange=sync||op.type==='Changement de rang'||b.statut!==a.statut;

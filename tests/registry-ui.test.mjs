@@ -15,7 +15,7 @@ const history=[{id:'H-1',memberId:person.id,nom:person.nom,prenom:person.prenom,
 
 function fixture(t,opts={}){
   const login={token:'TEST',personal:true,administrator:true,actor:'Bureau',modules:{},...opts.login};
-  const data={members:opts.members||[person,moved,pending],history,canWrite:opts.canWrite!==false,checkedAt:'2026-03-05T05:10:00Z'};
+  const data={members:opts.members||[person,moved,pending],history,canWrite:opts.canWrite!==false,checkedAt:'2026-03-05T05:10:00Z',focusId:opts.focusId};
   const calls=[],queue=[],errors=[];
   const virtualConsole=new VirtualConsole();
   virtualConsole.on('jsdomError',e=>errors.push(e.message));
@@ -32,7 +32,7 @@ function fixture(t,opts={}){
           queue.push({method,run(){
             const results={
               loginBureau:login,getBootstrapConfig:{activeYear:2026,eventTypes:[],eventTemplates:[],statuses:[],cayennes:[],urls:{}},
-              getDashboardData:{year:2026,kpis:{},events:[],calendar:[],members:[],monthly:[],causes:[]},
+              getDashboardData:{year:2026,kpis:{},events:[],calendar:[],members:opts.dashboardMembers||[],monthly:[],causes:[]},
               listMemberAccess:[],getBureauCredentialSecurityStatus:{codes:{}},logoutAccess:{},
               getMemberRegistry:data,
               previewRegistryMovement:{summary:'Vérifiez <script> la saisie',impacts:['1er en ville','Présences'],confirmation:'SIMULATION',warnings:['Alerte <img>'],blocked:opts.blocked},
@@ -246,6 +246,84 @@ test('Registre · un gestionnaire peut saisir un mouvement depuis sa carte sans 
   assert.equal(requests('applyRegistryMovement').length,1);
   assert.equal(requests('getMemberRegistry').length,2);
   for(const name of ['getDashboardData','listMemberAccess','listBureauAccessProfiles'])assert.equal(requests(name).length,0,name);
+});
+
+test('Registre · un gestionnaire corrige le nom ou le prénom sur la même fiche après vérification',t=>{
+  const {q,click,fill,requests,flush}=fixture(t,{login:{administrator:false,modules:{registre:'manage'}}});
+  click('[data-member="M-1"]');
+  assert.equal(q('#registryActions button').textContent,'Modifier le nom et le prénom');
+  click('[data-operation="Identité"]');
+  assert.equal(q('#registryField-nom').value,person.nom);
+  assert.equal(q('#registryField-prenom').value,person.prenom);
+  assert.equal(q('#registryField-nom').required,true);
+  assert.equal(q('#registryField-prenom').required,true);
+  assert.equal(q('#registryField-email, #registryField-statut'),null);
+  click('#registryPreview');
+  assert.match(q('#registryNotice').textContent,/Modifiez le nom ou le prénom/);
+  fill('#registryField-nom','   ');click('#registryPreview');
+  assert.match(q('#registryNotice').textContent,/champs obligatoires/);
+  assert.equal(requests('previewRegistryMovement').length,0);
+  fill('#registryField-nom','  Martìn-Dupré  ');
+  fill('#registryField-date','2026-03-15');
+  fill('#registryField-reason','Correction orthographique');
+  click('#registryPreview');flush();
+  const [,payload,token]=requests('previewRegistryMovement')[0];
+  assert.deepEqual(payload,{type:'Identité',id:'M-1',revision:'v1',date:'2026-03-15',
+    reason:'Correction orthographique',changes:{nom:'Martìn-Dupré'}});
+  assert.match(q('#registryPanel').textContent,/Nom · Martin → Martìn-Dupré/);
+  assert.equal(requests('applyRegistryMovement').length,0);
+  click('#registryBack');
+  assert.equal(q('#registryField-nom').value,'Martìn-Dupré');
+  assert.equal(q('#registryField-reason').value,payload.reason);
+  fill('#registryField-prenom','Éloïse-Anne');click('#registryPreview');flush();
+  const changed={...payload,changes:{nom:'Martìn-Dupré',prenom:'Éloïse-Anne'}};
+  assert.deepEqual(requests('previewRegistryMovement')[1][1],changed);
+  assert.match(q('#registryPanel').textContent,/Prénom · Éloïse → Éloïse-Anne/);
+  click('#registryConfirm');click('#registryConfirm');flush();
+  assert.deepEqual(requests('applyRegistryMovement'),[['applyRegistryMovement',{...changed,confirmation:'SIMULATION'},token]]);
+  assert.equal(requests('getMemberRegistry').length,2);
+  assert.equal(requests('listMemberAccess').length,0);
+  assert.match(q('#registryNotice').textContent,/Une liste à contrôler/);
+  assert.equal(q('#registryDirectory').hidden,false);
+});
+
+test('Membres · correction directe sur ordinateur et mobile pour un gestionnaire du registre',t=>{
+  const options={initial:'',login:{administrator:false,modules:{registre:'manage',presences:'read'}},
+    dashboardMembers:[{key:'MEM-12',nom:'Martin',prenom:'Éloïse',cayenne:'Paris',statut:'Aspirant'}],focusId:person.id};
+  const {q,click,fill,flush,requests}=fixture(t,options);
+  click('[data-screen="members"]');flush();
+  assert.ok(q('.mobile-members [data-rename-member]'));
+  click('.member-table [data-rename-member]');flush();
+  assert.equal(q('.screen.active').id,'screen-registre');
+  assert.deepEqual(requests('getMemberRegistry')[0],['getMemberRegistry','TEST','MEM-12']);
+  assert.equal(q('#registryField-nom').value,'Martin');
+  fill('#registryField-nom','Martinot');click('#registryPreview');flush();click('#registryConfirm');flush();
+  assert.equal(requests('getDashboardData').length,2);
+  assert.equal(requests('listMemberAccess').length,0);
+  assert.match(q('#registryNotice').textContent,/Une liste à contrôler/);
+  const missing=fixture(t,{...options,focusId:''});
+  missing.click('[data-screen="members"]');missing.click('.mobile-members [data-rename-member]');missing.flush();
+  assert.equal(missing.q('#registryForm'),null);
+  assert.match(missing.q('#registryNotice').textContent,/liaison/);
+  const reader=fixture(t,{...options,login:{administrator:false,modules:{registre:'read',presences:'manage'}}});
+  reader.click('[data-screen="members"]');reader.flush();
+  assert.equal(reader.q('[data-rename-member]'),null);
+});
+
+test('Registre · corriger les identités en attente et archivées sans changer leur situation',t=>{
+  const archive={...moved,id:'M-4',situation:'Décès'};
+  const {q,click,fill,requests,flush}=fixture(t,{members:[pending,moved,archive],blocked:true});
+  for(const m of [pending,moved,archive]){
+    click('[data-member="'+m.id+'"]');click('[data-operation="Identité"]');
+    assert.equal(q('#registryField-destination, #registryField-statut'),null);
+    fill('#registryField-prenom','François');click('#registryPreview');flush();
+    const [,payload]=requests('previewRegistryMovement').at(-1);
+    assert.equal(payload.id,m.id);assert.equal(payload.type,'Identité');
+    assert.deepEqual(payload.changes,{prenom:'François'});
+    assert.equal(q('#registryConfirm'),null);
+    click('#registryBack');click('#registryBack');click('#registryBack');
+  }
+  assert.equal(requests('applyRegistryMovement').length,0);
 });
 
 test('Registre · refus du serveur pendant la vérification, purge des données de la session',t=>{

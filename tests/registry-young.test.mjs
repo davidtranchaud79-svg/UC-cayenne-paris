@@ -178,3 +178,67 @@ test('1er en ville · une légère variante du nom exige les deux liens et les c
   assert.equal(f.grid[1][2],'Martins');
   assert.equal(f.grid[1][5],'Sociétaire');
 });
+
+test('1er en ville · corriger les noms au même endroit, y compris les archives, sans réactiver ni recréer',()=>{
+  for (const archived of [false,true]) {
+    const {apply,writes,grid,links}=fixture();
+    const before=archived?{...person,statut:'Compagnon',jeune:false}:person;
+    if (archived){grid[1][17]='Archivé — Compagnon';grid[1][5]='Compagnon';}
+    const snapshot=structuredClone(grid[1]),linkSnapshot=structuredClone(links);
+    const correction=op('Identité',{nom:'Martin-Leclerc',prenom:'Andrée'},before);
+    assert.ok(apply(correction,true).ok);
+    assert.equal(writes.length,0);
+    assert.equal(apply(correction).ids.youngId,person.youngId);
+    assert.deepEqual(grid[1].slice(2,4),['Martin-Leclerc','Andrée']);
+    assert.equal(grid[1][19],7);
+    for(let i=0;i<snapshot.length;i++) if(![2,3,18,19].includes(i))assert.equal(grid[1][i],snapshot[i]);
+    assert.deepEqual(writes.map(r=>[r.c,r.w]),[[3,2],[19,2]]);
+    assert.ok(apply(correction).ok);
+    assert.equal(writes.length,2);
+    assert.ok(apply(op('Annulation',{nom:before.nom,prenom:before.prenom},correction.after)).ok);
+    assert.equal(grid[1][19],8);
+    assert.deepEqual(grid[1].slice(0,18),snapshot.slice(0,18));
+    assert.deepEqual(links,linkSnapshot);assert.equal(grid.length,2);
+  }
+});
+
+test('1er en ville · corriger seulement la casse ou un accent conserve les autres champs',()=>{
+  const {grid,links,formulas,apply,writes}=fixture();
+  grid[1][2]='MARTIN';formulas.add(3);links.pop();
+  const correction=op('Identité',{prenom:'Andréà'});
+  assert.ok(apply(correction).ok);assert.ok(apply(correction).ok);
+  assert.deepEqual(grid[1].slice(2,4),['MARTIN','Andréà']);
+  assert.deepEqual(writes.map(r=>[r.c,r.w]),[[4,1],[19,2]]);
+  assert.equal(links.length,1);
+});
+
+test('1er en ville · une correction sans dossier ni lien ne crée rien, un ID absent ou orphelin est signalé',()=>{
+  const {apply,links,writes,grid}=fixture(true);
+  const correction=op('Identité',{nom:'Giraud'},{...person,youngId:''});
+  const result=apply(correction);
+  assert.equal(apply({...correction,before:null}).ok,false);
+  assert.equal(result.ok,true);assert.match(result.message,/Aucune fiche/);
+  assert.equal(apply(op('Identité',{nom:'Giraud'})).ok,false);
+  links.push(['J-123',25]);
+  assert.equal(apply(correction).ok,false);
+  assert.equal(grid.length,1);assert.equal(writes.length,0);
+});
+
+test('1er en ville · refuser la correction en cas de doublon, conflit d’identité, formule ou version invalide',()=>{
+  const correction=op('Identité',{nom:'Giraud',prenom:'Aline'});
+  for(const mutate of [
+    f=>f.grid[1][0]='J-999',
+    f=>f.grid[1][2]='Inconnu',
+    f=>f.grid[1][10]='autre@example.test',
+    f=>f.grid.push(['J-222','','Martin','Andréa']),
+    f=>f.grid.push(['J-222','','Giraud','Aline']),
+    f=>f.grid.push(['J-222','','Aline','Giraud']),
+    f=>f.grid[1][19]='inconnu',
+    f=>f.links[1][1]=42,
+    ...[3,4,19,20].map(column=>f=>f.formulas.add(column))
+  ]) {
+    const f=fixture();mutate(f);
+    for(const dryRun of [true,false])assert.equal(f.apply(correction,dryRun).ok,false);
+    assert.equal(f.writes.length,0);
+  }
+});

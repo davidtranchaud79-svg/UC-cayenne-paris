@@ -14,8 +14,8 @@ function regPlan_(input,journal,actor,nonce){
   const p=input||{},type=regText_(p.type,40),date=regValidDate_(regText_(p.date,10));
   const add=type==='Admission',rank=type==='Changement de rang',restore=type==='Réintégration';
   const review=type==='Confirmation',undo=type==='Annulation',retry=type==='Relance',sync=type==='Synchronisation';
-  const exit=['Mutation','Démission','Décès'].includes(type);
-  if(!add&&!rank&&!restore&&!review&&!undo&&!retry&&!sync&&!exit&&type!=='Coordonnées')
+  const exit=['Mutation','Démission','Décès'].includes(type),rename=type==='Identité';
+  if(!add&&!rank&&!restore&&!review&&!undo&&!retry&&!sync&&!exit&&!rename&&type!=='Coordonnées')
     throw new Error('Mouvement non reconnu.');
   const before=add?null:journal.members.find(m=>m.id===p.id);
   if(!add&&(!before||!before.revision||before.revision!==p.revision))throw new Error('La fiche a changé. Actualisez le registre.');
@@ -33,19 +33,20 @@ function regPlan_(input,journal,actor,nonce){
     }
     if(!regCanUndo_(last.event)||!reason)throw new Error('Annulation impossible ou motif manquant.');
   }
-  if(!undo&&before){
+  const identity=rename||undo&&last.event.type==='Identité';
+  if(before&&last&&last.event.pending&&(!undo||identity))throw new Error('Reprenez d’abord le dernier mouvement interrompu.');
+  if(!undo&&before&&!identity){
     const waiting=before.situation==='À confirmer',transfer=before.situation==='Mutation à dater';
     if(waiting!==review||transfer&&type!=='Mutation'||!waiting&&!transfer&&!before.actif&&!restore&&!sync||
        restore&&(before.actif||waiting||transfer||before.situation==='Décès'))
       throw new Error('Cette action ne correspond pas à la situation du membre.');
-    if(last&&last.event.pending)throw new Error('Reprenez d’abord le dernier mouvement interrompu.');
   }
   if(type==='Mutation'&&(!regNorm_(destination)||regNorm_(destination)==='PARIS'))
     throw new Error('Précisez la Cayenne de destination, différente de Paris.');
-  if(before&&before.situation==='Mutation à dater'&&regNorm_(before.cayenne)!==regNorm_(destination))
+  if(!identity&&before&&before.situation==='Mutation à dater'&&regNorm_(before.cayenne)!==regNorm_(destination))
     throw new Error('Vérifiez la destination déjà déclarée dans le registre.');
   const permitted=add?['nom','prenom','statut'].concat(REG_COORDS_):
-    rank||restore||review?['statut','secteur']:type==='Coordonnées'?REG_COORDS_:[];
+    rename?['nom','prenom']:rank||restore||review?['statut','secteur']:type==='Coordonnées'?REG_COORDS_:[];
   let after=before?Object.assign({},before):{id:'UC-'+nonce,actif:true,situation:'Actif',cayenne:'Paris',
     jeune:false,suiviJeune:false,youngId:'',contactId:'',presenceKey:'',ambiguous:false};
   if(add)REG_COORDS_.forEach(k=>after[k]='');
@@ -64,9 +65,13 @@ function regPlan_(input,journal,actor,nonce){
   }else if(restore||review){
     after.actif=true;after.situation='Actif';after.cayenne='Paris';
   }
+  if(identity&&(after.nom===before.nom&&after.prenom===before.prenom))
+    throw new Error('Modifiez le nom ou le prénom pour enregistrer la correction.');
+  if(identity&&[after.nom,after.prenom].some(v=>/^['’]|[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(v)))
+    throw new Error('Vérifier le nom et le prénom.');
   if(!regNorm_(after.nom)||!regNorm_(after.prenom)||/^[=+@-]/.test(after.nom)||/^[=+@-]/.test(after.prenom))
     throw new Error('Vérifier le nom et le prénom.');
-  if(!REG_ROLES_.includes(after.statut)||rank&&after.statut===before.statut||review&&!changes.statut)
+  if(!identity&&!REG_ROLES_.includes(after.statut)||rank&&after.statut===before.statut||review&&!changes.statut)
     throw new Error('Choisissez un rang valide pour ce mouvement.');
   if((add||Object.prototype.hasOwnProperty.call(changes,'email'))&&after.email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(after.email))
     throw new Error('Adresse e-mail invalide.');
@@ -75,11 +80,14 @@ function regPlan_(input,journal,actor,nonce){
     throw new Error('Une fiche porte déjà ce nom et ce prénom. Vérifier les homonymes ou une réintégration.');
   if((add||restore||review||sync||changes.email)&&after.email&&journal.members.some(m=>m.id!==after.id&&clean_(m.email).toLowerCase()===after.email.toLowerCase()))
     throw new Error('Une autre fiche utilise cette adresse e-mail. Vérifier les identités.');
-  after.jeune=after.actif&&REG_ROLES_.slice(0,3).includes(after.statut);
-  after.suiviJeune=!!after.youngId;
+  if(!identity){
+    after.jeune=after.actif&&REG_ROLES_.slice(0,3).includes(after.statut);
+    after.suiviJeune=!!after.youngId;
+  }
   if((changes.secteur||after.jeune&&(add||review||restore||rank&&!before.jeune))&&!['Métiers de bouche','Bâtiment'].includes(after.secteur))
     throw new Error('Sélectionnez le secteur du 1er en ville.');
   const fields=['nom','prenom','statut','actif','cayenne','situation'].concat(REG_COORDS_).filter(k=>!before||after[k]!==before[k]);
+  if(identity&&fields.some(k=>k!=='nom'&&k!=='prenom'))throw new Error('Une correction d’identité ne doit modifier que le nom et le prénom.');
   if(type==='Coordonnées'&&!fields.length)throw new Error('Aucun changement de coordonnées.');
   after.revision=nonce;
   after.issues=[];
@@ -94,7 +102,7 @@ function regTargets_(plan){
   const op=plan.op;
   if(!plan.retry)return Object.keys(REG_NAMES_);
   const todo=Object.keys(REG_NAMES_).filter(k=>!op.results.some(r=>r.key===k&&r.ok));
-  if(todo.includes('contacts')&&op.after.jeune&&!todo.includes('young'))todo.push('young');
+  if(!regIdentityEdit_(op)&&todo.includes('contacts')&&op.after.jeune&&!todo.includes('young'))todo.push('young');
   return todo;
 }
 // Un mouvement peut retirer un accès ou changer une adresse de récupération.
@@ -106,6 +114,8 @@ function regGuardDelegation_(op,session){
   if(op.before&&previous!==next)throw new Error('La modification d’une adresse e-mail existante est réservée à un administrateur.');
   const keys=new Set([before.presenceKey,after.presenceKey,'MEM-'+after.id].filter(Boolean));
   const names=[regName_(after.nom,after.prenom),regName_(after.prenom,after.nom)];
+  const identity=regIdentityEdit_(op);
+  if(identity)names.push(regName_(before.nom,before.prenom),regName_(before.prenom,before.nom));
   const table=getTableData_(UC_APP.sheets.membres);
   if(!table.headerRow||!table.rows.length)throw new Error('Impossible de vérifier les accès Bureau liés à cette fiche.');
   table.rows.forEach(function(m){
@@ -114,6 +124,8 @@ function regGuardDelegation_(op,session){
         (next&&next===normalizePasswordResetEmail_(m.Email)))aliases.forEach(k=>keys.add(k));
   });
   for(const key of keys){
+    // Un gestionnaire peut corriger son propre nom uniquement sur sa fiche liée par ID.
+    if(identity&&key===session.key&&before.presenceKey===key&&after.presenceKey===key)continue;
     if(key===session.key||bureauMemberHasPrivilegedAccess_(key))
       throw new Error('Cette fiche est liée à un accès Bureau. Seul un administrateur peut la modifier.');
   }
@@ -146,10 +158,11 @@ function regPreflight_(plan,books,session){
   const impacts=results.filter(r=>r.ok).map(r=>r.label+' · '+r.message);
   const warnings=results.filter(r=>!r.ok).map(r=>r.label+' · '+r.message);
   if(op.type==='Synchronisation')warnings.push('La fiche du registre sert de référence pour les champs non vides. Les écarts existants peuvent être remplacés.');
-  if(!op.after.actif)warnings.push('Les autorisations supprimées ne seront pas rétablies par une annulation.');
+  if(!op.after.actif&&!regIdentityEdit_(op))warnings.push('Les autorisations supprimées ne seront pas rétablies par une annulation.');
   const blocked=results.some(r=>r.key==='presence'&&!r.ok);
   const shown=op.after;
-  const summary=(plan.retry?'Relance du mouvement • ':'')+op.type+' · '+shown.prenom+' '+shown.nom+
+  const prior=regIdentityEdit_(op)?op.before.prenom+' '+op.before.nom+' → ':'';
+  const summary=(plan.retry?'Relance du mouvement • ':'')+op.type+' · '+prior+shown.prenom+' '+shown.nom+
     ' · '+shown.statut+' · '+shown.situation+' · '+shown.cayenne;
   return {summary:summary,impacts:impacts,warnings:warnings,blocked:blocked};
 }
@@ -185,6 +198,8 @@ function applyRegistryMovement(payload,token){
     regDailySave_(journal,false);
     cache.remove(key);
     const targets=regTargets_(plan);
+    // L'auteur reste identifiable dans le journal privé même si son nom change.
+    if(regIdentityEdit_(op))op[plan.retry?'lastRetryRef':'actorRef']=accessHash_('registry.actor.'+session.key);
     op.pending=true;
     op.updatedAt=new Date().toISOString();
     if(plan.retry)op.lastRetryBy=session.actor;

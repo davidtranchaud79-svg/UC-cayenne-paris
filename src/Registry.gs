@@ -14,6 +14,10 @@ const REG_NAMES_={presence:'Présences et bureaux',contacts:'Listing et contacts
 function regUuid_(){return Utilities.getUuid();}
 function regNorm_(s){return clean_(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');}
 function regName_(nom,prenom){return regNorm_(nom)+'|'+regNorm_(prenom);}
+function regIdentityEdit_(op){
+  return !!op.before&&(op.type==='Identité'||op.type==='Annulation'&&
+    (op.before.nom!==op.after.nom||op.before.prenom!==op.after.prenom));
+}
 function regRole_(s){
   const n=regNorm_(s).replace(/^COMPAGNONS/,'COMPAGNON');
   if(['MERE','MEREDH','DAMEHOTESSE'].includes(n))return 'Mère / Dh';
@@ -304,18 +308,19 @@ function regOpen_(){
 }
 function regCanUndo_(e){
   return !e.legacy&&!['Annulation','Synchronisation','Confirmation'].includes(e.type)&&
-    (!e.before||e.before.situation!=='Mutation à dater');
+    (e.type==='Identité'||!e.before||e.before.situation!=='Mutation à dater');
 }
 function regCanRetry_(e){return !e.legacy&&(e.pending||e.results.some(r=>!r.ok));}
 function regPublicHistory_(journal,canWrite){
   return journal.history.slice().reverse().map(function(e){
     const last=journal.latest.get(e.memberId),current=canWrite&&last&&last.event.id===e.id;
+    const previous=canWrite&&regIdentityEdit_(e)?'Ancienne identité · '+e.before.prenom+' '+e.before.nom:'';
     return {id:e.id,memberId:e.memberId||'',nom:e.nom,prenom:e.prenom,type:e.type,date:e.date||'',
-      actor:canWrite?(e.actor||'Historique DG'):'',reason:canWrite?(e.reason||''):'',results:canWrite?(e.results||[]):[],
+      actor:canWrite?(e.actor||'Historique DG'):'',reason:canWrite?[previous,e.reason].filter(Boolean).join(' · '):'',results:canWrite?(e.results||[]):[],
       canUndo:!!current&&regCanUndo_(e),canRetry:!!current&&regCanRetry_(e)};
   });
 }
-function getMemberRegistry(token){
+function getMemberRegistry(token,focusKey){
   regAuth_(token,'read');
   return accessLocked_(function(){
     const session=regAuth_(token,'read'),canWrite=session.administrator===true||session.modules.registre==='manage';
@@ -326,6 +331,11 @@ function getMemberRegistry(token){
       if(!data.missing.length)members=regAudit_(members,data);
       if(data.missing.length)notices.push('Sources non contrôlées • '+data.missing.join(', '));
     }catch(_){notices.push('Rapprochement en direct indisponible. Les fiches affichées proviennent du registre privé.');}
+    // Raccourci depuis Membres. Ne jamais associer deux fiches par le nom affiché.
+    const fromPresence=canWrite&&typeof focusKey==='string'&&focusKey.length>0&&
+      (session.administrator===true||['read','manage'].includes(session.modules.presences));
+    const targets=fromPresence?members.filter(m=>m.presenceKey===focusKey):[];
+    const focusId=targets.length===1&&!targets[0].ambiguous?targets[0].id:'';
     const history=regPublicHistory_(journal,canWrite);
     const visible=members.map(function(m){
       const o=Object.assign({},m,{issues:(m.issues||[]).slice()});
@@ -337,6 +347,6 @@ function getMemberRegistry(token){
     if(regGet_('clock')!=='1')notices.push('Planification automatique à contrôler.');
     if(regGet_('problem'))notices.push(regGet_('problem'));
     if(!regGet_('saved')||Date.now()-regDate_(regGet_('saved')).getTime()>40*3600000)notices.push('Sauvegarde quotidienne à vérifier.');
-    return {members:visible,history:history,checkedAt:new Date().toISOString(),backup:regGet_('saved'),canWrite:canWrite,notice:notices.join(' ')};
+    return {members:visible,history:history,checkedAt:new Date().toISOString(),backup:regGet_('saved'),canWrite:canWrite,focusId:focusId,notice:notices.join(' ')};
   });
 }

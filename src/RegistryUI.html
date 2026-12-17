@@ -50,6 +50,7 @@
     .reg-filters{gap:6px}
     .reg-filter{padding:10px 3px;font-size:12px}
     .reg-actions .btn,.reg-tools .btn{flex:1 1 124px;padding:9px}
+    #registryActions [data-operation="Identité"]{flex-basis:100%}
     .reg-top .btn,.reg-tools .reg-actions,.reg-heading .search-box{width:100%}
     .reg-tools .reg-actions{margin-bottom:0}
   }
@@ -86,6 +87,7 @@ const MemberRegistryUI=(()=>{
   const statuses=['Visiteur','Sociétaire','Aspirant','Compagnon','Compagnon vétéran','Mère / Dh'];
   const sectors=['Métiers de bouche','Bâtiment'];
   const contactFields=['email','telephone','adresse','cp','ville','metier','secteur','province'];
+  const identityLabel='Modifier le nom et le prénom';
   const labels={nom:'Nom',prenom:'Prénom',statut:'Statut',email:'Adresse e-mail',telephone:'Téléphone',adresse:'Adresse',cp:'Code postal',ville:'Ville',metier:'Métier',secteur:'Secteur',province:'Nom de province',destination:'Cayenne de destination'};
   const types={email:'email',telephone:'tel',date:'date'};
   let members=[],history=[],filter='all',request=0,loaded=false,busy=false,authorized=false;
@@ -162,15 +164,16 @@ const MemberRegistryUI=(()=>{
       if(onFailure)onFailure(message);
       else notify(message);
     });
-    if(method==='load')runner.getMemberRegistry(token);
+    if(method==='load'&&payload)runner.getMemberRegistry(token,payload);
+    else if(method==='load')runner.getMemberRegistry(token);
     else if(method==='preview')runner.previewRegistryMovement(payload,token);
     else runner.applyRegistryMovement(payload,token);
   }
-  function load(feedback){
+  function load(feedback,focusKey){
     if(!personal()||busy)return;
     const oldQuery=search.value,oldFilter=filter;
     clear();
-    call('load',null,data=>{
+    call('load',focusKey,data=>{
       if(!Array.isArray(data?.members)||!Array.isArray(data.history)){notify('Réponse incomplète. Relancez le contrôle des listes.');return;}
       members=data.members.slice().sort((a,b)=>[a.nom,a.prenom].join(' ').localeCompare([b.nom,b.prenom].join(' '),'fr'));
       history=data.history;
@@ -185,6 +188,11 @@ const MemberRegistryUI=(()=>{
         data.backup?'Sauvegarde du '+displayDate(data.backup):''
       ].filter(Boolean).join('\n');
       showDirectory();
+      if(focusKey&&canWrite()){
+        const selected=members.find(m=>m.id===data.focusId&&!m.ambiguous);
+        if(selected)start('Identité',selected);
+        else notify('La liaison avec Présences doit être vérifiée. Aucune fiche n’a été sélectionnée.','warning');
+      }
       if(feedback)notify(feedback.message||'Mouvement enregistré.',feedback.partial?'warning':'ok');
     },message=>notify((feedback?'Le mouvement a été transmis. Contrôlez l’historique avant de recommencer. ':'')+message));
   }
@@ -292,10 +300,11 @@ const MemberRegistryUI=(()=>{
       if(uncertain(m))operations.splice(0,operations.length,'Confirmation');
       else if(pendingTransfer(m))operations.splice(0,operations.length,'Mutation');
       else operations.push('Synchronisation');
+      operations.unshift('Identité');
       operations.forEach(type=>{
         const btn=document.createElement('button');
-        btn.type='button';btn.className='btn secondary';btn.dataset.operation=type;
-        btn.textContent=type==='Synchronisation'?'Synchroniser cette fiche':
+        btn.type='button';btn.className=type==='Identité'?'btn':'btn secondary';btn.dataset.operation=type;
+        btn.textContent=type==='Identité'?identityLabel:type==='Synchronisation'?'Synchroniser cette fiche':
           type==='Mutation'&&pendingTransfer(m)?'Régulariser la mutation':
           type==='Confirmation'?'Confirmer la situation':type;
         btn.addEventListener('click',()=>start(type,m));
@@ -317,12 +326,12 @@ const MemberRegistryUI=(()=>{
     if(!canWrite()||busy||m?.ambiguous)return;
     const creating=type==='Admission',rank=type==='Changement de rang',restore=type==='Réintégration',confirming=type==='Confirmation';
     const transfer=type==='Mutation'&&pendingTransfer(m);
-    const contact=type==='Coordonnées',sync=type==='Synchronisation',undo=type==='Annulation';
+    const identity=type==='Identité',contact=type==='Coordonnées',sync=type==='Synchronisation',undo=type==='Annulation';
     const outgoing=['Mutation','Démission','Décès'].includes(type);
     const needsSector=confirming||(rank||restore)&&!sectors.includes(m?.secteur);
     const restrictedEmail=contact&&!isBureauAdministrator();
     const editableContacts=restrictedEmail?contactFields.filter(key=>key!=='email'):contactFields;
-    const chosen=creating?['nom','prenom','statut',...contactFields]:needsSector?['statut','secteur']:rank||restore?['statut']:contact?editableContacts:[];
+    const chosen=identity?['nom','prenom']:creating?['nom','prenom','statut',...contactFields]:needsSector?['statut','secteur']:rank||restore?['statut']:contact?editableContacts:[];
     const initial=key=>draft[key]??m?.[key]??'';
     const fields=chosen.map(key=>{
       if(key==='statut'){
@@ -336,6 +345,8 @@ const MemberRegistryUI=(()=>{
       return field(key,initial(key),key==='nom'||key==='prenom');
     }).join('');
     const explanation=event?'Mouvement concerné · '+[event.type,displayDate(event.date)].filter(Boolean).join(' · '):
+      identity?'La fiche conserve son identifiant, son historique et ses droits d’accès. L’aperçu indique les listes qui recevront la correction.'+
+        (isBureauAdministrator()?'':' Pour modifier le nom d’un autre titulaire d’un accès Bureau, contactez un administrateur.'):
       confirming?'Vérifiez l’identité, le statut et le secteur avant de confirmer l’entrée dans le registre des actifs.':
       transfer?'Régularisez la mutation déjà déclarée uniquement si la Cayenne de destination et la date d’effet sont confirmées.':
       outgoing?'Cette sortie peut retirer les accès du membre. Vérifiez la date d’effet et les conséquences avant de confirmer.':
@@ -345,12 +356,12 @@ const MemberRegistryUI=(()=>{
       restore?'Vérifiez le statut de retour. Les droits du Bureau ne sont pas rétablis automatiquement.':
       'Seuls les champs modifiés seront transmis. Effacer un champ demande sa suppression.';
     const back=()=>m&&filter!=='history'?openMember(m):returnToDirectory(m?.id);
-    showPanel('<h2>'+esc(type)+(m?' · '+esc(name(m)):'')+'</h2>'+
+    showPanel('<h2>'+esc(identity?identityLabel:type)+(m?' · '+esc(name(m)):'')+'</h2>'+
       (m?'<p>'+esc(info(m))+'</p>':'')+'<p class="small">'+esc(explanation)+'</p>'+
       (restrictedEmail?'<p class="reg-note">Seul un administrateur peut modifier l’adresse e-mail d’une fiche existante.</p>':'')+
       '<form autocomplete="off" id="registryForm"><p class="small">* Champs obligatoires</p><div class="reg-grid">'+
-      field('date',draft.date??(transfer?'':localDate()),true,null,transfer?'Date d’effet confirmée':event?'Date de l’opération':'Date d’effet')+
-      (type==='Mutation'?field('destination',draft.destination??(transfer?m.cayenne:''),true):'')+fields+
+      (identity?fields:'')+field('date',draft.date??(transfer?'':localDate()),true,null,transfer?'Date d’effet confirmée':event?'Date de l’opération':'Date d’effet')+
+      (type==='Mutation'?field('destination',draft.destination??(transfer?m.cayenne:''),true):'')+(identity?'':fields)+
       field('reason',draft.reason,undo,null,undo?'Motif de l’annulation':'Commentaire')+
       '</div><div class="reg-actions"><button class="btn" type="submit" id="registryPreview">Vérifier avant validation '+Ui.icon('arrow')+'</button></div></form>',
       back,m&&filter!=='history'?'Retour à la fiche':'Retour au registre');
@@ -369,7 +380,7 @@ const MemberRegistryUI=(()=>{
       e.preventDefault();
       if(busy||!canWrite()||!form.isConnected||!form.reportValidity())return;
       const values=Object.fromEntries(Array.from(new FormData(form),([k,v])=>[k,v.trim()]));
-      if((creating&&(!values.nom||!values.prenom))||(undo&&!values.reason)||(type==='Mutation'&&!values.destination)){
+      if(((creating||identity)&&(!values.nom||!values.prenom))||(undo&&!values.reason)||(type==='Mutation'&&!values.destination)){
         notify('Complétez les champs obligatoires.');return;
       }
       const payload={type,date:values.date,reason:values.reason,changes:{}};
@@ -380,7 +391,9 @@ const MemberRegistryUI=(()=>{
         if(key==='secteur'&&form.elements.secteur.parentElement.hidden)continue;
         if(values[key]!==String(m?.[key]??'').trim()||restore&&key==='statut'||confirming&&(key==='statut'||values[key]))payload.changes[key]=values[key];
       }
-      if(contact&&!Object.keys(payload.changes).length){notify('Modifiez au moins un champ avant de continuer.','warning');return;}
+      if((identity||contact)&&!Object.keys(payload.changes).length){
+        notify(identity?'Modifiez le nom ou le prénom avant de continuer.':'Modifiez au moins un champ avant de continuer.','warning');return;
+      }
       call('preview',payload,result=>preview(result,payload,m,()=>start(type,m,event,values)));
     });
   }
@@ -405,7 +418,10 @@ const MemberRegistryUI=(()=>{
     byId('Confirm').addEventListener('click',()=>{
       if(!canWrite()||busy)return;
       call('apply',{...payload,confirmation:result.confirmation},response=>{
+        const refreshNames=['Identité','Annulation','Relance'].includes(payload.type);
+        if(refreshNames)clearBureauDirectories();
         load(response||{message:'Opération transmise. Contrôlez l’historique avant de recommencer.',partial:true});
+        if(refreshNames&&bureauCan('presences'))loadDashboard();
         if(isBureauAdministrator())loadMemberAccess();
       },message=>load({message:message+' Vérifiez l’historique avant de réessayer.',partial:true}));
     },{once:true});
@@ -413,9 +429,9 @@ const MemberRegistryUI=(()=>{
   search.addEventListener('input',renderList);
   byId('Check').addEventListener('click',()=>load());
   byId('New').addEventListener('click',()=>start('Admission'));
-  function open(){
+  function open(focusKey){
     if(!visible()||loaded||busy)return;
-    if(personal()){load();return;}
+    if(personal()){load(null,focusKey);return;}
     clear();
     showPanel('<h2>Accès personnel requis</h2><p>Pour consulter le registre ou saisir un mouvement, connectez-vous avec un compte personnel du Bureau des compagnons autorisé à accéder au registre.</p>'+
       '<div class="reg-actions"><button type="button" class="btn" id="registryLogin">Changer de connexion</button></div>',

@@ -74,6 +74,39 @@ test('Présences · délégation sans modification des accès, même en cas de r
   assert.deepEqual(props,initial);assert.equal(writes.length,0);
 });
 
+test('Présences · nom et prénom corrigés sur place, lien historique, réponses et compte personnel inchangés',()=>{
+  const {c,grid,props,writes,grant,run}=fixture();grant();
+  const prior=structuredClone(grid[3]),resolved=c.identityResolver_(),beforeHash=c.memberCodeHash_(c.getRowsAsObjects_('MEMBRES')[0]);
+  const op={...movement('Identité',{nom:"D’Arcy-Martin",prenom:'Anaïs Élise'}),delegated:true,actorKey:'MEM-1'};
+  const access=()=>[...props].filter(([key])=>!key.includes('background')&&!key.includes('followup'));
+  const initial=access();
+  assert.equal(run(op,true).ok,true);assert.equal(writes.length,0);
+  assert.equal(run(op).ok,true);assert.deepEqual(grid[3].slice(0,2),['D’Arcy-Martin','Anaïs Élise']);
+  assert.deepEqual(grid[3].slice(2),prior.slice(2));assert.equal(grid.length,4);
+  assert.equal(run(op).ok,true);assert.equal(writes.length,1);
+  assert.equal(c.identityResolver_()({Cle_Personne:'ancienne@example.test'}),resolved({Cle_Personne:'MEM-1'}));
+  assert.equal(c.memberCodeHash_(c.getRowsAsObjects_('MEMBRES')[0]),beforeHash);
+  assert.equal(c.youthGrant_('MEM-1').enabled,true);assert.equal(c.bureauProfileGrant_('MEM-1').enabled,true);
+  assert.equal(run({...movement('Annulation',{nom:profile.nom,prenom:profile.prenom},op.after),delegated:true,actorKey:'MEM-1'}).ok,true);
+  assert.deepEqual(grid[3],prior);
+  for(const [key,value] of initial)assert.equal(props.get(key),value);
+});
+
+test('Présences · correction sans réactivation, sans nouvelle ligne et sans écraser un homonyme ou une formule',()=>{
+  const op={...movement('Identité',{nom:'Martinet'}),delegated:true,actorKey:'MEM-2'};
+  const a=fixture();a.grid[3][6]='Non';
+  const archived=movement('Identité',{prenom:'Anaïse'},{...profile,actif:false,situation:'Décès'});
+  assert.equal(a.run(archived).ok,true);assert.equal(a.grid[3][6],'Non');assert.equal(a.grid[3][1],'Anaïse');
+  const b=fixture();b.grid[3][0]='=Martin';assert.equal(b.run(op).ok,false);assert.equal(b.writes.length,0);
+  const c=fixture();c.grid.push(['MARTINET','Anais','Aspirant','Paris','','','','','MEM-3','']);
+  assert.equal(c.run(op).ok,false);assert.equal(c.writes.length,0);
+  const d=fixture();d.grant(true);assert.equal(d.run(op).ok,false);assert.equal(d.writes.length,0);
+  const e=fixture();e.grid[3][8]='MEM-OTHER';assert.equal(e.run(op).ok,false);assert.equal(e.writes.length,0);
+  const f=fixture();f.grid.pop();assert.equal(f.run(op).ok,false);
+  assert.equal(f.run(movement('Identité',{nom:'Martinet'},{...profile,presenceKey:''})).ok,true);
+  assert.equal(f.writes.length,0);
+});
+
 test('Présences · simulation, passage Compagnon, protection de la clé et retrait du seul droit jeune',()=>{
   const {c,grid,props,writes,grant,run}=fixture();
   grant();

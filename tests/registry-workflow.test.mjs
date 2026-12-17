@@ -177,6 +177,73 @@ test('registre • aperçu sans écriture, confirmation personnelle non rejouabl
   assert.equal(get().history[0].canUndo,false);
   assert.equal(ctx.regOpen_().getSheetByName('1er en ville').rows[1][0],'J-1');
 });
+test('registre • correction par gestionnaire, propagation, reprise et annulation sur la même fiche',()=>{
+  const {ctx,get,calls,effects,payload}=platform();ctx.regEnsure_();
+  const original=get().members[0],p=payload('Identité',{nom:'Martin-Benoît',prenom:'Léon'});
+  const check=op=>ctx.previewRegistryMovement(op,'manager');
+  const confirm=(op,confirmation=check(op).confirmation)=>ctx.applyRegistryMovement({...op,confirmation},'manager');
+  effects.contacts=()=>({ok:false,message:'Contrôle de la diffusion nécessaire'});
+  assert.throws(()=>ctx.previewRegistryMovement(p,'reader'),/non autorisé/);
+  const preview=check(p);
+  assert.match(preview.summary,/Léo Martin → Léon Martin-Benoît/);
+  assert.equal(preview.warnings.length,1);assert.equal(calls.length,0);
+  assert.throws(()=>confirm({...p,changes:{prenom:'Maxime'}},preview.confirmation),/changé/);
+  assert.equal(confirm(p,preview.confirmation).partial,true);
+  assert.deepEqual(calls.map(c=>c[0]),['presence','contacts','young','dg','external']);
+  const current=get();assert.equal(current.members.length,1);assert.equal(current.members[0].id,original.id);
+  assert.equal(current.members[0].nom,'Martin-Benoît');assert.equal(current.members[0].prenom,'Léon');
+  assert.equal(current.members[0].suiviJeune,true);assert.match(current.history[0].reason,/Léo Martin/);
+  assert.throws(()=>check(p),/changé/);
+  const book=ctx.regOpen_(),entry=ctx.regJournal_(book).history.at(-1);
+  assert.equal(entry.actor,'Gestionnaire');assert.ok(entry.actorRef);
+  assert.deepEqual(Array.from(entry.fields),['nom','prenom']);
+  for(const field of ['id','presenceKey','contactId','youngId','email','statut','actif','situation'])assert.equal(entry.before[field],entry.after[field]);
+  assert.equal(book.getSheetByName('1er en ville').rows[1][1],'Martin-Benoît');
+  delete effects.contacts;
+  assert.equal(confirm({...payload('Relance'),eventId:entry.id}).partial,false);
+  assert.equal(calls.length,6);assert.equal(calls.at(-1)[0],'contacts');
+  assert.equal(confirm({...payload('Annulation'),eventId:entry.id,reason:'Rectification'}).partial,false);
+  assert.equal(get().members[0].nom,original.nom);assert.equal(get().members[0].prenom,original.prenom);
+  assert.equal(get().members[0].id,original.id);assert.equal(get().history.length,3);
+});
+
+test('registre • corriger son nom exige le lien personnel, un autre compte Bureau reste protégé',()=>{
+  const {ctx,data,payload,privileged,calls,get}=platform();
+  data.presence[0][8]='key-manager';privileged.add('key-manager');ctx.regEnsure_();
+  const p=payload('Identité',{nom:'Martins'});
+  const own=ctx.previewRegistryMovement(p,'manager');
+  assert.ok(own.confirmation);
+  assert.throws(()=>ctx.previewRegistryMovement(payload('Démission'),'manager'),/administrateur/);
+  const session=ctx.assertBureauSession_;
+  ctx.assertBureauSession_=token=>({...session(token),modules:{presences:'read',registre:'manage'}});
+  assert.throws(()=>ctx.previewRegistryMovement(p,'another'),/administrateur/);
+  assert.equal(ctx.getMemberRegistry('manager','key-manager').focusId,get().members[0].id);
+  assert.equal(ctx.getMemberRegistry('manager','inconnu').focusId,'');
+  ctx.assertBureauSession_=session;
+  assert.equal(ctx.getMemberRegistry('manager','key-manager').focusId,'');
+  assert.equal(calls.length,0);
+});
+
+test('registre • un nom modifié ne permet ni fusion ni modification de statut, d’e-mail ou de clé',()=>{
+  const {ctx,payload,preview,calls,data,get}=platform();
+  data.dg.push(['','Dupont','Zoé','Compagnon','Actif','','','zoe@example.test','PARIS']);
+  ctx.regEnsure_();
+  const m=get().members.find(row=>row.nom==='Martin'),p=changes=>payload('Identité',changes,m);
+  for(const changes of [{},{nom:'Martin'},{nom:''},{prenom:'  '},{nom:'=TEST'},{nom:'@Exemple'},{nom:'Dupont',prenom:'Zoe'},{prenom:'DUPONT',nom:'Zoé'}])
+    assert.throws(()=>preview(p(changes)));
+  for(const field of ['statut','actif','situation','email','id','presenceKey','contactId','youngId','administrator'])
+    assert.throws(()=>preview(p({nom:'Autre',[field]:'x'})),/non autorisé/);
+  assert.equal(calls.length,0);
+});
+
+test('registre • une correction sur une fiche sortie conserve sa situation et tous ses liens',()=>{
+  const {ctx,payload,apply,get}=platform();ctx.regEnsure_();
+  apply(payload('Décès'));
+  apply(payload('Identité',{nom:'Martins'}));
+  assert.equal(get().members[0].situation,'Décès');assert.equal(get().members[0].actif,false);
+  assert.equal(get().members[0].suiviJeune,true);assert.equal(get().members[0].jeune,false);
+});
+
 test('registre • une admission jeune relie Contacts avant le 1er en ville, aucune création en double',()=>{
   const {ctx,get,payload,apply,preview,calls}=platform();ctx.regEnsure_();
   const p=payload('Admission',{nom:'Exemple',prenom:'Anne',statut:'Sociétaire'});
