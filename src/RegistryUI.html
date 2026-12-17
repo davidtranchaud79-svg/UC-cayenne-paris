@@ -568,7 +568,10 @@ const MemberRegistryUI=(()=>{
   byId('New').addEventListener('click',()=>start('Admission'));
   function open(focusKey,focusAction){
     if(!visible()||loaded||busy)return;
-    if(personal()){load(null,focusKey,focusAction);return;}
+    if(personal()){
+      if(!focusKey&&document.body.dataset.bureauView==='doublons')filter='duplicates';
+      load(null,focusKey,focusAction);return;
+    }
     clear();
     showPanel('<h2>Accès personnel requis</h2><p>Pour consulter le registre ou saisir un mouvement, connectez-vous avec un compte personnel du Bureau des compagnons autorisé à accéder au registre.</p>'+
       '<div class="reg-actions"><button type="button" class="btn" id="registryLogin">Changer de connexion</button></div>',

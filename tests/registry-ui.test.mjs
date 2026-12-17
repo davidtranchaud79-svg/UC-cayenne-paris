@@ -518,6 +518,18 @@ test('Fusion · repli sur e-mail sans groupe, limite de trois et refus du nom se
 });
 
 const readerWithMerge={canWrite:false,canMerge:true,login:{administrator:false,modules:{registre:'read',fusion_registre:'manage'}}};
+test('Fusion · le lien direct ouvre le filtre autorisé après connexion sans présélection ni écriture',t=>{
+  for(const opt of [{canMerge:true},readerWithMerge,{...readerWithMerge,canMerge:false}]){
+    const {q,requests}=fixture(t,{...opt,initial:'doublons',members:mergeMembers});
+    assert.equal(q('.screen.active').id,'screen-registre');
+    assert.equal(q('[data-filter][aria-pressed=true]').dataset.filter,opt.canMerge?'duplicates':'all');
+    assert.equal(!!q('[data-filter=duplicates]'),opt.canMerge);
+    assert.equal(q('#registryForm'),null);
+    assert.equal(requests('getMemberRegistry').length,1);
+    assert.equal(requests('previewRegistryMovement').length,0);
+    assert.equal(requests('applyRegistryMovement').length,0);
+  }
+});
 test('Fusion · aucun filtre, aucune fusion ni relance sans le droit nominatif et la validation serveur',t=>{
   for(const opt of [{},{canMerge:true,canWrite:false,login:{administrator:false,modules:{registre:'read'}}},
     {canMerge:true,login:{administrator:false,modules:{registre:'manage'}}},

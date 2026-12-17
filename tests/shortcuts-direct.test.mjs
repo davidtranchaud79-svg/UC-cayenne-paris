@@ -24,6 +24,10 @@ test('Les trois liens Bureau des anciens raccourcis et les deux rubriques sont d
    app.doGet({parameter:Object.fromEntries(new URL(href).searchParams)});
    assert.equal(template.bureauInitialTab,vue);
  }
+ for(const vue of ['registre','doublons','doublons-inconnu']){
+   app.doGet({parameter:{page:'admin',vue}});
+   assert.equal(template.bureauInitialTab,vue==='doublons-inconnu'?'':vue);
+ }
  dom.window.close();
 });
 
