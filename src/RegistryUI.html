@@ -30,6 +30,15 @@
   .reg-grid label{display:flex;flex-direction:column;gap:6px;color:var(--ink);font-size:14px;font-weight:600}
   .reg-grid input,.reg-grid select{font-weight:400}
   .reg-note{padding:14px 16px;background:var(--amber-soft);border-left:3px solid var(--gold);border-radius:8px;color:#664310;margin:12px 0}
+  .reg-merge{min-width:0;margin:18px 0;padding:0;border:none}
+  .reg-merge legend{font-weight:700;padding:0}
+  .reg-compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:10px;margin-top:10px}
+  .reg-compare-card{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--line);border-radius:14px;min-width:0}
+  .reg-compare-card:has(input:checked){border-color:var(--wine);background:var(--reg-soft)}
+  .reg-compare-card label{display:flex;align-items:flex-start;gap:10px;cursor:pointer;flex:1}
+  .reg-compare-card small{display:block;color:var(--muted);margin-top:5px;font-weight:500;line-height:1.4}
+  #screen-registre .reg-compare-card input[type=checkbox]{flex:0 0 22px;width:22px;height:22px;min-height:22px;margin:0;accent-color:var(--wine)}
+  .reg-compare-card .text-button{align-self:flex-start;min-height:44px;text-align:left}
   .reg-panel{max-width:870px;margin:0 auto}
   .reg-panel h2,.reg-panel h3{line-height:1.3}
   .reg-section{padding:16px 0 0;margin-top:18px;border-top:1px solid var(--line)}
@@ -90,10 +99,11 @@ const MemberRegistryUI=(()=>{
   const identityLabel='Modifier le nom et le prénom';
   const labels={nom:'Nom',prenom:'Prénom',statut:'Statut',email:'Adresse e-mail',telephone:'Téléphone',adresse:'Adresse',cp:'Code postal',ville:'Ville',metier:'Métier',secteur:'Secteur',province:'Nom de province',destination:'Cayenne de destination'};
   const types={email:'email',telephone:'tel',date:'date'};
-  let members=[],history=[],filter='all',request=0,loaded=false,busy=false,authorized=false;
+  let members=[],history=[],filter='all',request=0,loaded=false,busy=false,authorized=false,mergeAllowed=false;
   const visible=()=>state.currentScreen==='registre'&&bureauScreenAllowed('registre');
   const personal=()=>visible()&&bureauCan('registre');
   const canWrite=()=>personal()&&authorized&&bureauCan('registre','manage');
+  const canMerge=()=>canWrite()&&mergeAllowed&&isBureauAdministrator()&&state.bureauAuth?.personal===true&&!state.testSession;
   const name=m=>[m.prenom,m.nom].filter(Boolean).join(' ');
   const info=m=>[m.statut,m.situation,m.cayenne].filter(Boolean).join(' · ');
   const issues=m=>Array.isArray(m.issues)?m.issues.filter(Boolean):[];
@@ -134,7 +144,7 @@ const MemberRegistryUI=(()=>{
     panel.setAttribute('aria-busy',String(busy));
   }
   function clear(){
-    request++;members=[];history=[];loaded=false;authorized=false;filter='all';
+    request++;members=[];history=[];loaded=false;authorized=false;mergeAllowed=false;filter='all';
     search.value='';clearNotice();
     panel.hidden=directory.hidden=byId('New').hidden=true;
     byId('Tools').hidden=false;
@@ -142,11 +152,12 @@ const MemberRegistryUI=(()=>{
     setBusy();
   }
   function call(method,payload,success,onFailure){
-    if(!personal()||busy||method!=='load'&&!canWrite())return;
+    const permitted=()=>personal()&&(method==='load'||(payload?.type==='Fusion'?canMerge():canWrite()));
+    if(busy||!permitted())return;
     const token=pin(),session=state.session,serial=++request;
     const valid=()=>{
       if(request!==serial||session!==state.session||token!==pin())return false;
-      if(personal()&&(method==='load'||canWrite()))return true;
+      if(permitted())return true;
       clear();
       return false;
     };
@@ -178,6 +189,7 @@ const MemberRegistryUI=(()=>{
       members=data.members.slice().sort((a,b)=>[a.nom,a.prenom].join(' ').localeCompare([b.nom,b.prenom].join(' '),'fr'));
       history=data.history;
       authorized=data.canWrite===true&&bureauCan('registre','manage');loaded=true;
+      mergeAllowed=data.canMerge===true;
       filter=feedback?'history':oldFilter;
       search.value=feedback?'':oldQuery;
       byId('New').hidden=!canWrite();
@@ -272,9 +284,9 @@ const MemberRegistryUI=(()=>{
       (event.reason?'<p>'+esc(event.reason)+'</p>':'')+
       (results.length?'<ul>'+results.map(r=>'<li><span class="'+(r.ok?'reg-good':'reg-alert')+'">'+esc(r.label)+'</span> · '+esc(r.message)+'</li>').join('')+'</ul>':'');
     const actions=document.createElement('div');actions.className='reg-actions';
-    if(m&&!m.ambiguous&&canWrite()){
+    if(m&&!m.ambiguous&&canWrite()&&(event.type!=='Fusion'||canMerge())){
       for(const [allowed,type,label] of [[event.canRetry,'Relance','Réessayer les mises à jour en échec'],[event.canUndo,'Annulation','Annuler ce mouvement']]){
-        if(allowed!==true)continue;
+        if(allowed!==true||event.type==='Fusion'&&type==='Annulation')continue;
         const btn=document.createElement('button');
         btn.type='button';btn.className='btn secondary';btn.textContent=label;btn.dataset.operation=type;
         btn.addEventListener('click',()=>start(type,m,event));
@@ -291,7 +303,7 @@ const MemberRegistryUI=(()=>{
     const matching=history.filter(h=>h.memberId===m.id);
     showPanel('<h2>'+esc(name(m))+'</h2><p>'+esc(info(m))+'</p>'+
       (unresolved(m)?'<div class="reg-note"><strong>À vérifier</strong>'+asList(issues(m).length?issues(m):['Situation à confirmer.'])+
-        (m.ambiguous?'Plusieurs identités possibles. Corrigez la correspondance dans les listes avant toute modification.':'')+'</div>':'')+
+        (m.ambiguous?'Plusieurs identités possibles. '+(canMerge()?'Comparez les fiches avant toute fusion.':'Un administrateur doit vérifier les fiches.'):'')+'</div>':'')+
       '<div class="reg-actions" id="registryActions"></div>'+
       '<dl class="reg-data">'+fields.filter(([,v])=>v).map(([label,v])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>'+
       '<h3>Historique de la fiche</h3><div class="reg-timeline" id="registryTimeline"></div>',()=>returnToDirectory(m.id));
@@ -311,6 +323,13 @@ const MemberRegistryUI=(()=>{
         byId('Actions').appendChild(btn);
       });
     }
+    if(canMerge()){
+      const btn=document.createElement('button');
+      btn.type='button';btn.className='btn secondary';btn.dataset.operation='Fusion';
+      btn.textContent='Fusionner les doublons';
+      btn.addEventListener('click',()=>mergeForm(m));
+      byId('Actions').appendChild(btn);
+    }
     const container=byId('Timeline');
     matching.forEach(h=>container.appendChild(historyItem(h)));
     if(!matching.length)container.textContent='Aucun mouvement enregistré.';
@@ -321,6 +340,55 @@ const MemberRegistryUI=(()=>{
     const control=choices?'<select'+attrs+'><option value="">Choisir…</option>'+choices.map(option=>'<option'+(option===value?' selected':'')+'>'+esc(option)+'</option>').join('')+'</select>':
       '<input'+attrs+' type="'+(types[key]||'text')+'" value="'+esc(value)+'" maxlength="'+limit+'"'+(key==='date'?' min="1900-01-01" max="'+localDate()+'"':'')+'>';
     return '<label><span>'+esc(label||labels[key])+(required?' *':'')+'</span>'+control+'</label>';
+  }
+  function compareCard(m){
+    const sources={presence:'Présences',young:'1er en ville',contacts:'Publipostage',dg:'Listing DG',external:'Listing externe'};
+    const links=Object.entries(sources).filter(([id])=>m.links?.[id]===true).map(([,label])=>label);
+    const details=[info(m),[m.metier,m.secteur].filter(Boolean).join(' · '),m.telephone||'Téléphone non renseigné',
+      links.length?links.join(' · '):'Aucun lien confirmé','N° '+m.id];
+    return '<span><strong>'+esc(name(m))+'</strong>'+details.filter(Boolean).map(line=>'<small>'+esc(line)+'</small>').join('')+'</span>';
+  }
+  function mergeForm(m,draft){
+    if(!canMerge()||busy||!members.includes(m))return;
+    const email=x=>String(x.email||'').trim().toLowerCase();
+    const group=x=>typeof x.mergeGroup==='string'?x.mergeGroup.trim():'';
+    const candidates=members.filter(x=>x.id!==m.id&&(group(m)||group(x)?
+      group(m)&&group(m)===group(x):email(m)&&email(x)===email(m)));
+    const heading='<h2>Fusionner les doublons</h2><h3>Fiche de référence</h3>'+
+      '<div class="reg-compare-card">'+compareCard(m)+'</div>';
+    const back=()=>openMember(m);
+    if(!candidates.length){
+      showPanel(heading+'<p class="reg-note">Aucune autre fiche avec une adresse e-mail commune vérifiée. Le nom seul ne permet pas de confirmer un doublon.</p>',back,'Retour à la fiche');
+      return;
+    }
+    showPanel(heading+'<p>La fiche de référence conserve son numéro. Les fiches proposées ont une adresse e-mail commune'+
+      (email(m)?' · <strong>'+esc(m.email)+'</strong>':'')+'.</p>'+
+      '<p class="reg-note">Plusieurs personnes peuvent partager une adresse. Sélectionnez uniquement les fiches qui correspondent à la même personne.</p>'+
+      '<form autocomplete="off" id="registryForm"><fieldset class="reg-merge"><legend>Fiches à regrouper avec la référence (1 à 3)</legend>'+
+      '<div class="reg-compare">'+candidates.map((other,i)=>
+        '<div class="reg-compare-card"><label><input type="checkbox" name="duplicate" value="'+i+'"'+
+        (draft?.duplicates.some(d=>d.id===other.id)?' checked':'')+'>'+compareCard(other)+'</label>'+
+        '<button type="button" class="text-button" data-merge-reference="'+i+'">Utiliser comme référence</button></div>').join('')+'</div></fieldset>'+
+      '<h3>Identité à conserver</h3><p>Reprenez le nom et le prénom d’une des fiches sélectionnées.</p><div class="reg-grid">'+field('nom',draft?.changes.nom??m.nom,true)+
+      field('prenom',draft?.changes.prenom??m.prenom,true)+'</div><div class="reg-actions">'+
+      '<button class="btn" type="submit" id="registryPreview">Vérifier la fusion '+Ui.icon('arrow')+'</button></div></form>',back,'Retour à la fiche');
+    const form=byId('Form');
+    form.querySelectorAll('[data-merge-reference]').forEach(button=>button.addEventListener('click',()=>{
+      if(form.isConnected)mergeForm(candidates[Number(button.dataset.mergeReference)]);
+    }));
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      if(!canMerge()||busy||!form.isConnected||!form.reportValidity())return;
+      const selected=Array.from(form.querySelectorAll('input[name="duplicate"]:checked'),box=>candidates[Number(box.value)]);
+      if(!selected.length||selected.length>3){
+        notify('Sélectionnez entre une et trois fiches à regrouper.','warning');return;
+      }
+      const changes={nom:form.elements.nom.value.trim(),prenom:form.elements.prenom.value.trim()};
+      if(!changes.nom||!changes.prenom){notify('Renseignez le nom et le prénom à conserver.');return;}
+      const payload={type:'Fusion',id:m.id,revision:m.revision,duplicates:selected.map(({id,revision})=>({id,revision})),
+        changes,date:localDate(),reason:''};
+      call('preview',payload,result=>preview(result,payload,m,()=>mergeForm(m,payload)));
+    });
   }
   function start(type,m,event,draft={}){
     if(!canWrite()||busy||m?.ambiguous)return;
@@ -399,15 +467,19 @@ const MemberRegistryUI=(()=>{
   }
   function preview(result,payload,m,edit){
     const blocked=result?.blocked===true||!result?.confirmation;
+    const merge=payload.type==='Fusion';
     const lines=Object.entries(payload.changes).map(([key,v])=>labels[key]+' · '+(m?(m[key]||'Non renseigné')+' → ':'')+(v||'Effacer'));
     if(payload.destination)lines.push('Destination · '+payload.destination);
     if(payload.reason)lines.push('Motif · '+payload.reason);
     const warnings=Array.isArray(result?.warnings)?result.warnings:[];
     const impacts=Array.isArray(result?.impacts)?result.impacts:[];
-    const confirmLabel=payload.type==='Annulation'?'Confirmer l’annulation':payload.type==='Relance'?'Relancer les mises à jour':'Confirmer et enregistrer';
-    showPanel('<h2>'+(blocked?'Validation impossible':'Vérification du mouvement')+'</h2>'+
+    const confirmLabel=merge?'Confirmer la fusion':payload.type==='Annulation'?'Confirmer l’annulation':payload.type==='Relance'?'Relancer les mises à jour':'Confirmer et enregistrer';
+    const selected=merge?payload.duplicates.map(d=>members.find(x=>x.id===d.id)):[];
+    showPanel('<h2>'+(blocked?'Validation impossible':merge?'Vérification de la fusion':'Vérification du mouvement')+'</h2>'+
       '<p><strong>'+esc(payload.type)+' · '+esc(name(m||payload.changes))+'</strong> · '+esc(displayDate(payload.date))+'</p>'+
       (m?'<p>'+esc(info(m))+'</p>':'')+
+      (merge?'<p>Fiche conservée · '+esc(name(payload.changes))+' · N° '+esc(m.id)+'</p><h3>Fiches à regrouper</h3>'+
+        asList(selected.map(other=>name(other)+' · N° '+other.id)):'')+
       '<p class="reg-preview">'+esc(result?.summary)+'</p>'+
       (lines.length?asList(lines):'')+(impacts.length?'<h3>Listes concernées</h3>'+asList(impacts):'')+
       (warnings.length?'<div class="reg-note"><strong>Points à vérifier</strong>'+asList(warnings)+'</div>':'')+
@@ -418,7 +490,7 @@ const MemberRegistryUI=(()=>{
     byId('Confirm').addEventListener('click',()=>{
       if(!canWrite()||busy)return;
       call('apply',{...payload,confirmation:result.confirmation},response=>{
-        const refreshNames=['Identité','Annulation','Relance'].includes(payload.type);
+        const refreshNames=['Identité','Annulation','Relance','Fusion'].includes(payload.type);
         if(refreshNames)clearBureauDirectories();
         load(response||{message:'Opération transmise. Contrôlez l’historique avant de recommencer.',partial:true});
         if(refreshNames&&bureauCan('presences'))loadDashboard();

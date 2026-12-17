@@ -11,10 +11,54 @@ function registryExternal_(book,op,dryRun) {
   return registryAnnual_(book,op,dryRun,false);
 }
 
+// Une correction de l’identité usuelle ne doit pas supprimer les autres
+// prénoms de la DG. Seul un préfixe composé de mots entiers est remplaçable.
+function regDgIdentityUpdate_(before,after){
+  if(!before||(!before.dgNom&&!before.dgPrenom))return;
+  const refuse=function(){throw new Error('Vérifier le nom et les prénoms complets dans la DG avant de corriger cette identité.');};
+  if(!regNorm_(before.dgNom)||!regNorm_(before.dgPrenom)||!regNorm_(after.nom)||!regNorm_(after.prenom))refuse();
+  let nom=before.dgNom,prenom=before.dgPrenom;
+  if(before.nom!==after.nom){
+    if(regNorm_(nom)!==regNorm_(before.nom))refuse();
+    nom=after.nom;
+  }
+  if(before.prenom!==after.prenom){
+    const first=regNorm_(before.prenom);
+    if(!first)refuse();
+    let end=0;
+    for(let i=1;i<=prenom.length;i++){
+      if((i===prenom.length||/\s/.test(prenom[i]))&&regNorm_(prenom.slice(0,i))===first){end=i;break;}
+    }
+    if(!end)refuse();
+    const suffix=prenom.slice(end);
+    if(suffix){
+      // Ne pas rajouter un prénom qui vient d’être inclus à la saisie.
+      const extra=suffix.trim().split(/\s+/),usual=after.prenom.trim().split(/\s+/);
+      for(let n=1;n<=Math.min(extra.length,usual.length);n++){
+        if(regNorm_(usual.slice(-n).join(' '))===regNorm_(extra.slice(0,n).join(' ')))refuse();
+      }
+    }
+    prenom=after.prenom+suffix;
+  }
+  after.dgNom=nom;after.dgPrenom=prenom;
+}
+
 function registryAnnual_(book,op,dryRun,dg) {
   const pending=message=>({ok:false,message:message});
   const done=message=>({ok:true,message:message});
-  const a=op.after,b=op.before,sync=op.type==='Synchronisation';
+  let a=op.after,b=op.before;
+  const sync=op.type==='Synchronisation';
+  const usual=[];
+  if(dg&&b&&a&&(b.dgNom||b.dgPrenom||a.dgNom||a.dgPrenom)){
+    const expected=Object.assign({},a);
+    const invalid='Vérifier l’identité complète et le lien avec la DG après fusion.';
+    if(!b.dgNom||!b.dgPrenom||!a.dgNom||!a.dgPrenom||!String(b.email||'').trim())return pending(invalid);
+    try{regDgIdentityUpdate_(b,expected);}catch(_){return pending(invalid);}
+    if(regName_(expected.dgNom,expected.dgPrenom)!==regName_(a.dgNom,a.dgPrenom))return pending(invalid);
+    usual.push(regName_(b.nom,b.prenom),regName_(a.nom,a.prenom));
+    b=Object.assign({},b,{nom:b.dgNom,prenom:b.dgPrenom});
+    a=Object.assign({},a,{nom:a.dgNom,prenom:a.dgPrenom});
+  }
   const identity=b&&a&&(op.type==='Identité'||op.type==='Annulation'&&(b.nom!==a.nom||b.prenom!==a.prenom));
   const leaving=['Mutation','Démission','Décès'].includes(op.type);
   // Le fichier externe suit le périmètre du publipostage. Les visiteurs
@@ -62,9 +106,11 @@ function registryAnnual_(book,op,dryRun,dg) {
       // Une identité inversée ou un identifiant porté par une autre ligne
       // déclenche un contrôle, jamais une écriture fondée sur ce seul indice.
       const current=regName_(r[names[0]],r[names[1]]),reversed=regName_(r[names[1]],r[names[0]]);
-      if(current===key||reversed===key||(identity&&(current===previous||reversed===previous))||
+      if(current===key||reversed===key||usual.includes(current)||usual.includes(reversed)||(identity&&(current===previous||reversed===previous))||
          (link&&r[12].trim()===link)||(email&&r[mail].trim().toLowerCase()===email))matches.push(i);
     });
+    if(usual.length&&(matches.length!==1||rows[matches[0]][mail].trim().toLowerCase()!==email))
+      return pending('Identité DG absente ou ambiguë après fusion. Vérifier le nom complet et l’adresse e-mail.');
     if(identity&&!matches.length)return done('Aucune fiche correspondante dans cette liste. Aucune création.');
     if(!matches.length)return targetActive?pending('Fiche absente. Ajout à valider dans la liste partagée.'):done('Déjà absent de la liste.');
     const index=matches[0],r=rows[index];
@@ -78,6 +124,8 @@ function registryAnnual_(book,op,dryRun,dg) {
     if(identity){
       // Une ressemblance de nom seule ne suffit pas pour une liste partagée.
       // La DG n'a pas d'identifiant M et exige donc toujours le même e-mail.
+      if(usual.length&&a.prenom!==b.prenom&&![b.prenom,a.prenom].includes(r[names[1]].trim()))
+        return pending('Les prénoms de la DG ont changé. Vérifier la fiche avant de les remplacer.');
       const emailMatch=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&r[mail].trim().toLowerCase()===email;
       const stored=dg?'':r[12].trim();
       if((!link&&!emailMatch)||(stored&&(!/^[1-9]\d{0,8}$/.test(stored)||rows.some((v,i)=>i!==index&&v[12].trim()===stored))))

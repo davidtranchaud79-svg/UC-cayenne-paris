@@ -48,8 +48,59 @@ function fixture(dg=true){
   });
   vm.runInContext(source,context);
   const fn=dg?context.registryDG_:context.registryExternal_;
-  return {sheet,grid,row,header,writes,reads,formulas,notes,deny:()=>{deny=true;},run:(op,dry=false)=>fn(book,op,dry)};
+  return {sheet,grid,row,header,writes,reads,formulas,notes,update:context.regDgIdentityUpdate_,deny:()=>{deny=true;},run:(op,dry=false)=>fn(book,op,dry)};
 }
+
+test('DG après fusion • un changement de rang conserve les prénoms complets et le fichier externe ne reçoit que le prénom usuel',()=>{
+  const before={...member,dgNom:'EXEMPLE',dgPrenom:'Léa Odile Jeanne'};
+  const op=event('Changement de rang',{...before,statut:'Compagnon'},before),original=structuredClone(op);
+  const dg=fixture(),annual=fixture(false);dg.row[2]=before.dgPrenom;
+  assert.equal(dg.run(op,true).ok,true);assert.equal(dg.writes.length,0);
+  assert.equal(dg.run(op).ok,true);assert.equal(annual.run(op).ok,true);
+  assert.equal(dg.row[2],before.dgPrenom);assert.equal(dg.row[3],'Compagnon');
+  assert.equal(annual.row[3],member.prenom);assert.equal(annual.row[1],'Compagnons');
+  assert.deepEqual(op,original);
+});
+
+test('DG après fusion • correction, relance et annulation conservent les autres prénoms',()=>{
+  const before={...member,dgNom:'EXEMPLE',dgPrenom:'Léa Odile Jeanne'};
+  const dg=fixture(),annual=fixture(false);dg.row[2]=before.dgPrenom;
+  const op=event('Identité',{...before,nom:'Exemplaire',prenom:'Léa Marie'},before);
+  dg.update(before,op.after);
+  assert.equal(op.after.dgNom,'Exemplaire');
+  assert.equal(op.after.dgPrenom,'Léa Marie Odile Jeanne');
+  assert.equal(dg.run(op,true).ok,true);assert.equal(dg.writes.length,0);
+  assert.equal(dg.run(op).ok,true);assert.equal(dg.run(op).ok,true);assert.equal(dg.writes.length,1);
+  assert.equal(annual.run(op).ok,true);
+  assert.deepEqual(dg.row.slice(1,3),['Exemplaire','Léa Marie Odile Jeanne']);
+  assert.deepEqual(annual.row.slice(3,5),['Léa Marie','Exemplaire']);
+  const undo=event('Annulation',before,op.after);
+  assert.equal(dg.run(undo).ok,true);
+  assert.deepEqual(dg.row.slice(1,3),['EXEMPLE','Léa Odile Jeanne']);
+});
+
+test('DG après fusion • un prénom usuel non identifiable ou une liaison incertaine suspend la correction',()=>{
+  const before={...member,dgNom:'EXEMPLE',dgPrenom:'Léa Odile Jeanne'};
+  const dg=fixture(),after={...before,prenom:'Léane'};
+  for(const dgPrenom of ['Léa-Marie Odile','Léanne Odile','Anne Léa','']){
+    assert.throws(()=>dg.update({...before,dgPrenom},after),/Vérifier/);
+    assert.equal(after.dgPrenom,before.dgPrenom);
+  }
+  assert.throws(()=>dg.update(before,{...after,prenom:'Léane Odile Jeanne'}),/Vérifier/);
+  assert.throws(()=>dg.update(before,{...after,prenom:'Léane Odile'}),/Vérifier/);
+  assert.throws(()=>dg.update({...before,dgNom:'Autre'},{...after,nom:'Modifié'}),/Vérifier/);
+  for(const mutate of [
+    t=>{t.row[7]='';},t=>{t.row[7]='autre@example.invalid';},t=>{t.grid.pop();},
+    t=>{t.row[2]='Léa Autre';},t=>{t.row[2]='Léa Odile-Jeanne';},
+    t=>{const r=t.row.slice();r[2]='Léa';r[7]='autre@example.invalid';t.grid.push(r);},
+    t=>{const r=t.row.slice();r[2]='Sans lien';t.grid.push(r);},
+    (t,op)=>{op.after.dgPrenom='Léane';}
+  ]){
+    const t=fixture(),op=event('Identité',{...after},before);t.row[2]=before.dgPrenom;
+    t.update(before,op.after);mutate(t,op);
+    assert.equal(t.run(op).ok,false);assert.equal(t.writes.length,0);
+  }
+});
 
 test('DG • aperçu sans écriture, rang et date ciblés, relance sans doublon',()=>{
   const t=fixture(),op=event();

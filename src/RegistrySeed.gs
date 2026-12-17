@@ -240,9 +240,33 @@ function regSeed_(data) {
 // Seuls les constats sont recalculés. Aucun changement dans les objets fournis,
 // aucun transfert de droits ni réécriture des sources pendant le contrôle.
 function regAudit_(members,data) {
-  const index=regSeedIndex_(data);
+  // Une fusion vérifiée peut avoir gardé les prénoms complets dans la DG.
+  // Réunir les libellés seulement pour cet audit, avant le contrôle des doublons.
+  const rows=data.dg||[],dg=rows.slice(),conflicts=new Set();
+  const address=v=>regSeedText_(v).toLowerCase();
+  members.forEach(function(m){
+    if(!m.dgNom&&!m.dgPrenom)return;
+    const email=address(m.email),alias=regName_(m.dgNom,m.dgPrenom);
+    const names=[alias,regName_(m.dgPrenom,m.dgNom),regName_(m.nom,m.prenom),regName_(m.prenom,m.nom)];
+    const positions=[];
+    rows.forEach(function(row,i){
+      if(names.includes(regName_(row[1],row[2]))||email&&address(row[7])===email)positions.push(i);
+    });
+    const index=positions[0],source=rows[index];
+    if(!email||!regNorm_(m.dgNom)||!regNorm_(m.dgPrenom)||positions.length!==1||
+       regName_(source[1],source[2])!==alias||address(source[7])!==email||
+       members.some(other=>other!==m&&(address(other.email)===email||
+         names.includes(regName_(other.nom,other.prenom))||names.includes(regName_(other.dgNom,other.dgPrenom))))){
+      conflicts.add(m);return;
+    }
+    dg[index]=source.slice();
+    dg[index][1]=m.nom;dg[index][2]=m.prenom;
+  });
+  const index=regSeedIndex_(Object.assign({},data,{dg:dg}));
   return members.map(function(m){
     const group=index.names.get(regName_(m.nom,m.prenom));
-    return Object.assign({},m,{issues:regSeedIssues_(m,group)});
+    const issues=regSeedIssues_(m,group);
+    if(conflicts.has(m))issues.push('Identité DG à vérifier après fusion. Contrôlez le nom complet, les doublons et l’adresse e-mail.');
+    return Object.assign({},m,{issues:issues});
   });
 }

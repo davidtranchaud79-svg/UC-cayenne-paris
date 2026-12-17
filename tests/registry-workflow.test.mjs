@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
-import {gzipSync} from 'node:zlib';
+import {gzipSync,gunzipSync} from 'node:zlib';
 const read=f=>readFileSync(new URL('../src/'+f+'.gs',import.meta.url),'utf8');
 
 class Sheet {
@@ -67,7 +67,8 @@ function platform(){
     registryPresence_:run('presence'),registryContacts_:run('contacts'),registryYoung_:run('young'),
     registryDG_:run('dg'),registryExternal_:run('external')
   });
-  vm.runInContext(['BureauProfiles','Registry','RegistrySeed','RegistryMovements'].map(read).join('\n'),ctx);
+  vm.runInContext(['BureauProfiles','Registry','RegistrySeed','RegistryMovements','RegistryDG','RegistryFusion'].map(read).join('\n'),ctx);
+  ctx.registryDG_=run('dg');ctx.registryExternal_=run('external');
   ctx.assertBureauSession_=token=>({actor:token==='manager'?'Gestionnaire':'Responsable',key:'key-'+token,
     administrator:['primary','secondary','shared','test'].includes(token),personal:token!=='shared',test:token==='test',
     modules:rights.has(token)?{registre:rights.get(token)}:{}});
@@ -284,4 +285,150 @@ test('registre • la présence d’un lecteur ou éditeur tiers arrête la mise
   book.getViewers=()=>[];book.getEditors=()=>[{getEmail:()=> 'editor@example.invalid'}];
   assert.throws(get,/privé/);
   assert.equal(calls.length,0);
+});
+
+function mergeFixture(prepare=()=>{}){
+  const f=platform(),{data,ctx,effects,get}=f;
+  // Trois graphies, une seule clé Présences, un seul dossier Jeunes et un seul M.
+  data.presence[0][0]='Léaux';data.presence[0][1]='Martin ';
+  data.dg[0][2]='Léo Arsène Éloi';
+  data.dg[0][6]=data.young[0][11]=data.listing[0][7]=data.contacts[0][16]='0100000000';
+  data.external[0][12]='4';
+  data.moves[0][1]='Léaux';data.moves[0][2]='Martin';
+  prepare(data);
+  assert.equal(ctx.regEnsure_(),'Ready');
+  const initial=get(),first=initial.members.find(m=>m.prenom==='Léo');
+  assert.equal(initial.members.length,3);assert.ok(first);
+  const ref=m=>({id:m.id,revision:m.revision});
+  const request={type:'Fusion',...ref(first),duplicates:initial.members.filter(m=>m!==first).map(ref),
+    changes:{nom:first.nom,prenom:first.prenom},date:'2026-01-03',reason:''};
+  const correct=(op,dryRun)=>{
+    if(!dryRun){
+      data.presence[0][0]=op.after.nom;
+      data.presence[0][1]=op.after.prenom;
+    }
+    return {ok:true,message:'Correction vérifiée',ids:{presenceKey:'ID1'}};
+  };
+  effects.presence=correct;
+  return {...f,request,initial,correct};
+}
+
+test('fusion • le registre conserve les clés, les archives et les prénoms DG, sans créer ni supprimer de ligne source',()=>{
+  const {ctx,get,db,calls,data,preview,apply,request,initial}=mergeFixture();
+  const sources=structuredClone(data),book=ctx.regOpen_(),backups=[...db.values()][1].getSheetByName('Sauvegardes');
+  const original=ctx.regJournal_(book),rows=backups.getLastRow(),base=structuredClone(book.getSheetByName('Base initiale').rows);
+  assert.equal(initial.canMerge,true);
+  assert.ok(initial.members[0].mergeGroup);
+  assert.equal(new Set(initial.members.map(m=>m.mergeGroup)).size,1);
+  for(const key of ['presence','young','contacts','dg','external'])assert.ok(initial.members.some(m=>m.links?.[key]),key);
+  assert.ok(initial.history[0].memberId&&initial.history[0].memberId!==request.id);
+  const view=preview(request);
+  assert.ok(view.confirmation);assert.equal(view.blocked,false);
+  assert.deepEqual(data,sources);assert.equal(backups.getLastRow(),rows);assert.equal(calls.length,0);
+  assert.equal(apply(request,view.confirmation).partial,false);
+  assert.deepEqual(calls.map(c=>c.slice(0,2)),[['presence','Identité']]);
+  assert.equal(backups.getLastRow(),rows+1);
+  const snapshot=JSON.parse(gunzipSync(Buffer.from(backups.rows.at(-1).slice(4).join(''),'base64')));
+  assert.deepEqual(snapshot.members,structuredClone(original.members));
+  assert.deepEqual(snapshot.history,structuredClone(original.history));
+  assert.deepEqual(book.getSheetByName('Base initiale').rows,base);
+  sources.presence[0][0]='Martin';sources.presence[0][1]='Léo';
+  assert.deepEqual(data,sources);
+  const saved=ctx.regJournal_(book),event=saved.history.at(-1),person=saved.members[0];
+  assert.equal(saved.members.length,1);assert.equal(event.type,'Fusion');
+  assert.deepEqual(new Set(event.merged.map(m=>m.id)),new Set(request.duplicates.map(d=>d.id)));
+  assert.equal(person.id,request.id);assert.notEqual(person.revision,request.revision);
+  assert.deepEqual([person.nom,person.prenom,person.dgNom,person.dgPrenom],['Martin','Léo','Martin','Léo Arsène Éloi']);
+  assert.deepEqual([person.presenceKey,person.youngId,person.contactId],['ID1','J-1','4']);
+  assert.deepEqual([person.actif,person.jeune,person.suiviJeune,person.statut],[true,true,true,'Aspirant']);
+  const visible=get();assert.equal(visible.members.length,1);
+  assert.equal(visible.history.length,2);assert.equal(visible.history[1].id,initial.history[0].id);
+  assert.ok(visible.history.every(h=>h.memberId===request.id));
+  assert.equal(visible.history[0].canUndo,false);
+  assert.throws(()=>preview({id:person.id,revision:person.revision,type:'Annulation',date:request.date,eventId:event.id,reason:'Essai'}));
+  assert.throws(()=>apply(request,view.confirmation));
+  assert.ok(!visible.members[0].ambiguous);
+  assert.equal(book.getSheetByName('1er en ville').rows[1][0],'J-1');
+  for(const field of ['presenceKey','contactId','youngId','dgNom','dgPrenom','merged'])assert.ok(!(field in visible.members[0]));
+  for(const h of visible.history)assert.ok(!('merged' in h)&&!('before' in h)&&!('after' in h));
+});
+
+test('fusion • aperçu et enregistrement réservés aux administrateurs personnels, y compris si le rôle change',()=>{
+  const {ctx,request,calls,preview,get}=mergeFixture();
+  const {confirmation}=preview(request);assert.ok(confirmation);
+  for(const token of ['reader','manager','test','shared']){
+    if(token==='reader'||token==='manager'){
+      const state=ctx.getMemberRegistry(token);
+      assert.equal(state.canMerge,false);
+      assert.ok(state.members.every(m=>!m.mergeGroup&&!m.links));
+    }
+    assert.throws(()=>ctx.previewRegistryMovement({...request,administrator:true},token));
+    assert.throws(()=>ctx.applyRegistryMovement({...request,confirmation},token));
+  }
+  const auth=ctx.assertBureauSession_;
+  ctx.accessLocked_=fn=>{
+    ctx.assertBureauSession_=token=>token==='primary'?auth('manager'):auth(token);
+    return fn();
+  };
+  assert.throws(()=>ctx.applyRegistryMovement({...request,confirmation},'primary'));
+  assert.equal(calls.length,0);assert.equal(get().members.length,3);
+});
+
+test('fusion • révisions, sélection, homonyme et liaison modifiée sont vérifiés avant toute écriture',()=>{
+  const {ctx,data,request,preview,calls,get,apply}=mergeFixture();
+  const [a,b]=request.duplicates;
+  const denied=p=>{
+    let result;
+    try{result=preview(p);}catch(e){assert.equal(e.name,'Error');return;}
+    assert.equal(result.blocked,true);assert.ok(!result.confirmation);
+  };
+  for(const duplicates of [[],[a,a],[b,{id:request.id,revision:request.revision}],[a,{...b,revision:'obsolète'}],[a,{...b,id:'absent'}]])
+    denied({...request,duplicates});
+  denied({...request,revision:'obsolète'});
+  denied({...request,changes:{...request.changes,email:'tiers@example.invalid'}});
+  denied({...request,changes:{...request.changes,presenceKey:'AUTRE'}});
+  denied({...request,changes:{...request.changes,nom:'=TEST'}});
+  denied({...request,changes:{nom:'Martin',prenom:'Autre'}});
+  const confirmation=preview(request).confirmation;
+  assert.throws(()=>apply({...request,changes:{...request.changes,prenom:'Léon'}},confirmation));
+  const other=[...data.presence[0]];
+  other[0]='Martin';other[1]='Léo';other[4]='autre@example.invalid';other[8]='ID-2';
+  data.presence.push(other);denied(request);data.presence.pop();
+  data.links[0][1]='99';
+  assert.throws(()=>apply(request,confirmation));
+  assert.equal(calls.length,0);assert.equal(get().members.length,3);
+  assert.equal(ctx.regJournal_(ctx.regOpen_()).history.length,1);
+});
+
+test('fusion • après incident, la relance reste administrative et ne duplique pas le mouvement',()=>{
+  const {ctx,calls,request,effects,correct,apply,get,payload}=mergeFixture();
+  effects.presence=(op,dry)=>dry?correct(op,true):{ok:false,message:'Écriture interrompue'};
+  assert.equal(apply(request).partial,true);
+  const last=get().history[0];assert.equal(last.type,'Fusion');assert.equal(last.canRetry,true);
+  effects.presence=correct;
+  const retry={...payload('Relance'),eventId:last.id};
+  assert.throws(()=>ctx.previewRegistryMovement(retry,'manager'));
+  assert.equal(apply(retry).partial,false);
+  assert.equal(get().history.length,2);assert.equal(get().members.length,1);
+  assert.equal(get().history[0].id,last.id);assert.equal(get().history[0].canRetry,false);
+  assert.equal(calls.length,2);
+});
+
+test('fusion • contact absent, fiche Présences conservée comme référence, sauvegarde obligatoire',()=>{
+  const {ctx,data,initial,request,preview,apply,db,calls}=mergeFixture(d=>{d.contacts=[];});
+  const source=initial.members.find(m=>m.nom==='Léaux');
+  const p={...request,id:source.id,revision:source.revision,
+    duplicates:initial.members.filter(m=>m!==source).map(({id,revision})=>({id,revision}))};
+  const view=preview(p);assert.ok(view.confirmation);
+  const backup=[...db.values()][1];
+  backup.getViewers=()=>[{getEmail:()=> 'other@example.invalid'}];
+  assert.throws(()=>apply(p,view.confirmation));
+  assert.equal(calls.length,0);
+  assert.equal(ctx.regJournal_(ctx.regOpen_()).members.length,3);
+  backup.getViewers=()=>[];
+  assert.equal(apply(p).partial,false);
+  const journal=ctx.regJournal_(ctx.regOpen_());
+  assert.equal(journal.members.length,1);assert.equal(journal.members[0].id,source.id);
+  assert.equal(journal.members[0].contactId,'4');
+  assert.equal(data.contacts.length,0);
 });

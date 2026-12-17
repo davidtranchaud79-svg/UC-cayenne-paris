@@ -15,7 +15,7 @@ const history=[{id:'H-1',memberId:person.id,nom:person.nom,prenom:person.prenom,
 
 function fixture(t,opts={}){
   const login={token:'TEST',personal:true,administrator:true,actor:'Bureau',modules:{},...opts.login};
-  const data={members:opts.members||[person,moved,pending],history,canWrite:opts.canWrite!==false,checkedAt:'2026-03-05T05:10:00Z',focusId:opts.focusId};
+  const data={members:opts.members||[person,moved,pending],history:opts.history||history,canWrite:opts.canWrite!==false,canMerge:opts.canMerge,checkedAt:'2026-03-05T05:10:00Z',focusId:opts.focusId};
   const calls=[],queue=[],errors=[];
   const virtualConsole=new VirtualConsole();
   virtualConsole.on('jsdomError',e=>errors.push(e.message));
@@ -334,4 +334,88 @@ test('Registre · refus du serveur pendant la vérification, purge des données 
   assert.match(q('#adminNotice').textContent,/droits sur le registre/);
   assert.doesNotMatch(q('#screen-registre').textContent,/Éloïse|Durand/);
   assert.equal(requests('applyRegistryMovement').length,0);
+});
+
+const mergeMembers=[
+  {...person,mergeGroup:'A',links:{presence:true},ambiguous:true},
+  {...person,id:'M-2',revision:'v2',mergeGroup:'A',prenom:'Éloïse Marie',email:'',links:{dg:true}},
+  {...person,id:'M-3',revision:'v3',mergeGroup:'A',nom:'Martinot',links:{young:true,contacts:true,external:true}},
+  {...person,id:'M-4',mergeGroup:'B',prenom:'Homonyme'},
+  {...person,id:'M-5',prenom:'Autre personne'}
+];
+test('Fusion · fiche ambiguë, comparaison des liens, aucune présélection, aperçu modifiable et confirmation unique',t=>{
+  const {q,click,fill,flush,requests}=fixture(t,{canMerge:true,members:mergeMembers});
+  click('[data-member="M-1"]');
+  assert.equal(q('[data-operation="Identité"]'),null);
+  assert.equal(q('[data-operation="Fusion"]').textContent,'Fusionner les doublons');
+  click('[data-operation="Fusion"]');
+  assert.equal(q('#registryForm input:checked'),null);
+  assert.equal(q('#registryForm').querySelectorAll('input[name=duplicate]').length,2);
+  for(const label of ['Éloïse Marie','Présences','1er en ville','Publipostage','Listing DG','Listing externe']){
+    assert.ok(q('#registryPanel').textContent.includes(label));
+  }
+  assert.doesNotMatch(q('#registryPanel').textContent,/Homonyme|Autre personne/);
+  click('#registryPreview');assert.equal(requests('previewRegistryMovement').length,0);
+  click('input[name=duplicate][value="0"]');click('input[name=duplicate][value="1"]');
+  fill('#registryField-nom',' Martin-Dupré ');
+  click('#registryPreview');flush();
+  const [,payload,token]=requests('previewRegistryMovement')[0];
+  assert.match(payload.date,/^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(token,'TEST');
+  assert.deepEqual(payload,{type:'Fusion',id:'M-1',revision:'v1',duplicates:[{id:'M-2',revision:'v2'},{id:'M-3',revision:'v3'}],
+    reason:'',date:payload.date,changes:{nom:'Martin-Dupré',prenom:'Éloïse'}});
+  assert.equal(requests('applyRegistryMovement').length,0);
+  assert.match(q('#registryPanel').textContent,/Éloïse Martin-Dupré/);
+  assert.equal(q('#registryConfirm').textContent,'Confirmer la fusion');
+  assert.equal(q('#registryPanel script, #registryPanel img'),null);
+  click('#registryBack');
+  assert.equal(q('#registryField-nom').value,'Martin-Dupré');
+  assert.equal(q('#registryForm').querySelectorAll('input:checked').length,2);
+  click('#registryPreview');flush();
+  click('#registryConfirm');click('#registryConfirm');flush();
+  assert.deepEqual(requests('applyRegistryMovement'),[['applyRegistryMovement',{...payload,confirmation:'SIMULATION'},token]]);
+  assert.equal(requests('getDashboardData').length,2);
+  assert.equal(requests('getMemberRegistry').length,2);
+  assert.equal(q('[data-filter=history]').getAttribute('aria-pressed'),'true');
+});
+
+test('Fusion · une autre référence réinitialise la sélection et un blocage ne permet aucune écriture',t=>{
+  const {q,click,flush,requests}=fixture(t,{canMerge:true,members:mergeMembers,blocked:true});
+  click('[data-member="M-1"]');click('[data-operation="Fusion"]');
+  click('input[name=duplicate]');click('[data-merge-reference="0"]');
+  assert.equal(q('#registryField-prenom').value,'Éloïse Marie');
+  assert.equal(q('#registryForm input:checked'),null);
+  click('input[name=duplicate]');click('#registryPreview');flush();
+  assert.equal(requests('previewRegistryMovement')[0][1].id,'M-2');
+  assert.equal(q('#registryConfirm'),null);
+  assert.equal(requests('applyRegistryMovement').length,0);
+});
+
+test('Fusion · repli sur e-mail sans groupe, limite de trois et refus du nom seul',t=>{
+  const members=[person,...[2,3,4,5].map(i=>({...person,id:'M-'+i,prenom:'Prénom '+i,email:' EXEMPLE@EXAMPLE.TEST '})),
+    {...person,id:'M-6',email:''}];
+  const {q,click,flush,requests}=fixture(t,{canMerge:true,members});
+  click('[data-member="M-6"]');click('[data-operation="Fusion"]');
+  assert.equal(q('#registryForm'),null);assert.match(q('#registryPanel').textContent,/nom seul/);
+  click('#registryBack');click('#registryBack');
+  click('[data-member="M-1"]');click('[data-operation="Fusion"]');
+  const boxes=q('#registryForm').querySelectorAll('input[name=duplicate]');
+  assert.equal(boxes.length,4);boxes.forEach(b=>b.click());click('#registryPreview');
+  assert.equal(requests('previewRegistryMovement').length,0);
+  boxes[3].click();click('#registryPreview');flush();
+  assert.equal(requests('previewRegistryMovement')[0][1].duplicates.length,3);
+  click('#lockSession');flush();
+  assert.equal(q('#registryConfirm'),null);
+  assert.equal(requests('applyRegistryMovement').length,0);
+});
+
+test('Fusion · actions réservées à un administrateur personnel habilité et aucune annulation',t=>{
+  for(const opt of [{},{canMerge:true,canWrite:false},{canMerge:true,login:{administrator:false,modules:{registre:'manage'}}},{canMerge:true}]){
+    const {q,click}=fixture(t,{...opt,history:[{...history[0],type:'Fusion'}]});
+    click('[data-member="M-1"]');
+    const allowed=opt.canMerge===true&&!opt.login&&opt.canWrite!==false;
+    assert.equal(!!q('[data-operation=Fusion]'),allowed);
+    assert.equal(!!q('[data-operation=Relance]'),allowed);
+    assert.equal(q('[data-operation=Annulation]'),null);
+  }
 });

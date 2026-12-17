@@ -166,3 +166,38 @@ test('registre • le contrôle recalcule les écarts et ne modifie aucun regist
   for(const s of ['Écart de rang','Écart d’activité','E-mail différent','Identifiant permanent','Téléphone différent','Adresse, secteur'])assert.ok(m.issues.join(' ').includes(s));
   assert.equal(reg.regAudit_([m],fixture())[0].issues.length,0);
 });
+
+test('registre fusionné • la DG avec les prénoms complets reste associée sans masquer les écarts de rang',()=>{
+  const reg=server(),data=fixture();
+  const [m]=reg.regSeed_(data).members;
+  m.dgNom='DURAND';m.dgPrenom='Noé Paul Henri';
+  data.dg[0][2]=m.dgPrenom;data.dg[0][7]=m.email.toUpperCase();
+  const before=JSON.stringify([m,data]);
+  const [view]=reg.regAudit_([m],data);
+  assert.equal(view.issues.length,0);
+  assert.equal(view.prenom,'Noé');
+  assert.equal(view.youngId,'J-1');assert.equal(view.presenceKey,'MEM-1');assert.equal(view.contactId,'9');
+  assert.equal(JSON.stringify([m,data]),before);
+  data.dg[0][3]='Sociétaire';
+  assert.match(reg.regAudit_([m],data)[0].issues.join(' '),/Écart de rang dans DG/);
+});
+
+test('registre fusionné • un doublon de nom ou de courriel, ou une correspondance non vérifiée, reste signalé',()=>{
+  const reg=server();
+  for(const mutate of [
+    (d,m)=>{d.dg[0][7]='';m.email='';},
+    d=>{d.dg[0][7]='autre@example.invalid';},
+    d=>{d.dg[0][2]='Noé Autre';},
+    d=>{d.dg.push([...d.dg[0]]);},
+    d=>{const r=d.dg[0].slice();r[2]='Noé';r[7]='autre@example.invalid';d.dg.push(r);},
+    d=>{const r=d.dg[0].slice();r[2]='Luc';d.dg.push(r);},
+    (d,m,list)=>{list.push({...m,id:'autre',nom:'Autre',dgNom:'Autre'});}
+  ]){
+    const data=fixture(),members=reg.regSeed_(data).members,m=members[0];
+    m.dgNom='DURAND';m.dgPrenom='Noé Paul Henri';data.dg[0][2]=m.dgPrenom;
+    mutate(data,m,members);
+    const before=JSON.stringify([members,data]);
+    assert.match(reg.regAudit_(members,data)[0].issues.join(' '),/Identité DG à vérifier après fusion/);
+    assert.equal(JSON.stringify([members,data]),before);
+  }
+});

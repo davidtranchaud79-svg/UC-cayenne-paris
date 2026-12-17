@@ -198,16 +198,25 @@ function regJournal_(book){
   const map=new Map(members.map(m=>[m.id,m]));
   if(map.size!==members.length)throw new Error('Identifiants du registre en double.');
   const history=journal.getLastRow()<2?[]:journal.getRange(2,8,journal.getLastRow()-1,1).getValues().map(r=>JSON.parse(r[0]));
-  const latest=new Map();
+  const latest=new Map(),aliases=new Map();
   history.forEach(function(e,i){
     if(e.legacy)return;
     const m=map.get(e.memberId);
-    if((m?m.revision:'')!==(e.before?e.before.revision:'')||e.after.id!==e.memberId)
+    if(aliases.has(e.memberId)||(m?m.revision:'')!==(e.before?e.before.revision:'')||e.after.id!==e.memberId)
       throw new Error('Ordre du journal incohérent. Vérifier la dernière sauvegarde.');
+    if(e.type==='Fusion'){
+      if(!m||!Array.isArray(e.merged)||!e.merged.length)throw new Error('Journal de fusion incomplet.');
+      for(const other of e.merged){
+        const source=map.get(other.id);
+        if(!source||source.revision!==other.revision||other.id===e.memberId)throw new Error('Révision de fusion incohérente.');
+        aliases.forEach((value,k)=>{if(value===other.id)aliases.set(k,e.memberId);});
+        aliases.set(other.id,e.memberId);map.delete(other.id);latest.delete(other.id);
+      }
+    }
     map.set(e.memberId,e.after);
     latest.set(e.memberId,{event:e,row:i+2});
   });
-  return {members:Array.from(map.values()),history:history,latest:latest};
+  return {members:Array.from(map.values()),history:history,latest:latest,aliases:aliases};
 }
 
 function regDailySave_(journal,force){
@@ -307,16 +316,17 @@ function regOpen_(){
   return regMain_();
 }
 function regCanUndo_(e){
-  return !e.legacy&&!['Annulation','Synchronisation','Confirmation'].includes(e.type)&&
+  return !e.legacy&&!['Annulation','Synchronisation','Confirmation','Fusion'].includes(e.type)&&
     (e.type==='Identité'||!e.before||e.before.situation!=='Mutation à dater');
 }
 function regCanRetry_(e){return !e.legacy&&(e.pending||e.results.some(r=>!r.ok));}
-function regPublicHistory_(journal,canWrite){
+function regPublicHistory_(journal,canWrite,canMerge){
   return journal.history.slice().reverse().map(function(e){
-    const last=journal.latest.get(e.memberId),current=canWrite&&last&&last.event.id===e.id;
+    const memberId=journal.aliases.get(e.memberId)||e.memberId||'';
+    const last=journal.latest.get(memberId),current=canWrite&&last&&last.event.id===e.id&&(e.type!=='Fusion'||canMerge);
     const previous=canWrite&&regIdentityEdit_(e)?'Ancienne identité · '+e.before.prenom+' '+e.before.nom:'';
-    return {id:e.id,memberId:e.memberId||'',nom:e.nom,prenom:e.prenom,type:e.type,date:e.date||'',
-      actor:canWrite?(e.actor||'Historique DG'):'',reason:canWrite?[previous,e.reason].filter(Boolean).join(' · '):'',results:canWrite?(e.results||[]):[],
+    return {id:e.id,memberId:memberId,nom:e.nom,prenom:e.prenom,type:e.type,date:e.date||'',
+      actor:canWrite?(e.actor||'Historique DG'):'',reason:canWrite&&(e.type!=='Fusion'||canMerge)?[previous,e.reason].filter(Boolean).join(' · '):'',results:canWrite?(e.results||[]):[],
       canUndo:!!current&&regCanUndo_(e),canRetry:!!current&&regCanRetry_(e)};
   });
 }
@@ -325,10 +335,11 @@ function getMemberRegistry(token,focusKey){
   return accessLocked_(function(){
     const session=regAuth_(token,'read'),canWrite=session.administrator===true||session.modules.registre==='manage';
     const book=regOpen_(),journal=regJournal_(book),notices=[];
-    let members=journal.members;
+    let members=journal.members,mergeIndex=null;
     try{
       const data=regData_(regBooks_());
       if(!data.missing.length)members=regAudit_(members,data);
+      if(!data.missing.length&&session.administrator===true)mergeIndex=regMergeIndex_(members,data);
       if(data.missing.length)notices.push('Sources non contrôlées • '+data.missing.join(', '));
     }catch(_){notices.push('Rapprochement en direct indisponible. Les fiches affichées proviennent du registre privé.');}
     // Raccourci depuis Membres. Ne jamais associer deux fiches par le nom affiché.
@@ -336,10 +347,13 @@ function getMemberRegistry(token,focusKey){
       (session.administrator===true||['read','manage'].includes(session.modules.presences));
     const targets=fromPresence?members.filter(m=>m.presenceKey===focusKey):[];
     const focusId=targets.length===1&&!targets[0].ambiguous?targets[0].id:'';
-    const history=regPublicHistory_(journal,canWrite);
+    const history=regPublicHistory_(journal,canWrite,!!mergeIndex);
     const visible=members.map(function(m){
       const o=Object.assign({},m,{issues:(m.issues||[]).slice()});
-      delete o.presenceKey;delete o.youngId;delete o.contactId;
+      delete o.presenceKey;delete o.youngId;delete o.contactId;delete o.dgNom;delete o.dgPrenom;
+      if(mergeIndex){
+        const info=mergeIndex.lookup.get(m.id);o.links=info.links;o.mergeGroup=info.group||'';
+      }
       const last=journal.latest.get(m.id);
       if(last&&regCanRetry_(last.event))o.issues.push(canWrite?'Mise à jour incomplète. Voir le dernier mouvement pour la relancer.':'Mise à jour incomplète. Prévenir un gestionnaire du registre.');
       return o;
@@ -347,6 +361,6 @@ function getMemberRegistry(token,focusKey){
     if(regGet_('clock')!=='1')notices.push('Planification automatique à contrôler.');
     if(regGet_('problem'))notices.push(regGet_('problem'));
     if(!regGet_('saved')||Date.now()-regDate_(regGet_('saved')).getTime()>40*3600000)notices.push('Sauvegarde quotidienne à vérifier.');
-    return {members:visible,history:history,checkedAt:new Date().toISOString(),backup:regGet_('saved'),canWrite:canWrite,focusId:focusId,notice:notices.join(' ')};
+    return {members:visible,history:history,checkedAt:new Date().toISOString(),backup:regGet_('saved'),canWrite:canWrite,canMerge:!!mergeIndex,focusId:focusId,notice:notices.join(' ')};
   });
 }

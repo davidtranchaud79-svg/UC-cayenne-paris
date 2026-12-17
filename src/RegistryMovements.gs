@@ -76,7 +76,9 @@ function regPlan_(input,journal,actor,nonce){
   if((add||Object.prototype.hasOwnProperty.call(changes,'email'))&&after.email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(after.email))
     throw new Error('Adresse e-mail invalide.');
   const label=regName_(after.nom,after.prenom),reverse=regName_(after.prenom,after.nom);
-  if(journal.members.some(m=>m.id!==after.id&&[label,reverse].includes(regName_(m.nom,m.prenom))))
+  if(rename&&before.dgNom)regDgIdentityUpdate_(before,after);
+  if(journal.members.some(m=>m.id!==after.id&&([label,reverse].includes(regName_(m.nom,m.prenom))||
+      m.dgNom&&[label,reverse].includes(regName_(m.dgNom,m.dgPrenom)))))
     throw new Error('Une fiche porte déjà ce nom et ce prénom. Vérifier les homonymes ou une réintégration.');
   if((add||restore||review||sync||changes.email)&&after.email&&journal.members.some(m=>m.id!==after.id&&clean_(m.email).toLowerCase()===after.email.toLowerCase()))
     throw new Error('Une autre fiche utilise cette adresse e-mail. Vérifier les identités.');
@@ -102,7 +104,7 @@ function regTargets_(plan){
   const op=plan.op;
   if(!plan.retry)return Object.keys(REG_NAMES_);
   const todo=Object.keys(REG_NAMES_).filter(k=>!op.results.some(r=>r.key===k&&r.ok));
-  if(!regIdentityEdit_(op)&&todo.includes('contacts')&&op.after.jeune&&!todo.includes('young'))todo.push('young');
+  if(op.type!=='Fusion'&&!regIdentityEdit_(op)&&todo.includes('contacts')&&op.after.jeune&&!todo.includes('young'))todo.push('young');
   return todo;
 }
 // Un mouvement peut retirer un accès ou changer une adresse de récupération.
@@ -153,6 +155,7 @@ function regTarget_(k,book,op,dryRun,session){
   return out;
 }
 function regPreflight_(plan,books,session){
+  if(plan.op.type==='Fusion')return regMergePreview_(plan,books,session);
   regGuardDelegation_(plan.op,session);
   const op=plan.op,results=regTargets_(plan).map(k=>regTarget_(k,books[k],op,true,session));
   const impacts=results.filter(r=>r.ok).map(r=>r.label+' · '+r.message);
@@ -169,10 +172,17 @@ function regPreflight_(plan,books,session){
 function regApproval_(plan,preview,token){
   return accessHash_(JSON.stringify([token,plan.retry,plan.op,preview]));
 }
+function regRequestPlan_(payload,journal,session,nonce,books){
+  if(payload&&payload.type==='Fusion'){
+    regCheckMergeAdmin_(session);
+    return regFusionPlan_(payload,journal,session.actor,nonce,regData_(books));
+  }
+  return regPlan_(payload,journal,session.actor,nonce);
+}
 function previewRegistryMovement(payload,token){
   const session=regAuth_(token,'manage');
-  const journal=regJournal_(regOpen_()),nonce=regUuid_();
-  const plan=regPlan_(payload,journal,session.actor,nonce),preview=regPreflight_(plan,regBooks_(),session);
+  const journal=regJournal_(regOpen_()),nonce=regUuid_(),books=regBooks_();
+  const plan=regRequestPlan_(payload,journal,session,nonce,books),preview=regPreflight_(plan,books,session);
   if(preview.blocked)return preview;
   CacheService.getScriptCache().put(regKey_('approval.'+nonce),regApproval_(plan,preview,token),600);
   preview.confirmation=nonce;
@@ -190,35 +200,47 @@ function applyRegistryMovement(payload,token){
     const cache=CacheService.getScriptCache(),key=regKey_('approval.'+nonce),approval=cache.get(key);
     if(!nonce||!approval)throw new Error('Validation expirée ou déjà utilisée. Vérifiez à nouveau la fiche.');
     const book=regOpen_(),journal=regJournal_(book),books=regBooks_();
-    const plan=regPlan_(payload,journal,session.actor,nonce),op=plan.op;
+    const plan=regRequestPlan_(payload,journal,session,nonce,books);
     const preview=regPreflight_(plan,books,session);
     if(preview.blocked||approval!==regApproval_(plan,preview,token))
       throw new Error('La fiche ou une destination a changé. Contrôlez le nouvel aperçu.');
+    return regCommitPlan_(plan,journal,book,books,session,key);
+  });
+}
+// Appel interne sous le verrou du registre, après relecture et validation de l’aperçu.
+function regCommitPlan_(plan,journal,book,books,session,approvalKey){
+    const op=plan.op,merge=op.type==='Fusion';
+    if(merge)regCheckMergeAdmin_(session);
+    return regPersistPlan_(plan,journal,book,books,session,approvalKey);
+}
+function regPersistPlan_(plan,journal,book,books,session,approvalKey){
+    const op=plan.op,merge=op.type==='Fusion';
     const sheet=book.getSheetByName('Historique'),row=plan.retry?plan.row:sheet.getLastRow()+1;
-    regDailySave_(journal,false);
-    cache.remove(key);
+    regDailySave_(journal,merge&&!plan.retry);
+    if(approvalKey)CacheService.getScriptCache().remove(approvalKey);
     const targets=regTargets_(plan);
     // L'auteur reste identifiable dans le journal privé même si son nom change.
-    if(regIdentityEdit_(op))op[plan.retry?'lastRetryRef':'actorRef']=accessHash_('registry.actor.'+session.key);
+    if(merge||regIdentityEdit_(op))op[plan.retry?'lastRetryRef':'actorRef']=accessHash_('registry.actor.'+session.key);
     op.pending=true;
     op.updatedAt=new Date().toISOString();
     if(plan.retry)op.lastRetryBy=session.actor;
     // Rendre l’intention durable avant toute écriture externe, puis consigner chaque résultat.
     regWriteEvent_(sheet,row,op);
     for(const k of targets){
-      const result=regTarget_(k,books[k],op,false,session);
+      const result=merge?regMergeTarget_(k,books[k],op,false,session):regTarget_(k,books[k],op,false,session);
       op.results=op.results.filter(r=>r.key!==k).concat([result]);
       regWriteEvent_(sheet,row,op);
       if(k==='presence'&&!result.ok)break;
     }
-    op.pending=op.results.length!==Object.keys(REG_NAMES_).length;
+    op.pending=op.results.length!==Object.keys(REG_NAMES_).length||merge&&op.results.some(r=>!r.ok);
     regWriteEvent_(sheet,row,op);
     const partial=regCanRetry_(op);
     try{
       const data=regData_(books);
       regProjection_(book,regAudit_(regJournal_(book).members,data));
     }catch(_){regSet_('problem','Les vues privées seront à reconstruire lors du prochain contrôle.');}
+    if(merge)return {partial:partial,message:partial?'Fusion inscrite. Relancez les mises à jour en attente depuis l’historique.':
+      'Fusion effectuée. La fiche de référence conserve les liens et les historiques.'};
     return {partial:partial,message:partial?'Mouvement enregistré. Certaines destinations restent à vérifier dans l’historique.':
       'Mouvement enregistré et contrôlé dans les listes concernées.'};
-  });
 }
