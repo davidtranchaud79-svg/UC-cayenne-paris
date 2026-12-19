@@ -1,5 +1,5 @@
 const UC_APP = {
-  version: '2026.12.17.10',
+  version: '2026.12.19.1',
   spreadsheetId: '1_atXm_AKfq2864aCabWhcyFerbix0xFPh2VUUC_pPs4',
   sheets: {
     parametres: 'PARAMETRES',
@@ -117,14 +117,16 @@ function doGet(e) {
   template.adminUrl = urls.adminUrl;
   template.youthUrl = urls.youthUrl;
   template.appVersion = UC_APP.version;
-  // Le serveur transmet uniquement le nom d’un écran connu. Les droits restent
-  // vérifiés après connexion, y compris si le lien est enregistré en favori.
+  // Les raccourcis ne présélectionnent qu'un écran connu et une année valide.
+  // Les droits restent vérifiés après connexion, même pour un lien enregistré.
   template.registryState = 'ucRegWaiting';
   if(page==='admin'){
     try{template.registryState='ucReg'+regEnsure_();}catch(_){}
   }
   const bureauView = page === 'admin' ? String(e.parameter.vue || '') : '';
   template.youthInitialTab = page === 'jeunes' && e.parameter.vue === 'passes' ? 'past' : '';
+  const youthYear = page === 'jeunes' && typeof e.parameter.annee === 'string' ? e.parameter.annee : '';
+  template.youthInitialYear = /^\d{4}$/.test(youthYear) && Number(youthYear) >= 2020 && Number(youthYear) <= 2100 ? youthYear : '';
   template.bureauInitialTab = bureauView === 'passes' ? 'past' : bureauView === 'acces' ? 'access-admin'
     : ['agapes', 'integrations', 'registre', 'doublons'].includes(bureauView) ? bureauView : '';
   template.bureauCredentialFlow = page === 'mot-de-passe-bureau' ? 'reset' : 'activation';

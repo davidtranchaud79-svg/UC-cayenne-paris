@@ -17,7 +17,7 @@ function page(t,rights=['import']){
         withSuccessHandler(fn){success=fn;return this;},
         withFailureHandler(fn){failure=fn;return this;},
         loginYouthBureau(){success({token:'TEST-'+(++session),rights,shared:false,actor:'Prénom privé'});},
-        getYouthDashboardData(_,token){dashboards.push(token);success({year:2026,calendar:[],events:[],eventTypes:['Cours']});},
+        getYouthDashboardData(year,token){dashboards.push(token);success({year:Number(year||2026),calendar:[],events:[],eventTypes:['Cours']});},
         previewYouthEventsImport(token){requests.push({preview:true,token,success,failure});},
         importYouthEventsFromSheet(token){requests.push({preview:false,token,success,failure});},
         logoutAccess(){}
@@ -77,6 +77,7 @@ test('Import en masse — contrôle sans création, lignes sûres, confirmation 
   assert.equal(dashboards.length,1);
   const list=byId('youthImportRows');
   assert.equal(list.children.length,4);
+  assert.equal(byId('youthYear').value,'2026');
   assert.equal(list.querySelector('img'),null);
   for(const row of rows)assert.ok(list.textContent.includes(row.status));
   assert.match(list.textContent,/Ligne 10/);
@@ -89,6 +90,7 @@ test('Import en masse — contrôle sans création, lignes sûres, confirmation 
   assert.equal(requests[1].preview,false);
   requests[1].success({imported:1,errors:0,message:'Événement privé',rows:[{...rows[0],status:'Importé'}]});
   assert.match(list.textContent,/Importé/);
+  assert.equal(byId('youthYear').value,'2027');
   assert.equal(dashboards.length,2);
   assert.equal(byId('youthImportPanel').hidden,false);
   byId('youthLogout').click();
@@ -113,4 +115,14 @@ test('Import en masse — anciens retours ignorés et nouvelle tentative possibl
   assert.equal(byId('youthLogin').hidden,false);
   assert.equal(byId('youthImportNotice').textContent,'');
   assert.ok(nav.hidden);
+});
+
+test('Un import sur plusieurs années conserve l’année sélectionnée, les résultats et le choix de l’année',t=>{
+  const {byId,nav,login,requests}=page(t);
+  login();nav.click();byId('youthImportEvents').click();
+  const rows=['2027','2028'].map((year,i)=>({line:7+i,date:'02/01/'+year,status:'Importé',title:'Atelier'}));
+  requests[0].success({imported:2,rows});
+  assert.equal(byId('youthYear').value,'2026');
+  assert.match(byId('youthImportRows').textContent,/2027.*2028/);
+  assert.equal(byId('youthImportPanel').hidden,false);
 });

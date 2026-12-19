@@ -31,6 +31,32 @@ test('Les trois liens Bureau des anciens raccourcis et les deux rubriques sont d
  dom.window.close();
 });
 
+test('Le raccourci du Bureau des jeunes accepte une année de 2020 à 2100 sans modifier la vue ni les autres espaces',()=>{
+ const app=vm.createContext({HtmlService:{
+   createTemplateFromFile:name=>({name,evaluate(){return this;},addMetaTag(){return this;},setTitle(){return this;},setXFrameOptionsMode(){return this;}}),
+   XFrameOptionsMode:{ALLOWALL:'all'}
+ }});
+ vm.runInContext(read('src/Code.gs'),app);
+ const route=query=>app.doGet({parameter:Object.fromEntries(new URL(direct+'?'+query).searchParams)});
+ for(const annee of ['2020','2027','2100']){
+   const page=route('page=jeunes&annee='+annee);
+   assert.equal(page.name,'Youth');
+   assert.equal(page.youthInitialYear,annee);
+   assert.equal(page.youthInitialTab,'');
+ }
+ const past=route('page=jeunes&vue=passes&annee=2027');
+ assert.equal(past.youthInitialTab,'past');
+ assert.equal(past.youthInitialYear,'2027');
+ for(const annee of ['','2019','2101','02027','2027.0','2027abc','2027%22%3E','%202027','2027%0A']){
+   assert.equal(route('page=jeunes&annee='+annee).youthInitialYear,'');
+ }
+ assert.equal(route('page=jeunes').youthInitialYear,'');
+ for(const page of ['admin','public','activation-bureau','mot-de-passe-bureau']){
+   assert.equal(route('page='+page+'&annee=2027').youthInitialYear,'');
+ }
+ assert.equal(app.doGet().youthInitialYear,'');
+});
+
 test('Le coffre affiche les liens finaux après ouverture sans réécrire les favoris ni détourner les applications personnelles',async t=>{
  const errors=[];
  const page=new JSDOM(src,{runScripts:'dangerously',url:'https://example.test/outils-compagnons.html',

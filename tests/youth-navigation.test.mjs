@@ -22,7 +22,10 @@ function youthPage(rights,requests=[],options={}){
         },
         listYouthMemberAccess(){success([]);},
         loginYouthBureau(){success({token:'TEST',rights,shared:options.shared===true});},
-        getYouthDashboardData(){
+        createYouthEvent(payload,token){requests.push({kind:'create',payload,token,success,failure});},
+        updateYouthEvent(payload,token){requests.push({kind:'update',payload,token,success,failure});},
+        getYouthDashboardData(year,token){
+          if(options.onDashboard)return options.onDashboard({year,token,success,failure});
           const data={year:2026,calendar,events:calendar,eventTypes:['Cours'],...options.dashboard};
           if(options.pending)options.pending.push(()=>success(data));
           else success(data);
@@ -39,6 +42,26 @@ function youthPage(rights,requests=[],options={}){
   };
   return {dom,doc,byId,login};
 }
+
+test('Jeunes — le lien annuel ouvre le calendrier demandé, le lien ordinaire conserve la vue d’ensemble',t=>{
+  for(const year of ['2027','']){
+    const calls=[];
+    const a=youthPage(['events'],[],{onDashboard:request=>calls.push(request)});
+    t.after(()=>a.dom.window.close());
+    if(year)a.doc.body.dataset.youthYear=year;
+    a.login();
+    assert.deepEqual(calls.map(request=>String(request.year)),[year]);
+    const calendar=[{id:'one',title:'Atelier fictif',date:'05/01/'+(year||'2026'),type:'Cours',finished:false}];
+    calls[0].success({year:Number(year||2026),calendar,events:calendar,eventTypes:['Cours']});
+    assert.equal(a.byId('youthOverviewScreen').hidden,Boolean(year));
+    assert.equal(a.byId('youthEventsScreen').hidden,!year);
+    if(year){
+      assert.equal(a.byId('youthYear').value,year);
+      assert.equal(a.doc.activeElement.id,'youthCalendar');
+      assert.match(a.byId('youthEvents').textContent,/Atelier fictif/);
+    }
+  }
+});
 
 test('Jeunes — Tout voir ouvre le calendrier entier et préserve le brouillon',t=>{
   const {dom,byId,doc,login}=youthPage(['events']);
@@ -171,6 +194,110 @@ function chooseYouth(a,id,value){
   element.dispatchEvent(new a.dom.window.Event('change',{bubbles:true}));
 }
 
+function youthSavePage(t){
+  const requests=[],refreshes=[],options={};
+  const a=youthPage(['events','attendance'],requests,options);
+  t.after(()=>a.dom.window.close());
+  a.login();
+  assert.equal(a.byId('youthYear').value,'2026');
+  options.onDashboard=request=>refreshes.push(request);
+  function submit(kind){
+    a.byId('youthEventDate').value='2027-01-05';
+    a.byId('youthEventTitle').value='Atelier fictif';
+    a.byId('youthEventType').value='Cours';
+    a.byId('youthEventForm').dispatchEvent(new a.dom.window.Event('submit',{cancelable:true}));
+    const saved=requests.at(-1);
+    assert.equal(saved.kind,kind);
+    assert.equal(saved.token,'TEST');
+    assert.equal(saved.payload.date,'2027-01-05');
+    const event={id:saved.payload.id||'two',year:2027,date:'05/01/2027',title:saved.payload.title,type:'Cours'};
+    saved.success(kind==='create'?{ok:true,event,message:'Événement créé.'}:{ok:true,message:'Événement mis à jour.'});
+    return event;
+  }
+  function complete(event){
+    assert.equal(refreshes.length,1);
+    assert.equal(String(refreshes[0].year),'2027');
+    assert.equal(refreshes[0].token,'TEST');
+    const calendar=[{...event,id:'another',title:'Autre cours'},event];
+    refreshes[0].success({year:2027,calendar,events:calendar,eventTypes:['Cours']});
+    assert.equal(a.byId('youthYear').value,'2027');
+    assert.equal(a.byId('youthEventsScreen').hidden,false);
+    const card=a.doc.activeElement;
+    assert.ok(card.matches('article.calendar-card'));
+    assert.equal(card.querySelector('[data-youth-event-edit]').dataset.youthEventEdit,event.id);
+    assert.match(card.textContent,/Atelier fictif/);
+  }
+  return {...a,requests,refreshes,submit,complete};
+}
+
+test('Jeunes — une création en 2027 depuis 2026 ouvre la carte enregistrée et réinitialise les filtres',t=>{
+  const a=youthSavePage(t);
+  a.byId('newYouthEvent').click();
+  chooseYouth(a,'youthCalendarScope','archive');
+  a.byId('youthEventSearch').value='introuvable';
+  a.byId('youthEventSearch').dispatchEvent(new a.dom.window.Event('input'));
+  const event=a.submit('create');
+  a.complete({...event,finished:false});
+  assert.equal(a.byId('youthEventSearch').value,'');
+  assert.equal(a.byId('youthCalendarScope').value,'current');
+});
+
+test('Jeunes — une modification sans événement renvoyé utilise la date saisie, puis le classement du serveur',t=>{
+  const a=youthSavePage(t);
+  a.byId('youthShowCalendar').click();
+  a.doc.querySelector('[data-youth-event-edit="one"]').click();
+  const event=a.submit('update');
+  assert.equal(event.id,'one');
+  a.complete({...event,finished:true});
+  assert.equal(a.byId('youthCalendarScope').value,'archive');
+});
+
+test('Jeunes — une création dans une autre année préserve le pointage non enregistré et indique l’année à ouvrir',t=>{
+  const a=youthSavePage(t);
+  chooseYouth(a,'youthAttendanceEvent','one');
+  a.byId('loadYouthAttendance').click();
+  const actual=a.doc.querySelector('[data-youth-attendance-index]');
+  actual.value='Présent';
+  a.dom.window.confirm=()=>false;
+  a.byId('newYouthEvent').click();
+  a.submit('create');
+  for(const request of a.refreshes){
+    assert.equal(String(request.year),'2026');
+    const calendar=[{id:'one',title:'Cours de dessin',date:'15/12/2026',type:'Cours'}];
+    request.success({year:2026,calendar,events:calendar,eventTypes:['Cours']});
+  }
+  assert.equal(a.byId('youthYear').value,'2026');
+  assert.equal(a.byId('youthAttendanceEvent').value,'one');
+  assert.equal(a.doc.querySelector('[data-youth-attendance-index]'),actual);
+  assert.equal(actual.value,'Présent');
+  assert.equal(a.byId('youthNotice').hidden,false);
+  assert.match(a.byId('youthNotice').textContent,/2027/);
+});
+
+test('Jeunes — un échec du rafraîchissement après création prévient de la sauvegarde et évite une nouvelle saisie',t=>{
+  const a=youthSavePage(t);
+  a.byId('newYouthEvent').click();
+  a.submit('create');
+  a.refreshes[0].failure(new Error('Réseau indisponible'));
+  assert.equal(a.byId('youthNotice').hidden,false);
+  assert.match(a.byId('youthNotice').textContent,/enregistr|créé/i);
+  assert.match(a.byId('youthNotice').textContent,/2027/);
+  assert.equal(a.requests.filter(r=>r.kind==='create').length,1);
+  assert.equal(a.byId('youthEventTitle').value,'');
+  assert.equal(a.byId('youthRefresh').disabled,false);
+});
+
+test('Jeunes — une session expirée pendant la relecture du calendrier ferme l’espace et refuse une réponse tardive',t=>{
+  const a=youthSavePage(t);
+  a.byId('newYouthEvent').click();
+  const event=a.submit('create');
+  a.refreshes[0].failure(new Error('SESSION_EXPIRED'));
+  a.refreshes[0].success({year:2027,calendar:[event],events:[event],eventTypes:['Cours']});
+  assert.equal(a.byId('youthSpace').hidden,true);
+  assert.equal(a.byId('youthLogin').hidden,false);
+  assert.equal(a.byId('youthEvents').textContent,'');
+});
+
 test('Archives jeunes — agenda, relances et pointage actifs par défaut, bilan annuel inchangé',t=>{
   const old={id:'old',title:'Cours terminé',date:'02/01/2026',finished:true,endsAt:null,agenda:{eligible:true},report:{eligible:true,available:true}};
   const current={id:'new',title:'Cours actif',date:'03/01/2026',finished:false,endsAt:null};
@@ -250,4 +377,28 @@ test('Archives jeunes — une fin différée est annulée au verrouillage',t=>{
   a.login();a.byId('youthLogout').click();
   assert.equal(cancelled,true);callback();
   for(const id of ['youthEvents','youthAttendanceEvent','youthDashboardEvents'])assert.equal(a.byId(id).textContent,'');
+});
+
+test('Jeunes — une fiche pas encore visible après relecture ne déclenche pas de seconde création',t=>{
+  const a=youthSavePage(t);
+  a.byId('newYouthEvent').click();
+  a.submit('create');
+  a.refreshes[0].success({year:2027,calendar:[],events:[],eventTypes:['Cours']});
+  assert.equal(a.byId('youthYear').value,'2027');
+  assert.match(a.byId('youthNotice').textContent,/2027.*sans la recréer/);
+  assert.equal(a.requests.filter(r=>r.kind==='create').length,1);
+});
+
+test('Jeunes — un pointage commencé pendant le chargement de la nouvelle année est préservé',t=>{
+  const a=youthSavePage(t);
+  a.byId('newYouthEvent').click();
+  const event=a.submit('create');
+  chooseYouth(a,'youthAttendanceEvent','one');a.byId('loadYouthAttendance').click();
+  const field=a.doc.querySelector('[data-youth-attendance-index]');
+  field.value='Présent';
+  a.refreshes[0].success({year:2027,calendar:[event],events:[event],eventTypes:['Cours']});
+  assert.equal(a.byId('youthYear').value,'2026');
+  assert.equal(a.doc.querySelector('[data-youth-attendance-index]'),field);
+  assert.equal(field.value,'Présent');
+  assert.match(a.byId('youthNotice').textContent,/2027/);
 });

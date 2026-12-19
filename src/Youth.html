@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <?!= include('Styles'); ?>
   <style>
+    #youthEvents .calendar-card:focus{outline:2px solid var(--wine);outline-offset:3px}
     #youthCashActions{margin-bottom:20px}
     #youthCashActions p{margin:6px 0 15px}
     #youthCashActions .button-row{display:flex;flex-wrap:wrap;gap:12px}
@@ -32,7 +33,7 @@
     }
   </style>
 </head>
-<body data-youth-view="<?= youthInitialTab ?>">
+<body data-youth-view="<?= youthInitialTab ?>" data-youth-year="<?= youthInitialYear ?>">
   <?!= include('Ui'); ?>
   <?!= include('PastEventsJs'); ?>
   <div class="admin-app">
@@ -344,23 +345,65 @@ function lockYouth(revoke=true){closeBureauReset();const token=youth.token;youth
   document.getElementById('youthEventSearch').value='';
   document.getElementById('youthSpace').hidden=true;document.getElementById('youthLogin').hidden=false;document.getElementById('youthPin').value='';document.getElementById('youthEmail').value='';Ui.loading('youthLoginBtn',false);document.getElementById('youthMembers').textContent='';document.getElementById('youthEvents').textContent='';document.getElementById('youthDashboardEvents').textContent='';document.getElementById('youthFollowUps').textContent='';document.getElementById('youthAttendanceRoster').textContent='';document.getElementById('youthAttendanceSummary').textContent='';document.getElementById('youthEditForm').hidden=true;clearYouthEventForm();setScreen('overview');if(revoke&&token)google.script.run.withFailureHandler(()=>{}).logoutAccess(token);}
 function loadYouth(){if(!youth.token)return;const epoch=youth.epoch;Ui.loading('youthRefresh',true,'Actualisation…');if(!canYouth('members')){youth.members=[];loadYouthDashboard();return;}google.script.run.withSuccessHandler(rows=>{if(epoch!==youth.epoch)return;youth.members=rows;loadYouthDashboard();}).withFailureHandler(error=>{if(epoch!==youth.epoch)return;Ui.loading('youthRefresh',false);notice(error.message||error);if(String(error.message||error).includes('SESSION_EXPIRED'))lockYouth(false);}).listYouthMemberAccess(youth.token);}
-function loadYouthDashboard(){
+function keepYouthDraft(saved){
+  if(!saved||saved.year===youth.year||(!youthAttendanceDirty()&&!youthPast?.hasDraft?.()))return false;
+  notice(saved.message+' Enregistrez le pointage ou le résumé en cours avant de sélectionner '+saved.year+'.','ok');
+  return true;
+}
+function focusYouthSavedEvent(saved){
+  const card=Array.from(document.querySelectorAll('#youthEvents [data-youth-event-edit]'))
+    .find(button=>button.dataset.youthEventEdit===saved.id)?.closest('article.calendar-card');
+  if(!card){
+    notice(saved.message+' La fiche ne s’affiche pas encore. Actualisez le calendrier sans la recréer.');
+    return;
+  }
+  const label=document.createElement('span');
+  label.className='pill green';
+  label.textContent='Enregistré · '+saved.year;
+  card.prepend(label);
+  card.tabIndex=-1;
+  card.focus({preventScroll:true});
+  card.scrollIntoView({block:'center'});
+}
+function loadYouthDashboard(saved=null){
+  if(keepYouthDraft(saved))return;
+  const initialCalendar=!youth.dashboard&&youth.year&&youth.screen==='overview';
   const epoch=youth.epoch,request=++youth.dashboardRequest;
   const current=()=>epoch===youth.epoch&&request===youth.dashboardRequest;
   google.script.run.withSuccessHandler(data=>{
     if(!current())return;
+    Ui.loading('youthRefresh',false);
+    // Un pointage peut avoir commencé pendant la relecture du calendrier.
+    if(keepYouthDraft(saved))return;
+    if(saved&&saved.year!==youth.year){clearYouthAttendance();youthPast?.clear();}
     const couldPublish=canYouth('documents');
     if(Array.isArray(data.youthRights))youth.session.rights=data.youthRights;
     if(couldPublish!==canYouth('documents'))youthPast?.clear();
     youth.dashboard=data;youth.year=String(data.year);
-    renderYearSelector();renderAll();Ui.loading('youthRefresh',false);
+    const reveal=saved?.id&&youth.screen==='events';
+    const now=Date.now();
+    if(reveal){
+      const event=(data.calendar||[]).find(item=>String(item.id)===saved.id);
+      if(event){
+        document.getElementById('youthEventSearch').value='';
+        document.getElementById('youthCalendarScope').value=youthEventFinished(event,now)?'archive':'current';
+      }
+    }
+    renderYearSelector();renderAll(now);
     document.getElementById('youthLogin').hidden=true;
     document.getElementById('youthSpace').hidden=false;
+    if(initialCalendar)showYouthCalendar();
+    if(reveal)focusYouthSavedEvent(saved);
   }).withFailureHandler(error=>{
     if(!current())return;
-    displayYouthCash(false);Ui.loading('youthRefresh',false);notice(error.message||error);
-    if(String(error.message||error).includes('SESSION_EXPIRED'))lockYouth(false);
-  }).getYouthDashboardData(youth.year||'',youth.token);
+    displayYouthCash(false);Ui.loading('youthRefresh',false);
+    if(String(error.message||error).includes('SESSION_EXPIRED')){
+      lockYouth(false);
+      notice((saved?'Saisie enregistrée pour '+saved.year+'. ':'')+'Session expirée. Reconnectez-vous pour continuer.');
+      return;
+    }
+    notice(saved?saved.message+' Affichage indisponible. Rouvrez le calendrier '+saved.year+' sans renouveler la saisie.':error.message||error);
+  }).getYouthDashboardData(saved?.year||youth.year||'',youth.token);
 }
 function renderYearSelector(){const select=document.getElementById('youthYear'),year=Number(youth.year||new Date().getFullYear());const years=[year-1,year,year+1];select.innerHTML=years.map(y=>'<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'</option>').join('');}
 function renderEventSelectors(){const d=youth.dashboard||{};document.getElementById('youthEventType').innerHTML=(d.eventTypes||[]).filter(x=>x!=='Réunion compagnon').map(x=>'<option>'+esc(x)+'</option>').join('');document.getElementById('youthEventCayenne').innerHTML=(d.cayennes||['Paris','Autre']).map(x=>'<option>'+esc(x)+'</option>').join('');}
@@ -402,8 +445,8 @@ function refreshYouthArchive(){
   scheduleYouthArchive(now);
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshYouthArchive();});
-function renderAll(){
-  const now=Date.now();scheduleYouthArchive(now);renderEventSelectors();renderOverview(now);renderEvents(now);
+function renderAll(now=Date.now()){
+  scheduleYouthArchive(now);renderEventSelectors();renderOverview(now);renderEvents(now);
   if(canYouth('attendance'))renderYouthAttendanceSummary(now);
   else{
     clearYouthAttendance();
@@ -430,9 +473,12 @@ function youthStatusRank(status){return ({Compagnon:1,Aspirant:2,Sociétaire:3})
 function sortYouthRoster(items){return (items||[]).slice().sort((a,b)=>youthStatusRank(a.statut)-youthStatusRank(b.statut)||Ui.normalize(a.name).localeCompare(Ui.normalize(b.name),'fr'));}
 function youthRosterList(items){const rows=sortYouthRoster(items);return rows.length?'<ul class="detail-list">'+rows.map(item=>'<li><strong>'+esc(item.name)+'</strong>'+(item.statut?'<small>'+esc(item.statut)+'</small>':'')+'</li>').join('')+'</ul>':'<p class="small">Aucun</p>';}
 function clearYouthAttendance(){youth.attendanceRequest++;youth.attendanceRoster=null;document.getElementById('youthAttendanceRoster').innerHTML='';document.getElementById('saveYouthAttendance').disabled=true;document.getElementById('youthAttendanceNotice').hidden=true;}
-function canLeaveYouthAttendance(changeYear=false){
+function youthAttendanceDirty(){
   const roster=youth.attendanceRoster;
-  const dirty=roster&&Array.from(document.querySelectorAll('[data-youth-attendance-index]')).some(el=>el.value!==roster.members[Number(el.dataset.youthAttendanceIndex)].actual);
+  return !!roster&&Array.from(document.querySelectorAll('[data-youth-attendance-index]')).some(el=>el.value!==roster.members[Number(el.dataset.youthAttendanceIndex)].actual);
+}
+function canLeaveYouthAttendance(changeYear=false){
+  const dirty=youthAttendanceDirty();
   if(changeYear&&youthPast?.hasDraft?.()){
     return confirm(dirty?'Changer d’année et perdre le pointage et le résumé non enregistrés ?':'Changer d’année et perdre le résumé non enregistré ?');
   }
@@ -632,7 +678,14 @@ function importYouthEvents(preview=false){
     if(!current())return;
     setYouthImportBusy(null);
     renderYouthImport(result,preview);
-    if(!preview&&result.imported)loadYouthDashboard();
+    if(!preview&&result.imported){
+      const imported=(result.rows||[]).filter(row=>row.status==='Importé');
+      const years=[...new Set(imported.map(row=>isoDate(row.date).slice(0,4)))];
+      // Pour un lot sur plusieurs années, laisser le bureau choisir l’année à consulter.
+      if(years.length===1&&imported.length===result.imported&&years[0]){
+        loadYouthDashboard({year:years[0],message:'Import enregistré pour '+years[0]+'.'});
+      }else loadYouthDashboard();
+    }
   }).withFailureHandler(error=>{
     if(!current())return;
     setYouthImportBusy(null);
@@ -750,6 +803,8 @@ document.getElementById('youthAccessForm').addEventListener('submit',e=>{
     if(epoch!==youth.epoch)return;
     closeBureauReset();
     youth.token=result.token;youth.session={shared:result.shared===true,actor:result.actor||((result.profile&&result.profile.prenom+' '+result.profile.nom)||'Bureau des jeunes'),rights:Array.isArray(result.rights)?result.rights:[]};
+    const requestedYear=document.body.dataset.youthYear||'';
+    youth.year=/^(?:20[2-9]\d|2100)$/.test(requestedYear)?requestedYear:'';
     if(document.body.dataset.youthView==='past'&&youthScreenAllowed('past'))youth.screen='past';
     Ui.loading('youthLoginBtn',false);document.getElementById('youthPin').value='';document.getElementById('youthEmail').value='';loadYouth();
   }).withFailureHandler(error=>{if(epoch!==youth.epoch)return;Ui.loading('youthLoginBtn',false);notice(error.message||error);});
@@ -795,7 +850,7 @@ document.getElementById('showYouthNewMember').addEventListener('click',()=>{cons
 document.querySelectorAll('[data-youth-go="events"]').forEach(button=>button.addEventListener('click',()=>{
   if(youth.token&&canYouth('events'))openYouthEventForm();
 }));
-document.getElementById('youthShowCalendar').addEventListener('click',()=>{
+function showYouthCalendar(){
   if(!youth.token)return;
   document.getElementById('youthEventSearch').value='';
   document.getElementById('youthCalendarScope').value='current';
@@ -803,11 +858,29 @@ document.getElementById('youthShowCalendar').addEventListener('click',()=>{
   const calendar=document.getElementById('youthCalendar');
   calendar.focus({preventScroll:true});
   calendar.scrollIntoView({block:'start'});
-});
+}
+document.getElementById('youthShowCalendar').addEventListener('click',showYouthCalendar);
 document.getElementById('youthCreateNewEvent').addEventListener('click',()=>openYouthEventForm());
 document.getElementById('cancelYouthEvent').addEventListener('click',clearYouthEventForm);
 document.getElementById('youthEventAgapesEnabled').addEventListener('change',e=>{document.getElementById('youthAgapesMenu').hidden=!e.target.checked;});
-document.getElementById('youthEventForm').addEventListener('submit',e=>{e.preventDefault();if(youth.busy)return;const payload=eventPayload(),epoch=youth.epoch;youth.busy=true;Ui.loading('saveYouthEvent',true,'Enregistrement…');const success=result=>{if(epoch!==youth.epoch)return;finishAction();clearYouthEventForm();notice(result.message,'ok');loadYouthDashboard();};const failure=error=>{if(epoch!==youth.epoch)return;finishAction();notice(error.message||error);};const run=google.script.run.withSuccessHandler(success).withFailureHandler(failure);if(payload.id)run.updateYouthEvent(payload,youth.token);else run.createYouthEvent(payload,youth.token);});
+document.getElementById('youthEventForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  if(youth.busy)return;
+  const payload=eventPayload(),epoch=youth.epoch;
+  youth.busy=true;Ui.loading('saveYouthEvent',true,'Enregistrement…');
+  const success=result=>{
+    if(epoch!==youth.epoch)return;
+    finishAction();clearYouthEventForm();
+    const year=String(result.event?.year||payload.date.slice(0,4));
+    const id=String(result.event?.id||payload.id||'');
+    const message='Calendrier '+year+' · '+(result.message||'Événement enregistré.');
+    notice(message,'ok');
+    loadYouthDashboard({year,id,message});
+  };
+  const failure=error=>{if(epoch!==youth.epoch)return;finishAction();notice(error.message||error);};
+  const run=google.script.run.withSuccessHandler(success).withFailureHandler(failure);
+  if(payload.id)run.updateYouthEvent(payload,youth.token);else run.createYouthEvent(payload,youth.token);
+});
 document.getElementById('youthEvents').addEventListener('click',e=>{const details=e.target.closest('[data-youth-show-details]'),edit=e.target.closest('[data-youth-event-edit]'),remove=e.target.closest('[data-youth-event-delete]'),upload=e.target.closest('[data-youth-doc-upload]'),open=e.target.closest('[data-youth-doc-open]'),del=e.target.closest('[data-youth-doc-delete]');if(details){showYouthEventDetails(details.dataset.youthShowDetails);return;}if(edit){const event=(youth.dashboard&&youth.dashboard.calendar||[]).find(x=>x.id===edit.dataset.youthEventEdit);if(event)openYouthEventForm(event);return;}if(remove){deleteYouthCalendarEvent(remove.dataset.youthEventDelete);return;}if(upload){const input=document.getElementById(upload.dataset.youthDocUpload==='agenda'?'youthAgendaInput':'youthReportInput');input.dataset.eventId=upload.dataset.eventId;input.value='';input.click();return;}if(open){openYouthDocument(open.dataset.youthDocOpen,open.dataset.eventId,open);return;}if(del)deleteYouthDocument(del.dataset.youthDocDelete,del.dataset.eventId);});
 document.getElementById('youthAgendaInput').addEventListener('change',e=>uploadYouthDocument('agenda',e.target.dataset.eventId,e.target.files&&e.target.files[0]));
 document.getElementById('youthReportInput').addEventListener('change',e=>uploadYouthDocument('report',e.target.dataset.eventId,e.target.files&&e.target.files[0]));
