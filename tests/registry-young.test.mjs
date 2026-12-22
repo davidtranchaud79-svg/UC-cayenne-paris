@@ -144,11 +144,73 @@ test('1er en ville · seules les coordonnées demandées changent, préservation
   assert.equal(grid[1][17],'Situation à confirmer');
   assert.equal(grid[1][10],'autre@example.test');
   assert.equal(grid[1][11],'0100000000');
-  assert.ok(apply(op('Synchronisation',{})).ok);
+  const result=apply(op('Synchronisation',{}));
+  assert.ok(result.ok&&result.incomplete);
+  assert.match(result.message,/e-mail.*téléphone/);
   assert.equal(grid[1][5],'Aspirant');
   assert.equal(grid[1][6],'Province conservée');
-  assert.equal(grid[1][10],person.email);
+  assert.equal(grid[1][10],'autre@example.test');
+  assert.equal(grid[1][11],'0100000000');
   assert.equal(grid[1][17],'Confirmé');
+});
+
+test('1er en ville · synchroniser uniquement les champs vides sans écraser un métier ou un secteur',()=>{
+  const f=fixture(),sync=op('Synchronisation',{province:'Bretagne',metier:'Cuisinier',secteur:'Métiers de bouche'});
+  const preview=f.apply(sync,true);
+  assert.ok(preview.incomplete&&preview.ok);assert.equal(f.writes.length,0);
+  assert.match(preview.message,/secteur.*métier/);
+  assert.ok(f.apply(sync).incomplete);
+  assert.equal(f.grid[1][6],'Bretagne');assert.equal(f.grid[1][4],person.metier);assert.equal(f.grid[1][1],person.secteur);
+  const count=f.writes.length;
+  assert.ok(f.apply(sync).incomplete);assert.equal(f.writes.length,count);
+});
+
+test('1er en ville · une synchronisation rétablit le lien manquant après double contrôle, une seule fois',()=>{
+  const f=fixture(),sync=op('Synchronisation',{});
+  f.links.pop();
+  f.grid[1][10]='A@example.test';f.grid[1][11]='+33 1 23 45 67 89';
+  const initial=structuredClone(f.grid);
+  assert.match(f.apply(sync,true).message,/Liaison/);assert.equal(f.writes.length,0);
+  assert.match(f.apply(sync).message,/rétablie/);
+  assert.deepEqual(f.links[1],[person.youngId,25]);assert.deepEqual(f.grid,initial);
+  assert.ok(f.apply(sync).ok);assert.equal(f.writes.length,1);
+});
+
+test('1er en ville · aucune liaison sans preuves indépendantes, y compris au second essai',()=>{
+  for(const change of [
+    f=>f.grid[1][10]='', f=>f.grid[1][11]='', f=>f.grid[1][10]='autre@example.test',
+    f=>f.grid[1][11]='0122222222',
+    f=>f.grid.push(['J-2020-002','','Leroy','Jean','','','','','','','j@example.test',person.telephone]),
+    f=>f.operation.results=[{key:'contacts',ok:false}]
+  ]){
+    const f=fixture();f.links.pop();f.operation=op('Synchronisation',{});
+    change(f);
+    for (const dry of [true,false,false]) {
+      const report=f.apply(f.operation,dry);
+      assert.ok(report.incomplete);assert.match(report.message,/liaison/);
+    }
+    assert.equal(f.links.length,1);assert.equal(f.writes.length,0);
+  }
+});
+
+test('1er en ville · la confirmation explicite réactive la fiche de retrait existante et signale une liaison absente',()=>{
+  for(const linked of [true,false]){
+    const f=fixture();
+    f.grid[1][17]='Archivé — retrait';
+    const review={...person,situation:'À confirmer',actif:false,jeune:false};
+    if(!linked)f.links.pop();
+    const confirm=op('Confirmation',{actif:true,jeune:true,situation:'Actif',statut:'Sociétaire'},review);
+    assert.ok(f.apply(confirm,true).ok);assert.equal(f.writes.length,0);
+    const result=f.apply(confirm);
+    assert.equal(result.ok,true);assert.equal(!!result.incomplete,!linked);
+    assert.equal(f.grid[1][17],'Confirmé');assert.equal(f.grid[1][5],'Sociétaire');
+    assert.equal(f.grid[1][0],person.youngId);assert.equal(f.grid.length,2);
+    assert.equal(f.links.length,linked?2:1);assert.equal(f.grid[1][7],initial[7]);
+    assert.deepEqual(f.grid[1].slice(8,17),initial.slice(8,17));
+  }
+  const f=fixture();f.grid[1][17]='Archivé — Compagnon';
+  assert.equal(f.apply(op('Confirmation',{actif:true,jeune:true,situation:'Actif'},{...person,situation:'À confirmer'})).ok,false);
+  assert.equal(f.writes.length,0);
 });
 
 test('1er en ville · confirmer un dossier en attente puis annuler sans le classer en départ',()=>{

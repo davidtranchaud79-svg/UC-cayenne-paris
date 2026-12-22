@@ -15,7 +15,7 @@ const history=[{id:'H-1',memberId:person.id,nom:person.nom,prenom:person.prenom,
 
 function fixture(t,opts={}){
   const login={token:'TEST',personal:true,administrator:true,actor:'Bureau',modules:{},...opts.login};
-  const data={members:opts.members||[person,moved,pending],history:opts.history||history,canWrite:opts.canWrite!==false,
+  const data={drafts:opts.drafts,members:opts.members||[person,moved,pending],history:opts.history||history,canWrite:opts.canWrite!==false,
     canMerge:opts.canMerge,mergeAvailable:opts.mergeAvailable,checkedAt:'2026-03-05T05:10:00Z',focusId:opts.focusId};
   const calls=[],queue=[],errors=[];
   const virtualConsole=new VirtualConsole();
@@ -38,7 +38,7 @@ function fixture(t,opts={}){
               getBureauDirectory:{rows:opts.directoryRows||[]},
               getMemberRegistry:data,
               previewRegistryMovement:{summary:opts.summary||'Vérifiez <script> la saisie',impacts:opts.impacts||['1er en ville','Présences'],
-                confirmation:'SIMULATION',warnings:['Alerte <img>'],blocked:opts.blocked,publication:opts.publication,relink:opts.relink},
+                confirmation:'SIMULATION',warnings:['Alerte <img>'],blocked:opts.blocked,publication:opts.publication,annualTargets:opts.annualTargets,relink:opts.relink},
               applyRegistryMovement:{message:'Une liste à contrôler',partial:true}
             };
             assert.ok(Object.hasOwn(results,method),'API inconnue '+String(method));
@@ -716,4 +716,33 @@ test('Coordonnées · confirmation de diffusion explicite et décochée par déf
     click('#registryConfirm');flush();
     assert.equal(requests('applyRegistryMovement')[0][1].publishExisting===true,approve);
   }
+});
+
+test('Bureau · deux propositions distinctes, date vide obligatoire et aucune écriture à l’ouverture',t=>{
+  const drafts=[{id:pending.id,type:'Confirmation',statut:'Sociétaire',secteur:'Métiers de bouche'},
+    {id:person.id,type:'Mutation',destination:'Rennes'}];
+  for(const d of drafts){
+    const {q,click,requests,flush,fill}=fixture(t,{drafts,annualTargets:['dg']});
+    assert.equal(q('#registryDrafts').hidden,false);
+    click('[data-draft="'+d.id+'"]');
+    assert.equal(q('#registryField-date').value,'');
+    if(d.type==='Mutation')assert.equal(q('#registryField-destination').value,d.destination);
+    else assert.equal(q('#registryField-statut').value,d.statut);
+    click('#registryPreview');flush();assert.equal(requests('previewRegistryMovement').length,0);
+    fill('#registryField-date','2026-03-01');click('#registryPreview');flush();
+    assert.equal(requests('applyRegistryMovement').length,0);
+    assert.equal(q('#registryPublishAnnual').checked,false);
+    click('#registryPublishAnnual');click('#registryConfirm');flush();
+    assert.equal(requests('applyRegistryMovement')[0][1].publishAnnual,true);
+    click('#lockSession');flush();assert.equal(q('#registryDrafts').textContent,'');
+  }
+  assert.equal(fixture(t,{canWrite:false,drafts}).q('[data-draft]'),null);
+});
+
+test('Bureau · contrôle manuel des numéros réservé aux gestionnaires',t=>{
+  const {click,flush,requests}=fixture(t);
+  click('#registryCheck');flush();
+  assert.deepEqual(requests('getMemberRegistry').at(-1),['getMemberRegistry','TEST',null,true]);
+  const r=fixture(t,{canWrite:false});r.click('#registryCheck');r.flush();
+  assert.deepEqual(r.requests('getMemberRegistry').at(-1),['getMemberRegistry','TEST']);
 });

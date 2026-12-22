@@ -11,6 +11,19 @@ function regSeedPhone_(value) {
   return String(value||'').replace(/\D/g,'').replace(/^(?:0033|33)(?=\d{9}$)/,'0');
 }
 
+// Le format de cellule peut masquer le zéro initial. Ne le restituer que
+// pour la comparaison, jamais dans la fiche ni comme preuve de fusion.
+function regAuditPhone_(value) {
+  const phone=regSeedPhone_(value);
+  if(!phone||/^0+$/.test(phone))return '';
+  return /^[1-9]\d{8}$/.test(phone)?'0'+phone:phone;
+}
+
+function regSeedContactText_(value) {
+  const text=regSeedText_(value);
+  return /^0+$/.test(text)?'':text;
+}
+
 function regSeedDate_(text) {
   const match=/^(?:(\d{2})\/(\d{2})\/(\d{4})|(\d{4})-(\d{2})-(\d{2}))$/.exec(regSeedText_(text));
   if(!match)return '';
@@ -43,8 +56,8 @@ function regSeedIndex_(data) {
       const [last,first,role,email,phone]=columns;
       if(!regNorm_(r[last])||!regNorm_(r[first]))return;
       const record=Object.assign({
-        nom:r[last],prenom:r[first],statut:regRole_(r[role]),email:(r[email]||'').toLowerCase(),
-        telephone:r[phone]||'',source:source
+        nom:r[last],prenom:r[first],statut:regRole_(r[role]),email:regSeedContactText_(r[email]).toLowerCase(),
+        telephone:regSeedContactText_(r[phone]),source:source
       },extra(r));
       let group=groupFor(record.nom,record.prenom);
       if(group.rows[source]){
@@ -60,7 +73,12 @@ function regSeedIndex_(data) {
     });
   }
   (data.links||[]).map(clean).forEach(function(r){if(r[0]&&r[1])append(links,r[0],r[1]);});
-  register('dg',[1,2,3,7,6],r=>({situation:r[4],cayenne:r[8],active:['ACTIF','REINTEGRE'].includes(regNorm_(r[4]))}));
+  // Les coordonnées de diffusion et le M externe restent hors des index
+  // de rapprochement (courriel, téléphone et identifiants techniques).
+  register('dg',[1,2,3],r=>({
+    situation:r[4],cayenne:r[8],active:['ACTIF','REINTEGRE'].includes(regNorm_(r[4])),
+    diffusion:{metier:r[5],telephone:r[6],email:r[7]}
+  }));
   register('young',[2,3,5,10,11],r=>({
     ref:r[0],secteur:r[1],metier:r[4],province:r[6],situation:r[17],active:!/^ARCHIVE/.test(regNorm_(r[17]))
   }));
@@ -72,7 +90,10 @@ function regSeedIndex_(data) {
     ref:r[24],adresse:r[17],cp:r[18],ville:r[19],cayenne:r[20],province:r[21],metier:r[22]
   }));
   register('presence',[0,1,2,4,5],r=>({ref:r[8],cayenne:r[3],active:!['NON','FALSE','0'].includes(regNorm_(r[6]))}));
-  register('external',[4,3,1,8],r=>({cayenne:r[2],active:r[0]==='1'}));
+  register('external',[4,3,1],r=>({
+    cayenne:r[2],active:r[0]==='1',
+    diffusion:Object.assign(listing(r),{telephone:r[7],email:r[8]})
+  }));
   technical.forEach(function(arr){
     if(arr.length>1)arr.forEach(g=>block(g,'Un identifiant technique désigne plusieurs fiches.'));
   });
@@ -160,7 +181,11 @@ function regSeedProfile_(group) {
   }
   const actif=situation==='Actif',statut=base.statut;
   function pick(key,order) {
-    for(const src of order)if(r[src]&&r[src][key])return r[src][key];
+    for(const src of order){
+      if(!r[src])continue;
+      const value=key==='ref'?r[src][key]:regSeedContactText_(r[src][key]);
+      if(value)return value;
+    }
     return '';
   }
   const contactOrder=['presence','young','listing','contacts'],postalOrder=['listing','contacts'];
@@ -192,31 +217,54 @@ function regSeedIssues_(member,group) {
   if(r.young&&regNorm_(r.young.situation)==='SITUATIONACONFIRMER')issues.add('Situation à confirmer dans le 1er en ville.');
   const sources=[
     ['dg','DG 2027',active],['listing','Listing du publipostage',post],['external','Listing externe 2027',post],
-    ['presence','Présences',attends],['young','1er en ville',member.jeune],['contacts','Contacts',post]
+    ['presence','Présences',attends],['young','1er en ville',active&&member.jeune],['contacts','Contacts',post]
   ];
   const divergentEmails=[],divergentRoles=[],divergentActivity=[],divergentPhones=[],divergentProfiles=[];
+  const missingEmails=[],missingPhones=[],missingProfiles=[],divergentLinks=[];
+  const labels={adresse:'adresse',cp:'code postal',ville:'ville',secteur:'secteur',metier:'métier',province:'province'};
+  const links={
+    listing:['contactId','M du listing de publipostage'],contacts:['contactId','Y de Contacts'],
+    external:['contactId','M du listing externe 2027'],young:['youngId','1er en ville'],presence:['presenceKey','Présences']
+  };
   sources.forEach(function(entry){
-    const [key,label,expected]=entry,s=r[key];
-    if(!s)return;
+    const [key,label,expected]=entry,row=r[key];
+    if(!row)return;
+    const s=row.diffusion?Object.assign({},row,row.diffusion):row;
     if(!review&&s.active!==undefined&&s.active!==expected)divergentActivity.push(label);
-    if(expected&&s.statut&&s.statut!==member.statut)divergentRoles.push(label);
-    if((expected||s.active)&&s.email&&s.email!==String(member.email||'').toLowerCase()){
-      if(!(key==='presence'&&member.separateEmail&&s.ref===member.presenceKey))divergentEmails.push(label);
+    if(links[key]){
+      const [id,source]=links[key];
+      if(member[id]&&member[id]!==s.ref&&(expected||['listing','young','presence'].includes(key)))
+        divergentLinks.push(source+(s.ref?' (différent)':' (absent)'));
     }
-    if(!expected||key==='dg'||key==='external')return;
-    if(s.telephone&&member.telephone&&regSeedPhone_(s.telephone)!==regSeedPhone_(member.telephone))divergentPhones.push(label);
-    if(['adresse','cp','ville','secteur','metier','province'].some(field=>s[field]&&member[field]&&
-        regNorm_(s[field])!==regNorm_(member[field])))divergentProfiles.push(label);
+    if(!expected)return;
+    if(s.statut!==member.statut)divergentRoles.push(label);
+    const email=regSeedContactText_(s.email).toLowerCase(),target=regSeedContactText_(member.email).toLowerCase();
+    const login=key==='presence'&&member.separateEmail&&member.presenceKey&&s.ref===member.presenceKey;
+    if(!email&&target)missingEmails.push(label);
+    else if(email&&email!==target&&!login)divergentEmails.push(label);
+    const phone=regAuditPhone_(s.telephone),targetPhone=regAuditPhone_(member.telephone);
+    if(targetPhone&&!phone)missingPhones.push(label);
+    else if(targetPhone&&phone!==targetPhone)divergentPhones.push(label);
+    // Chaque onglet n'expose qu'une partie des champs. Une cellule vide
+    // n'est pas une autorisation de publier la donnée privée correspondante.
+    const different=[],missing=[];
+    Object.keys(labels).forEach(function(field){
+      if(!Object.prototype.hasOwnProperty.call(s,field)||!regSeedContactText_(member[field]))return;
+      if(!regSeedContactText_(s[field]))missing.push(labels[field]);
+      else if(regNorm_(s[field])!==regNorm_(member[field]))different.push(labels[field]);
+    });
+    if(different.length)divergentProfiles.push(label+' ('+different.join(', ')+')');
+    if(missing.length)missingProfiles.push(label+' ('+missing.join(', ')+')');
   });
   if(divergentRoles.length)issues.add('Écart de rang dans '+divergentRoles.join(', ')+'.');
   if(divergentEmails.length)issues.add('E-mail différent ou à vérifier dans '+divergentEmails.join(', ')+'.');
+  if(missingEmails.length)issues.add('E-mail absent dans '+missingEmails.join(', ')+'.');
   if(divergentActivity.length)issues.add('Écart d’activité dans '+divergentActivity.join(', ')+'.');
   if(divergentPhones.length)issues.add('Téléphone différent dans '+divergentPhones.join(', ')+'.');
+  if(missingPhones.length)issues.add('Téléphone absent dans '+missingPhones.join(', ')+'.');
   if(divergentProfiles.length)issues.add('Adresse, secteur, métier ou province à vérifier dans '+divergentProfiles.join(', ')+'.');
-  if((member.youngId&&r.young&&member.youngId!==r.young.ref)||
-     (member.contactId&&r.listing&&member.contactId!==r.listing.ref)||
-     (member.presenceKey&&r.presence&&member.presenceKey!==r.presence.ref))
-    issues.add('Identifiant permanent modifié. Contrôler les liaisons avant intervention.');
+  if(missingProfiles.length)issues.add('Champs non renseignés dans '+missingProfiles.join(', ')+'.');
+  if(divergentLinks.length)issues.add('Identifiant permanent modifié. Contrôler les liaisons '+divergentLinks.join(', ')+'.');
   return Array.from(issues);
 }
 

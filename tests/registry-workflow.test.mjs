@@ -64,6 +64,8 @@ function platform(){
     memberAliases_:m=>[m.ID_Membre,m.Cle_Historique].filter(Boolean),
     getTableData_:()=>({headerRow:1,rows:data.presence.map(r=>({Nom:r[0],Prenom:r[1],Email:r[4],ID_Membre:r[8]}))}),
     youthGrant_:key=>({enabled:privileged.has(key)}),
+    regDGLog_:()=>({ok:true,message:'Historique vérifié.'}),
+    regRefreshNumbers_:()=>({linked:1,unresolved:0}),
     registryPresence_:run('presence'),registryContacts_:run('contacts'),registryYoung_:run('young'),
     registryDG_:run('dg'),registryExternal_:run('external')
   });
@@ -799,4 +801,47 @@ for(const variant of [undefined,compound])test('fusion • les adaptateurs ne mo
   assert.deepEqual([mailing[0],mailing[1],mailing[6],mailing[24],mailing[25]],['A','B','Oui',314,'Z']);
   assert.deepEqual([data.listing[0][4],data.young[0][2],data.external[0][4]].map(s=>s.toUpperCase()),Array(3).fill(request.changes.nom));
   assert.equal(get().members.length,1);assert.equal(get().members[0].ambiguous,false);
+});
+
+test('propositions nominatives sans écriture • clés uniques, aucun accès en lecture et aucune réapparition',()=>{
+  const {ctx,get,calls}=platform();ctx.regEnsure_();
+  const a={id:'a',nom:'Martin',prenom:'Léo',youngId:'J-1',contactId:'4',actif:false,situation:'À confirmer'};
+  const b={id:'b',nom:'Durand',prenom:'Zoé',presenceKey:'K2',contactId:'5',actif:true,cayenne:'Paris'};
+  const rules=[['youngId',ctx.accessHash_('uc.draft.2027/MARTIN|LEO/J-1/4')],['presenceKey',ctx.accessHash_('uc.draft.2027/DURAND|ZOE/K2/5')]];
+  const prepared=ctx.regPrepared_;
+  const run=(arr,history=[])=>structuredClone(prepared(arr,history,rules));
+  assert.deepEqual(run([a,b]),[{id:'a',type:'Confirmation',statut:'Sociétaire',secteur:'Métiers de bouche'},
+    {id:'b',type:'Mutation',destination:'Rennes'}]);
+  assert.deepEqual(run([a,b],[{memberId:'a',type:'Confirmation'},{memberId:'b',type:'Mutation'}]),[]);
+  for(const person of [{...a,actif:true},{...a,ambiguous:true},{...a,nom:'Autre'},{...a,contactId:'7'}])assert.deepEqual(run([person]),[]);
+  assert.deepEqual(run([b,{...b,id:'d',nom:'Autre'}]),[]);
+  ctx.regPrepared_=()=>[{id:'a',type:'Confirmation'}];
+  assert.equal(get().drafts.length,1);assert.equal(ctx.getMemberRegistry('reader').drafts.length,0);
+  assert.equal(calls.length,0);
+});
+
+test('références annuelles • un gestionnaire peut lancer le contrôle, une lecture simple ne modifie rien',()=>{
+  const {ctx,get,calls}=platform();ctx.regEnsure_();let count=0;
+  ctx.regRefreshNumbers_=()=>{count++;return {linked:5,unresolved:1};};
+  ctx.getMemberRegistry('reader',null,true);get();assert.equal(count,0);
+  assert.match(ctx.getMemberRegistry('manager',null,true).notice,/5 liaisons vérifiées, 1 à contrôler/);
+  assert.equal(count,1);ctx.regMaintenance_();assert.equal(count,2);assert.equal(calls.length,0);
+  ctx.regRefreshNumbers_=()=>{throw Error('détail confidentiel');};
+  ctx.regFirstNumbers_();assert.match(get().notice,/Liaison des numéros/);assert.doesNotMatch(get().notice,/confidentiel/);
+});
+
+test('ajout annuel • accord borné aux listes présentées, écart incomplet relançable sans réutiliser l’accord',()=>{
+  const {ctx,effects,payload,preview,apply,get}=platform();ctx.regEnsure_();
+  const permissions=[];
+  effects.dg=(o,dry)=>{if(dry)return {ok:false,annualPublication:true,message:'Ajout proposé'};
+    permissions.push(['dg',o.publishAnnual]);return {ok:true,message:'Ajout réalisé'};};
+  effects.external=(o,dry)=>{if(!dry)permissions.push(['external',o.publishAnnual]);return {ok:true,incomplete:true,message:'Écart conservé'};};
+  const p=payload('Synchronisation'),v=preview(p);
+  assert.deepEqual(Array.from(v.annualTargets),['dg']);
+  assert.equal(apply({...p,publishAnnual:true},v.confirmation).partial,true);
+  assert.deepEqual(permissions,[['dg',true],['external',false]]);
+  const last=get().history[0];assert.equal(last.canRetry,true);
+  const retry={...payload('Relance'),eventId:last.id};
+  assert.equal(preview(retry).annualTargets,undefined);apply({...retry,publishAnnual:true});
+  assert.deepEqual(permissions.at(-1),['external',false]);
 });

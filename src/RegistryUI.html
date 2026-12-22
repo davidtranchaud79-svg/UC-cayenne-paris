@@ -81,6 +81,7 @@
   <div id="registryBusy" role="status" aria-live="polite"></div>
   <div id="registryDirectory" hidden>
     <div id="registrySummary" class="small reg-message"></div>
+    <section id="registryDrafts" class="reg-note" aria-labelledby="registryDraftTitle" hidden></section>
     <div id="registryFilters" class="reg-filters" role="group" aria-label="Affichage du registre"></div>
     <p id="registryMergeSummary" class="small reg-message" hidden></p>
     <p id="registryYoungSummary" class="small reg-message" hidden></p>
@@ -173,7 +174,7 @@ const MemberRegistryUI=(()=>{
     search.value='';clearNotice();
     panel.hidden=directory.hidden=byId('New').hidden=true;
     byId('Tools').hidden=false;
-    for(const id of ['Panel','Summary','YoungSummary','MergeSummary','Count','List','Filters'])byId(id).replaceChildren();
+    for(const id of ['Panel','Summary','Drafts','YoungSummary','MergeSummary','Count','List','Filters'])byId(id).replaceChildren();
     setBusy();
   }
   function call(method,payload,success,onFailure){
@@ -200,16 +201,38 @@ const MemberRegistryUI=(()=>{
       if(onFailure)onFailure(message);
       else notify(message);
     });
-    if(method==='load'&&payload)runner.getMemberRegistry(token,payload);
+    if(method==='load'&&payload?.numberCheck===true)runner.getMemberRegistry(token,null,true);
+    else if(method==='load'&&payload)runner.getMemberRegistry(token,payload);
     else if(method==='load')runner.getMemberRegistry(token);
     else if(method==='preview')runner.previewRegistryMovement(payload,token);
     else runner.applyRegistryMovement(payload,token);
+  }
+  function showDrafts(items){
+    const box=byId('Drafts');
+    box.replaceChildren();box.hidden=true;
+    if(!canWrite()||!Array.isArray(items))return;
+    const actions=document.createElement('div');
+    actions.className='reg-actions';
+    for(const d of items){
+      const m=members.find(x=>x.id===d.id&&!x.ambiguous);
+      if(!m||!['Confirmation','Réintégration','Mutation'].includes(d.type))continue;
+      const btn=document.createElement('button');
+      btn.type='button';btn.className='btn secondary';btn.dataset.draft=m.id;
+      btn.textContent=name(m)+' · '+(d.type==='Mutation'?'Mutation vers '+d.destination:d.statut+' à Paris');
+      btn.addEventListener('click',()=>{
+        if(canWrite()&&btn.isConnected)start(d.type,m,null,{date:'',statut:d.statut,secteur:d.secteur,destination:d.destination});
+      });
+      actions.appendChild(btn);
+    }
+    if(!actions.childElementCount)return;
+    box.innerHTML='<h3 id="registryDraftTitle">Mouvements à valider</h3><p>Ouvrez chaque fiche, renseignez la date d’effet et vérifiez les listes concernées. Ces propositions n’ont encore aucun effet sur les accès.</p>';
+    box.appendChild(actions);box.hidden=false;
   }
   function load(feedback,focusKey,focusAction){
     if(!personal()||busy)return;
     const oldQuery=search.value,oldFilter=filter;
     clear();
-    call('load',focusKey,data=>{
+    call('load',focusAction==='Contrôle'?{numberCheck:true}:focusKey,data=>{
       if(!Array.isArray(data?.members)||!Array.isArray(data.history)){notify('Réponse incomplète. Relancez le contrôle des listes.');return;}
       members=data.members.slice().sort((a,b)=>[a.nom,a.prenom].join(' ').localeCompare([b.nom,b.prenom].join(' '),'fr'));
       history=data.history;
@@ -224,8 +247,9 @@ const MemberRegistryUI=(()=>{
       filter=feedback?'history':oldFilter==='duplicates'&&!mergeRight()?'all':oldFilter;
       search.value=feedback?'':oldQuery;
       byId('New').hidden=!canWrite();
+      showDrafts(data.drafts);
       byId('Summary').textContent=[
-        canWrite()?'':mergeRight()?'Consultation et fusion des doublons autorisées.':
+        canWrite()?'Saisissez les mouvements ici pour les transmettre aux listes. Le contrôle signale les écarts et actualise les références de facturation.':mergeRight()?'Consultation et fusion des doublons autorisées.':
           'Consultation seule. Pour enregistrer un mouvement, demandez le droit « Gérer » à un administrateur.',
         mergeRight()&&!mergeAvailable?'Fusion momentanément indisponible. Relancez « Contrôler les listes » lorsque les sources sont accessibles.':'',
         data.notice,
@@ -233,9 +257,11 @@ const MemberRegistryUI=(()=>{
         data.backup?'Sauvegarde du '+displayDate(data.backup):''
       ].filter(Boolean).join('\n');
       showDirectory();
-      if(focusKey&&canWrite()){
+      if(focusAction==='Admission'&&canWrite()&&!focusKey)start('Admission');
+      else if(focusKey&&canWrite()){
         const selected=members.find(m=>m.id===data.focusId&&!m.ambiguous);
-        if(selected)start(focusAction==='Coordonnées'?'Coordonnées':'Identité',selected);
+        if(selected&&focusAction==='Fiche')openMember(selected);
+        else if(selected)start(focusAction==='Coordonnées'?'Coordonnées':'Identité',selected);
         else notify((typeof focusKey==='object'?'La liaison entre cette liste et le registre':'La liaison avec Présences')+
           ' doit être vérifiée. Aucune fiche n’a été sélectionnée.','warning');
       }
@@ -547,6 +573,8 @@ const MemberRegistryUI=(()=>{
     if(payload.reason)lines.push('Motif · '+payload.reason);
     const warnings=Array.isArray(result?.warnings)?result.warnings:[];
     const impacts=Array.isArray(result?.impacts)?result.impacts:[];
+    const annual=Array.isArray(result?.annualTargets)?result.annualTargets.filter(k=>k==='dg'||k==='external')
+      .map(k=>k==='dg'?'DG 2027':'Listing 2027'):[];
     const confirmLabel=merge?'Confirmer la fusion':payload.type==='Annulation'?'Confirmer l’annulation':payload.type==='Relance'?'Relancer les mises à jour':'Confirmer et enregistrer';
     const selected=merge?payload.duplicates.map(d=>members.find(x=>x.id===d.id)):[];
     showPanel('<h2>'+(blocked?'Validation impossible':merge?'Vérification de la fusion':'Vérification du mouvement')+'</h2>'+
@@ -559,6 +587,7 @@ const MemberRegistryUI=(()=>{
         '</bdi> → <bdi>'+esc(payload.changes.email||'Effacer l’adresse')+'</bdi></p>'+esc(emailNote(m))+'</div>':'')+
       (lines.length?asList(lines):'')+(impacts.length?'<h3>Listes concernées</h3>'+asList(impacts):'')+
       (warnings.length?'<div class="reg-note"><strong>Points à vérifier</strong>'+asList(warnings)+'</div>':'')+
+      (!blocked&&annual.length?'<label class="reg-note reg-consent"><input id="registryPublishAnnual" type="checkbox" autocomplete="off"><span>Ajouter la fiche dans '+esc(annual.join(' et '))+' avec le nom, le prénom, le rang, la situation et la Cayenne. Sans cet accord, l’ajout restera en attente.</span></label>':'')+
       (!blocked&&result?.publication===true?'<label class="reg-note reg-consent"><input id="registryPublishExisting" type="checkbox"><span>Remplacer aussi les coordonnées déjà renseignées dans le publipostage potentiellement partagé. Sans cette case, cette liste restera à vérifier.</span></label>':'')+
       (!blocked&&relink?'<div class="reg-note"><p id="registryRelinkNote">Le fichier de publipostage peut être partagé. Après la correction du lien, ses formules mettront automatiquement à jour les coordonnées.</p>'+
         '<label class="reg-consent"><input type="checkbox" required autocomplete="off" id="registryConfirmRelink" aria-describedby="registryRelinkNote">'+
@@ -577,18 +606,22 @@ const MemberRegistryUI=(()=>{
       if(!confirm.isConnected||!allowedOperation(payload.type,payload.eventId)||busy||relink&&!consent.checked)return;
       const approval={...payload,confirmation:result.confirmation};
       if(relink)approval.confirmRelink=true;
+      if(annual.length&&byId('PublishAnnual')?.checked)approval.publishAnnual=true;
       if(result.publication===true&&byId('PublishExisting')?.checked)approval.publishExisting=true;
       call('apply',approval,response=>{
-        const refreshMembers=['Identité','Coordonnées','Annulation','Relance','Fusion'].includes(payload.type);
-        if(refreshMembers)clearBureauDirectories();
+        clearBureauDirectories();
         load(response||{message:'Opération transmise. Contrôlez l’historique avant de recommencer.',partial:true});
-        if(refreshMembers&&bureauCan('presences'))loadDashboard();
+        if(bureauCan('presences'))loadDashboard();
         if(isBureauAdministrator())loadMemberAccess();
       },message=>load({message:message+' Vérifiez l’historique avant de réessayer.',partial:true}));
     },{once:true});
   }
   search.addEventListener('input',renderList);
-  byId('Check').addEventListener('click',()=>load());
+  byId('Check').addEventListener('click',()=>{
+    const check=canWrite();
+    clearBureauDirectories();
+    load(null,null,check?'Contrôle':null);
+  });
   byId('New').addEventListener('click',()=>start('Admission'));
   function open(focusKey,focusAction){
     if(!visible()||loaded||busy)return;

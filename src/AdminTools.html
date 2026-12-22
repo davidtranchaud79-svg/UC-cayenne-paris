@@ -108,6 +108,7 @@ function syncMemberManagementControls(){
   document.querySelectorAll('#memberAccessList button,#newMemberForm input,#newMemberForm select,#newMemberForm button,#memberEmailForm input,#memberEmailForm select,#memberEmailForm button').forEach(node=>node.disabled=busy);
   ['accessMemberSearch','accessMemberActivity','sendAllAccessCodes'].forEach(id=>document.getElementById(id).disabled=busy);
   document.getElementById('openNewMember').disabled=state.accessBusy;
+  document.getElementById('registerAdmission').disabled=busy||!bureauCan('registre','manage');
   document.getElementById('deleteMemberBtn').disabled=busy||!state.emailMember||document.getElementById('memberDeleteConfirm').value!=='SUPPRIMER';
 }
 function closeMemberDelete(){
@@ -154,7 +155,7 @@ function changeMemberActivity(key){
   const member=state.accessMembers.find(m=>m.key===key);if(!member||state.accessBusy||!state.token)return;
   const active=member.active===false,name=member.prenom+' '+member.nom;
   const message=active?'Réactiver '+name+' ? Sa fiche revient dans les listes actives. Vous devrez créer un nouvel accès personnel pour lui permettre de se connecter.':'Désactiver '+name+' ? Son accès personnel sera révoqué et il sera retiré des listes et synthèses actives. Ses réponses et pointages seront conservés dans le classeur.';
-  if(!confirm(message))return;
+  if(!confirm('Présences uniquement. Pour un mouvement, utilisez le registre.\n\n'+message))return;
   const session=state.session;state.accessBusy=true;hideIssuedCode();renderMemberAccess();
   google.script.run.withSuccessHandler(result=>{
     if(session!==state.session)return;state.accessBusy=false;closeMemberEmail();
@@ -193,6 +194,16 @@ document.getElementById('agendaFileInput').addEventListener('change',event=>uplo
 document.getElementById('cancelEventEdit').addEventListener('click',()=>{if(!state.eventBusy)resetEventEdit();});
 document.getElementById('memberAccessList').addEventListener('click',event=>{
   if(state.accessBusy||!state.token||!isBureauAdministrator())return;
+  const shortcut=event.target.closest('[data-register-member]');
+  if(shortcut){
+    if(!shortcut.isConnected||state.currentScreen!=='member-management'||!bureauCan('registre','manage'))return;
+    const member=state.accessMembers.find(m=>m.key===shortcut.dataset.registerMember);
+    if(!member?.key)return;
+    hideIssuedCode();
+    if(shortcut.dataset.registerAction==='Coordonnées')showScreen('registre',member.key,'Coordonnées');
+    else showScreen('registre',member.key,'Fiche');
+    return;
+  }
   const edit=event.target.closest('[data-email-member]'),toggle=event.target.closest('[data-toggle-member]'),remove=event.target.closest('[data-delete-member]');
   if(edit)editMemberEmail(edit.dataset.emailMember);else if(toggle)changeMemberActivity(toggle.dataset.toggleMember);else if(remove)openMemberDelete(remove.dataset.deleteMember);
 });
@@ -213,7 +224,7 @@ document.getElementById('memberEmailForm').addEventListener('submit',event=>{
 document.getElementById('deleteMemberBtn').addEventListener('click',()=>{
   const member=state.emailMember;
   if(!member||!state.token||state.accessBusy||!isBureauAdministrator()||document.getElementById('memberDeletePanel').hidden||document.getElementById('memberDeleteConfirm').value!=='SUPPRIMER')return;
-  if(!confirm('Supprimer définitivement '+member.prenom+' '+member.nom+' ? Sa fiche, ses réponses, ses pointages et son journal d’envoi de mails seront effacés. Son accès personnel sera révoqué et les synthèses seront recalculées. Cette action est irréversible.'))return;
+  if(!confirm('Présences uniquement. Pour un départ, utilisez le registre.\n\nSupprimer définitivement '+member.prenom+' '+member.nom+' ? Sa fiche, ses réponses, ses pointages et son journal d’envoi de mails seront effacés. Son accès personnel sera révoqué et les synthèses seront recalculées. Cette action est irréversible.'))return;
   const session=state.session;state.accessBusy=true;hideIssuedCode();Ui.loading('deleteMemberBtn',true,'Suppression…');renderMemberAccess();
   google.script.run.withSuccessHandler(result=>{if(session!==state.session)return;state.accessBusy=false;closeMemberEmail();Ui.notice('accessNotice',result.message,'ok');loadMemberAccess();loadDashboard();}).withFailureHandler(error=>{if(session!==state.session)return;state.accessBusy=false;Ui.loading('deleteMemberBtn',false);renderMemberAccess();Ui.notice('accessNotice',error.message||error);}).deleteMember(member.key,pin());
 });

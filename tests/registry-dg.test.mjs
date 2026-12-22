@@ -33,6 +33,7 @@ function fixture(dg=true){
         getDisplayValues:()=>data().map(a=>a.map(v=>v instanceof Date?v.toISOString().slice(0,10).split('-').reverse().join('/'):String(v))),
         getFormulas:()=>data().map(a=>a.map((v,i)=>formulas[c-1+i]||'')),
         getNote:()=>notes[c]||'',
+        getNotes:()=>data().map(a=>a.map((v,i)=>notes[c+i]||'')),
         setNote(value){mark();notes[c]=value;},
         setNumberFormat(value){formats.push([r,c,value]);return this;},
         setValues(vals){
@@ -50,7 +51,7 @@ function fixture(dg=true){
   });
   vm.runInContext(source,context);
   const fn=dg?context.registryDG_:context.registryExternal_;
-  return {sheet,grid,row,header,writes,reads,formulas,notes,formats,context,update:context.regDgIdentityUpdate_,deny:()=>{deny=true;},run:(op,dry=false)=>fn(book,op,dry)};
+  return {book,sheet,grid,row,header,writes,reads,formulas,notes,formats,context,update:context.regDgIdentityUpdate_,deny:()=>{deny=true;},run:(op,dry=false)=>fn(book,op,dry)};
 }
 
 test('DG après fusion • un changement de rang conserve les prénoms complets et le fichier externe ne reçoit que le prénom usuel',()=>{
@@ -468,4 +469,201 @@ test('coordonnées • liaison DG et prénoms complets conservés après fusion,
   u.grid.pop();
   assert.equal(u.run(change).ok,true);assert.equal(u.row[3],'Compagnon');
   assert.equal(u.row[2],b.dgPrenom);assert.equal(u.row[7],b.email);
+});
+
+test('synchronisation • le rang est répercuté, les champs en écart ou absents restent signalés à chaque relance',()=>{
+  for(const dg of [true,false]){
+    const t=filled(dg),rank=dg?3:1,mail=dg?7:8;
+    const op=event('Synchronisation',profile,profile);
+    t.row[rank]='Sociétaire';t.row[mail]='autre@example.invalid';t.row[mail-2]='';
+    if(!dg)t.row[9]='13 voie fictive';
+    const original=t.row.slice();
+    for(const dry of [true,false,false]){
+      const r=t.run(op,dry);
+      assert.equal(r.incomplete,true);assert.match(r.message,/Écart.*E-?mail/);
+      assert.match(r.message,/non publiés.*Métier/);
+      if(!dg)assert.match(r.message,/Adresse/);
+      assert.doesNotMatch(r.message,/invalid|fictive|0102030405/);
+      assert.equal(t.writes.length,dry?0:1);
+      const expected=original.slice();if(!dry)expected[rank]=profile.statut;
+      assert.deepEqual(t.row,expected);
+    }
+    t.row[mail]=profile.email.toUpperCase();t.row[mail-1]='+33 1 02 03 04 05';t.row[mail-2]=profile.metier;
+    if(!dg)t.row[9]=profile.adresse;
+    assert.equal(t.run(op).ok,true);assert.equal(t.run(op).incomplete,undefined);
+    t.row[mail-1]='0199999999';
+    assert.match(t.run(op,true).message,/Écart.*Téléphone/);
+    assert.equal(t.run(op).incomplete,true);assert.equal(t.writes.length,1);
+  }
+  const dg=filled();
+  dg.row[7]='témoin@example.invalid';dg.row[6]='';dg.row[3]='Sociétaire';
+  const refused=dg.run(event('Synchronisation',profile,profile));
+  assert.equal(refused.ok,false);assert.match(refused.message,/E-mail/);assert.equal(dg.writes.length,0);
+});
+
+test('coordonnées • le bilan distingue champ absent, fiche absente, correction partielle et correction complète',()=>{
+  const op=coordinates({telephone:corrected.telephone,email:corrected.email});
+  for(const dg of [true,false]){
+    const t=fixture(dg);
+    for(const dry of [true,false,false]){
+      const r=t.run(op,dry);
+      assert.equal(r.incomplete,true);assert.match(r.message,/non publiés.*Téléphone/);
+      assert.equal(t.writes.length,dry?0:1);assert.equal(t.row[dg?6:7],'');
+      assert.equal(t.row[dg?7:8],dry?profile.email:corrected.email);
+    }
+    t.grid.pop();
+    const r=t.run(op);assert.equal(r.incomplete,true);assert.match(r.message,/Fiche absente/);
+    assert.equal(t.writes.length,1);
+    const ok=filled(dg);
+    assert.equal(ok.run(op).ok,true);assert.equal(ok.run(op).incomplete,undefined);
+    ok.header[dg?6:7]='Autre';
+    const missing=ok.run(op,true);assert.equal(missing.ok,false);assert.match(missing.message,/Colonnes.*Téléphone/);
+  }
+});
+
+// Ajout sur une grille de taille fixe. Les cellules hors des colonnes de
+// l’adaptateur peuvent contenir des formules, des notes et des références.
+function annualSheet(dg){
+  const t=fixture(dg),first=dg?6:1,width=16;
+  const notes=new Map(),formulas=new Map();
+  t.grid.pop();
+  t.context.registryMailPrivate_=()=>true;
+  t.context.accessHash_=s=>createHash('sha256').update(s).digest('hex');
+  t.sheet.getMaxRows=()=>1000;t.sheet.getMaxColumns=()=>width;
+  t.sheet.getRange=(r,c,n=1,m=1)=>{
+    const read=fn=>Array.from({length:n},(_,i)=>Array.from({length:m},(_,j)=>fn(r+i,c+j)));
+    const value=(i,j)=>t.grid[i-first]?.[j-1]??'';
+    const note=(i,j)=>notes.get(i+','+j)||'';
+    return {
+      getValues:()=>read(value),getDisplayValues:()=>read((i,j)=>String(value(i,j))),
+      getFormulas:()=>read((i,j)=>formulas.get(i+','+j)||''),isPartOfMerge:()=>!!t.merged,
+      getNotes:()=>read(note),getNote:()=>note(r,c),
+      setNote(v){notes.set(r+','+c,v);t.writes.push(['note',r,c]);},
+      setValues(data){
+        if(t.interrupt)throw Error('Interruption');
+        for(let i=0;i<n;i++)(t.grid[r+i-first]??=Array(width).fill('')).splice(c-1,m,...data[i]);
+        t.writes.push(['valeurs',r,c,n,m]);
+      }
+    };
+  };
+  return Object.assign(t,{cellNotes:notes,cellFormulas:formulas});
+}
+function enrollment(type='Admission'){
+  return event(type,profile,type==='Admission'?null:{...profile,actif:type!=='Réintégration',
+    situation:type==='Confirmation'?'À confirmer':type==='Réintégration'?'Démission':'Actif'});
+}
+
+test('ajout annuel • accord explicite par cible, données minimales et relance sur la même ligne',()=>{
+  for(const dg of [true,false])for(const type of ['Admission','Confirmation','Réintégration','Synchronisation']){
+    const t=annualSheet(dg),op=enrollment(type),approved={...op,publishAnnual:true};
+    const view=t.run(op,true);assert.equal(view.ok,false);assert.equal(view.annualPublication,true,view.message);
+    assert.match(view.message,/Aucune coordonnée/);
+    assert.equal(t.run(approved,true).annualPublication,true);
+    for(const flag of [undefined,false,1,'oui'])assert.equal(t.run({...op,publishAnnual:flag}).ok,false);
+    assert.equal(t.writes.length,0);
+    const result=t.run(approved);assert.equal(result.ok,true,result.message);
+    const row=t.grid[1],expected=Array(16).fill('');
+    if(dg)expected.splice(1,8,profile.nom,profile.prenom,'Aspirant','Actif','','','','PARIS');
+    else expected.splice(0,5,1,'Aspirant','PARIS',profile.prenom,profile.nom);
+    assert.deepEqual(row,expected);assert.equal(t.cellNotes.size,1);
+    assert.match([...t.cellNotes.values()][0],/^Liaison registre · [a-f0-9]{64}$/);
+    const replay=t.run(approved);
+    assert.equal(replay.ok,true,replay.message);
+    assert.equal(t.run(op,true).annualPublication,undefined);
+    assert.equal(t.grid.length,2);assert.equal(t.writes.length,2);
+    const synced=t.run(enrollment('Synchronisation'));
+    assert.equal(synced.incomplete,true);assert.match(synced.message,/non publiés/);
+    assert.equal(t.writes.length,2);assert.deepEqual(row,expected);
+    const renamed=event('Identité',{...profile,nom:'Autre'},profile);
+    assert.equal(t.run(renamed).ok,true);assert.equal(row[dg?1:4],'Autre');
+    const before=t.writes.length;
+    const duplicate=t.run(approved);
+    assert.equal(duplicate.ok,false);assert.equal(t.writes.length,before);
+  }
+});
+
+test('ajout annuel • partage, identité, place ou structure non vérifiés bloquent même avec accord',()=>{
+  for(const dg of [true,false]){
+    for(const alter of [
+      t=>{t.context.registryMailPrivate_=()=>false;},
+      t=>{delete t.context.registryMailPrivate_;},
+      t=>{t.header[dg?5:6]='Inconnue';},
+      t=>{t.sheet.getSheetId=()=>1;},
+      t=>{t.sheet.getMaxRows=()=>t.sheet.getLastRow();},
+      t=>{t.cellFormulas.set((dg?7:2)+',16','=IF(FALSE;1;"")');},
+      t=>{t.cellNotes.set((dg?7:2)+',16','À garder');},
+      t=>{t.merged=true;},
+      t=>{t.grid.push(t.row);},
+      t=>{const r=t.row.slice();r[dg?1:4]='Autre';r[dg?7:8]='';r[dg?6:7]='+33 1 02 03 04 05';r[12]='';t.grid.push(r);},
+      (t,op)=>{op.after.ambiguous=true;},(t,op)=>{op.after.nom='=A2';},(t,op)=>{op.after.id='';},
+      (t,op)=>{op.after.statut='=A2';},(t,op)=>{op.after.situation='À confirmer';}
+    ]){
+      const t=annualSheet(dg),op={...enrollment(),publishAnnual:true};alter(t,op);
+      const preview=t.run(op,true);assert.equal(preview.ok,false);assert.equal(preview.annualPublication,undefined);
+      assert.equal(t.run(op).ok,false);assert.equal(t.writes.length,0);
+    }
+    const t=annualSheet(dg),op={...enrollment(),publishAnnual:true};
+    let checked=0;t.context.registryMailPrivate_=()=>++checked===1;
+    assert.equal(t.run(op).ok,false);assert.equal(t.writes.length,0);
+    t.context.registryMailPrivate_=()=>true;t.interrupt=true;
+    assert.equal(t.run(op).ok,false);assert.equal(t.writes.length,1);
+    t.interrupt=false;
+    assert.equal(t.run(op).ok,true);assert.equal(t.grid.length,2);assert.equal(t.writes.length,2);
+  }
+});
+
+test('liste externe • total fixe et références préservés, seule une ligne libre comprise dans la somme peut être utilisée',()=>{
+  const reserved=annualSheet(false),op={...enrollment('Confirmation'),publishAnnual:true};
+  const other=[1,'Aspirant','PARIS','Ali','Témoin','','','','autre@example.invalid','','','','77',5,'ref','fact'];
+  const total=['1',...Array(15).fill('')];
+  reserved.grid.push([...other],Array(16).fill(''),[...total]);
+  reserved.cellFormulas.set('4,1','=SUM($A$2:$A$3)');
+  assert.equal(reserved.run(op,true).annualPublication,true);
+  assert.equal(reserved.run(op).ok,true);assert.equal(reserved.run(op).ok,true);
+  assert.equal(reserved.grid.length,4);assert.deepEqual(reserved.grid[1],other);
+  assert.deepEqual(reserved.grid[3],total);assert.equal(reserved.cellFormulas.get('4,1'),'=SUM($A$2:$A$3)');
+  assert.deepEqual(reserved.writes,[['note',3,5],['valeurs',3,1,1,5]]);
+  const full=annualSheet(false);
+  full.grid.push([...other],[...total]);full.cellFormulas.set('3,1','=SUM(A2:A2)');
+  assert.match(full.run(op,true).message,/avant le total/);
+  assert.equal(full.run(op).ok,false);assert.equal(full.writes.length,0);
+});
+
+test('pied externe • une seule requête autorisée crée la ligne avant la somme et préserve les anciennes références',()=>{
+  const t=annualSheet(false),op={...enrollment('Confirmation'),publishAnnual:true};
+  const other=[1,'Aspirant','PARIS','Ali','Témoin','','','','autre@example.invalid','','','','77',5,'ref','fact'];
+  const total=[1,...Array(12).fill(''),1000,'',''];
+  t.grid.push([...other],[...total]);
+  const lookup=(r,col)=>'=IF(M'+r+'="";"";XLOOKUP(M'+r+';Contacts!$Y$2:$Y;Contacts!$'+col+'$2:$'+col+';""))';
+  t.cellFormulas.set('3,1','=SUM(A2:A2)');t.cellFormulas.set('3,15',lookup(3,'A'));t.cellFormulas.set('3,16',lookup(3,'B'));
+  t.book.getId=()=>'classeur-annuel-fictif-2027';
+  t.context.ScriptApp={getOAuthToken:()=>'jeton-fictif'};
+  const properties={sheetId:t.sheet.getSheetId()};
+  let posts=0,available=false;
+  const response=obj=>({getResponseCode:()=>available?200:403,getContentText:()=>JSON.stringify(obj)});
+  t.context.UrlFetchApp={fetch(url,options){
+    if(!options.method)return response({sheets:[{properties}]});
+    posts++;
+    const p=JSON.parse(options.payload);
+    assert.deepEqual(p.requests[0].insertDimension.range,{sheetId:properties.sheetId,dimension:'ROWS',startIndex:2,endIndex:3});
+    assert.equal(p.requests.length,3);assert.equal(p.requests[1].updateCells.start.rowIndex,2);
+    assert.equal(p.requests[2].updateCells.start.rowIndex,3);
+    const inserted=p.requests[1].updateCells.rows[0].values,foot=p.requests[2].updateCells.rows[0].values;
+    assert.equal(foot[0].userEnteredValue.formulaValue,'=SUM(A2:A3)');
+    assert.equal(inserted.length,5);
+    t.grid.splice(2,0,[1,'Aspirant','PARIS','Léa','Exemple',...Array(11).fill('')]);
+    t.cellNotes.set('3,5',inserted[4].note);
+    foot[13]={formattedValue:'1000'};
+    for(const [i,col] of ['A','B'].entries())foot[14+i]={userEnteredValue:{formulaValue:lookup(4,col)}};
+    const rowData=[{values:inserted},{values:foot}];
+    return response({updatedSpreadsheet:{sheets:[{properties,data:[{rowData}]}]}});
+  }};
+  assert.equal(t.run(op,true).annualPublication,undefined);
+  available=true;t.grid[2][13]=999;
+  assert.equal(t.run(op).ok,false);
+  t.grid[2][13]=1000;
+  assert.equal(t.run(op,true).annualPublication,true);
+  assert.equal(t.run({...op,publishAnnual:false}).ok,false);assert.equal(posts,0);
+  assert.equal(t.run(op).ok,true);assert.equal(t.run(op).ok,true);
+  assert.equal(posts,1);assert.deepEqual(t.grid[1],other);assert.deepEqual(t.grid[3],total);
 });

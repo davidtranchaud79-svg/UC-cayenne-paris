@@ -87,6 +87,10 @@ function registryContacts_(book,op,dryRun) {
     }
     const result={ok:true,ids:{contactId:known},message:!patches.length?'Coordonnées déjà à jour dans le publipostage.':
       targets[1].hit?'Correction des coordonnées dans le listing et Contacts.':'Correction du listing sans créer de contact.'};
+    if(!targets[1].hit&&m.actif&&m.statut!=='Visiteur'){
+      result.incomplete=true;
+      result.message+=' Contact lié manquant. Vérifier la liaison M/Y avant de synchroniser.';
+    }
     if(dryRun||!patches.length)return result;
     // Refuser une modification concurrente, y compris un changement de formule
     // ou un nouveau doublon sur une ligne qui existait déjà au premier contrôle.
@@ -228,6 +232,10 @@ function registryContacts_(book,op,dryRun) {
       return stop('Partage privé du publipostage non vérifié. Contrôler le nom dans cette liste.');
     const result={ok:true,ids:{contactId:known},message:patches.length?
       (targets[1].hit?'Correction du nom dans le listing et Contacts.':'Correction du nom dans le listing sans créer de contact.'):'Identité déjà à jour dans le publipostage.'};
+    if(!targets[1].hit&&m.actif&&m.statut!=='Visiteur'){
+      result.incomplete=true;
+      result.message+=' Contact lié manquant. Vérifier la liaison M/Y avant de synchroniser.';
+    }
     if(dryRun||!patches.length)return result;
     // Recontrôler les deux lignes avant la première écriture, notamment après la vérification Drive.
     for(const t of targets){
@@ -254,7 +262,7 @@ function registryContacts_(book,op,dryRun) {
   if(recorded.length){
     const row=recorded[0].v;
     if(recorded.length!==1||regName_(row[2],row[3])!==name||(known&&str(row[1])!==known))return stop('Écriture en double ou mouvement incohérent dans le publipostage.');
-    return {ok:true,message:'Mouvement déjà inscrit au publipostage.',ids:{contactId:str(row[1])}};
+    if(!sync)return {ok:true,message:'Mouvement déjà inscrit au publipostage.',ids:{contactId:str(row[1])}};
   }
   function candidates(tab,index,last,first,id) {
     return tab.rows.filter(function(r){
@@ -297,18 +305,44 @@ function registryContacts_(book,op,dryRun) {
   if(rankChange){changes[2]=rank[0];changes[14]=rank[2];}
   if(!rec){changes[4]=m.prenom;changes[5]=m.nom;changes[13]=cid;}
   const columns={cayenne:3,province:6,metier:7,telephone:8,email:9,adresse:10,cp:11,ville:12};
+  const issues=[],held=new Set();
+  const linked={3:5,4:4,5:2,6:9,17:8,18:10,19:11,20:12,21:3,22:6,23:7};
+  const labels={cayenne:'cayenne',province:'province',metier:'métier',telephone:'téléphone',email:'e-mail',adresse:'adresse',cp:'code postal',ville:'ville'};
+  if(sync&&rec){
+    // Une synchronisation peut combler un vide, mais n'arbitre pas entre des
+    // données différentes du registre, du listing et du contact de facturation.
+    const phone=v=>str(v).replace(/[^0-9]/g,'').replace(/^(?:0033|33)(?=\d{9}$)/,'0').replace(/^([1-9]\d{8})$/,'0$1')||str(v);
+    for(const [key,col] of Object.entries(columns)){
+      const peer=Object.keys(linked).find(c=>linked[c]===col);
+      const normalize=key==='email'?email:key==='telephone'?phone:key==='cayenne'?regNorm_:str;
+      const values=[old[col-1],contact&&contact.v[peer-1],key==='cayenne'&&exit?'':m[key]];
+      if(new Set(values.filter(v=>str(v)).map(normalize)).size>1){
+        held.add(col);issues.push(labels[key]);
+      }
+    }
+    // Ne jamais réactiver ou masquer une adresse litigieuse via une formule
+    // conditionnelle, ni s'en servir pour créer un nouveau contact.
+    if(held.has(9)&&(str(old[0])!==(active?'1':'0')||active&&!contact))
+      return stop('E-mail contradictoire. Vérifier le listing et Contacts avant de modifier la diffusion.');
+  }
   Object.keys(columns).forEach(function(key){
+    if(held.has(columns[key]))return;
     if(!rec||(!exit&&((sync&&str(m[key]))||(!sync&&fields.includes(key))))||
       (key==='cayenne'&&(op.type==='Réintégration'||fields.includes('cayenne')))){
-      changes[columns[key]]=key==='cayenne'?str(m.cayenne||'Paris').toUpperCase():str(m[key]);
+      const current=str(old[columns[key]-1]);
+      changes[columns[key]]=sync&&current?current:key==='cayenne'?str(m.cayenne||'Paris').toUpperCase():str(m[key]);
     }
   });
   // Ne pas diffuser d'identités ni de coordonnées inédites à un dossier public.
   const discloses=!rec||[6,7,8,9,10,11,12].some(function(col){return str(changes[col])&&str(changes[col])!==str(old[col-1]);});
-  if(discloses&&!registryMailPrivate_(book))
-    return stop('Accès restreint au publipostage non vérifié. Réserver le classeur aux personnes nommées puis relancer, ou vérifier manuellement les coordonnées.');
-  if(changes[9]&&email(changes[9])!==email(old[8])&&(listing.rows.some(function(x){return x!==rec&&email(x.v[8])===email(changes[9]);})||
-    contacts.rows.some(function(x){return x!==contact&&email(x.v[5])===email(changes[9]);})))
+  if(discloses&&!registryMailPrivate_(book)){
+    if(!sync||!rec)return stop('Accès restreint au publipostage non vérifié. Réserver le classeur aux personnes nommées puis relancer, ou vérifier manuellement les coordonnées.');
+    for(const col of [6,7,8,9,10,11,12])if(str(changes[col])&&!str(old[col-1]))delete changes[col];
+    issues.push('partage privé non vérifié, coordonnées non ajoutées');
+  }
+  const targetMail=email(9 in changes?changes[9]:old[8]);
+  if(targetMail&&(targetMail!==email(old[8])||active&&(!contact||str(old[0])!=='1'))&&
+    (listing.rows.some(x=>x!==rec&&email(x.v[8])===targetMail)||contacts.rows.some(x=>x!==contact&&email(x.v[5])===targetMail)))
     return stop('Cette adresse email existe sur une autre fiche du publipostage.');
   const formulas=rec?listing.sheet.getRange(rec.row,1,1,14).getFormulas()[0]:[];
   if(Object.keys(changes).some(function(col){return formulas[col-1]&&str(old[col-1])!==str(changes[col]);}))
@@ -321,10 +355,11 @@ function registryContacts_(book,op,dryRun) {
   if((flags||active&&!contact)&&(archives.length>1||previous&&(str(previous.v[0])!==id||regName_(previous.v[1],previous.v[2])!==name)))
     return stop('Archive de publipostage ambiguë. Vérifier le matricule et le nom.');
   const lrow=rec?rec.row:(last?last.row:2), crow=contact?contact.row:contacts.rows.length+2;
-  const linked={3:5,4:4,5:2,6:9,17:8,18:10,19:11,20:12,21:3,22:6,23:7};
   const cf=contact?contacts.sheet.getRange(crow,1,1,26).getFormulas()[0]:[];
+  const adjustMail=flags&&(!sync||!held.has(9)&&(!active||!str(contact&&contact.v[5])));
   if(contact&&Object.keys(linked).some(function(col){
-    if(!(linked[col] in changes)&&!(col==='6'&&flags))return false;
+    if(col==='6'&&!adjustMail&&sync)return false;
+    if(!(linked[col] in changes)&&!(col==='6'&&adjustMail))return false;
     const f=cf[col-1];
     if(f){
       const target=String.fromCharCode(64+linked[col]);
@@ -332,7 +367,7 @@ function registryContacts_(book,op,dryRun) {
     }
     if(col==='6'&&flags)return false;
     if(col==='5'){if(rankChange)edits[5]=rank[1];}
-    else edits[col]=changes[linked[col]];
+    else if(!sync||!str(contact.v[col-1]))edits[col]=changes[linked[col]];
     return false;
   }))return stop('Une formule personnalisée de Contacts doit être vérifiée.');
   if(contact&&rankChange){
@@ -347,12 +382,26 @@ function registryContacts_(book,op,dryRun) {
   const result={ok:true,ids:{contactId:id},message:active?
     (contact?'Listing et contact lié. Factures conservées.':'Ajout en fin de Contacts sans renuméroter les autres fiches.') :
     (exit?'Désactivation du publipostage. Historique conservé.':'Visiteur hors publipostage. Fiche du listing conservée.')};
+  if(issues.length){
+    result.incomplete=true;
+    result.message='Écarts conservés dans le listing ou Contacts : '+issues.join(', ')+'. '+result.message;
+  }
   if(dryRun)return result;
   // Les scripts historiques du publipostage peuvent avoir déplacé des fiches pendant la lecture.
   if([listing,contacts,journal,archive].some(function(t){return t.sheet.getLastRow()!==t.rows.length+1;})||
       rec&&str(listing.sheet.getRange(lrow,13).getDisplayValue())!==id||
       contact&&str(contacts.sheet.getRange(crow,25).getDisplayValue())!==id)
     return stop('Le publipostage vient de changer. Relancer le mouvement.');
+  if(sync){
+    // La clé M/Y ne suffit pas si un éditeur a saisi une autre valeur entre-temps.
+    for(const [tab,hit,original] of [[listing,rec,formulas],[contacts,contact,cf]]){
+      if(!hit)continue;
+      const range=tab.sheet.getRange(hit.row,1,1,original.length);
+      if(range.getDisplayValues()[0].some((v,i)=>v!==hit.v[i])||
+         range.getFormulas()[0].some((f,i)=>f!==original[i]))
+        return stop('La fiche du publipostage vient de changer. Relancer la synchronisation.');
+    }
+  }
 
   // N’utiliser dans les formules que les positions calculées par le serveur.
   function lookup(col){return "XLOOKUP($Y"+crow+";'listing 2026'!$M$2:$M;'listing 2026'!$"+col+"$2:$"+col+';"")';}
@@ -371,7 +420,7 @@ function registryContacts_(book,op,dryRun) {
       regSafe_(m.situation||op.type),regSafe_(op.destination||''),marker].concat(history)]);
   }
   if(contact&&!active)contacts.sheet.getRange(crow,9).clearContent();
-  if(contact&&flags&&cf[5]!==mail)contacts.sheet.getRange(crow,6).setFormula(mail);
+  if(contact&&adjustMail&&cf[5]!==mail)contacts.sheet.getRange(crow,6).setFormula(mail);
   if(!rec){
     if(last){
       listing.sheet.insertRowsBefore(lrow,1);
@@ -407,7 +456,7 @@ function registryContacts_(book,op,dryRun) {
   const movement=admission||confirmation?'Nouvelle inscription':exit&&['Mutation','Démission','Décès'].includes(m.situation)?m.situation:
     active&&prior.actif===false?'Réintégration':rankChange&&prior.statut!==m.statut?'Changement de rang':'Modification coordonnées';
   const former=ranks[prior.statut];
-  journal.sheet.getRange(journal.rows.length+2,1,1,13).setValues([[date,cid,regSafe_(nom),regSafe_(prenom),movement,
+  if(!recorded.length)journal.sheet.getRange(journal.rows.length+2,1,1,13).setValues([[date,cid,regSafe_(nom),regSafe_(prenom),movement,
     former?former[1]:'',active?rank[1]:'',regSafe_(op.destination||''),marker+' '+op.type,
     op.type==='Annulation'?'Annulé':'Validé',new Date(),regSafe_(9 in changes?changes[9]:old[8]||''),'']]);
   return result;

@@ -17,12 +17,12 @@ function fixture(){
   const mail='test@example.invalid';
   return {
     dg:[['','DURAND','Noé','Aspirant','Actif','menuisier','0601020304',mail,'PARIS']],
-    external:[['1','Aspirant','Paris','Noe','DURAND','','menuisier','0601020304',mail,'','','','8']],
+    external:[['1','Aspirant','Paris','Noe','DURAND','','menuisier','0601020304',mail,'rue','75001','Paris','9']],
     listing:[['1','Aspirant','Paris','Noé','Durand','','menuisier','0601020304',mail,'rue','75001','Paris','9']],
     contacts:[['','','Durand','Noé','Aspirant',mail,'','','','','','','','','','','0601020304','rue','75001','Paris','Paris','','menuisier','','9']],
     young:[['J-1','Bâtiment','Durand','Noé','menuisier','Aspirant','','','','',mail,'0601020304','','SECRET','','','','']],
     links:[['J-1','9']],
-    presence:[['Durand','Noé','Aspirant','Paris',mail,'','Oui','SECRET','MEM-1','SECRET']],
+    presence:[['Durand','Noé','Aspirant','Paris',mail,'0601020304','Oui','SECRET','MEM-1','SECRET']],
     moves:[]
   };
 }
@@ -165,6 +165,99 @@ test('registre • le contrôle recalcule les écarts et ne modifie aucun regist
   assert.equal(m.revision,members[0].revision);
   for(const s of ['Écart de rang','Écart d’activité','E-mail différent','Identifiant permanent','Téléphone différent','Adresse, secteur'])assert.ok(m.issues.join(' ').includes(s));
   assert.equal(reg.regAudit_([m],fixture())[0].issues.length,0);
+});
+
+test('registre • les coordonnées manquantes et les liaisons sont signalées par onglet sans divulguer les valeurs',()=>{
+  const reg=server(),data=fixture(),{members}=reg.regSeed_(data);
+  data.external[0].splice(9,4,'','','','8');
+  data.presence[0][5]='';
+  data.contacts[0][24]='';
+  data.listing[0][8]='';
+  data.young[0][1]='';
+  data.dg[0][5]='';
+  const before=JSON.stringify([members,data]);
+  const [m]=reg.regAudit_(members,data),issues=m.issues.join(' ');
+  assert.match(issues,/Listing externe 2027 \(adresse, code postal, ville\)/);
+  assert.match(issues,/Téléphone absent dans Présences/);
+  assert.match(issues,/E-mail absent dans Listing du publipostage/);
+  assert.match(issues,/DG 2027 \(métier\)/);
+  assert.match(issues,/1er en ville \(secteur\)/);
+  assert.match(issues,/M du listing externe 2027 \(différent\)/);
+  assert.match(issues,/Y de Contacts \(absent\)/);
+  assert.doesNotMatch(issues,/0601020304|75001|@|menuisier|SECRET/);
+  assert.equal(JSON.stringify([members,data]),before);
+  assert.equal(reg.regAudit_(members,fixture())[0].issues.length,0);
+});
+
+test('registre • les valeurs différentes sont détaillées dans les deux listes annuelles et Contacts',()=>{
+  const reg=server(),data=fixture(),{members}=reg.regSeed_(data);
+  members[0].province='Parisien';
+  data.contacts[0][21]='Normand';
+  data.listing[0][5]=data.young[0][6]='Parisien';
+  data.dg[0].splice(5,3,'boulanger','0612345678','autre@example.invalid');
+  data.external[0].splice(5,7,'Angevin','peintre','0677777777','encore@example.invalid','chemin','49000','Angers');
+  const [m]=reg.regAudit_(members,data),issues=m.issues.join(' ');
+  assert.match(issues,/E-mail différent ou à vérifier dans DG 2027, Listing externe 2027/);
+  assert.match(issues,/Téléphone différent dans DG 2027, Listing externe 2027/);
+  assert.match(issues,/DG 2027 \(métier\)/);
+  assert.match(issues,/Listing externe 2027 \(adresse, code postal, ville, métier, province\)/);
+  assert.match(issues,/Contacts \(province\)/);
+  assert.equal(m.province,'Parisien');
+  assert.equal(m.telephone,'0601020304');
+  assert.equal(m.metier,'menuisier');
+  assert.doesNotMatch(issues,/49000|0677777777|@|Angevin|peintre/);
+});
+
+test('registre • les données de diffusion ne permettent ni fusion ni faux conflit d’identité',()=>{
+  const reg=server(),data=fixture();
+  for(const key of ['external','dg']){
+    const row=data[key][0].slice();
+    row[key==='external'?4:1]='Autre';
+    data[key].push(row);
+  }
+  const {members}=reg.regSeed_(data);
+  assert.equal(members.length,2);
+  const [m,other]=reg.regAudit_(members,data);
+  assert.equal(m.ambiguous,false);
+  assert.equal(other.ambiguous,false);
+  assert.equal(other.contactId,'');
+  for(const field of ['email','telephone','metier','adresse','cp','ville'])assert.equal(other[field],'');
+  assert.doesNotMatch([m,other].map(v=>v.issues.join(' ')).join(' '),/Même e-mail et téléphone|identifiant technique/);
+  const separate=fixture();
+  separate.external[0].splice(3,2,'DURAND','Noé');
+  assert.equal(reg.regSeed_(separate).members.length,2);
+});
+
+test('registre • le zéro initial français n’est rétabli que pour le contrôle et un zéro isolé reste absent',()=>{
+  const reg=server(),data=fixture(),{members}=reg.regSeed_(data);
+  data.external[0][7]=601020304;
+  data.dg[0][6]='0033 6 01 02 03 04';
+  data.contacts[0][16]='+33 6 01 02 03 04';
+  data.young[0][11]='6 01 02 03 04';
+  assert.equal(reg.regAudit_(members,data)[0].issues.length,0);
+  data.presence[0][5]='0';
+  assert.equal(reg.regSeed_(data).members[0].telephone,'6 01 02 03 04');
+  data.young[0][11]=data.listing[0][7]=data.contacts[0][16]=0;
+  assert.equal(reg.regSeed_(data).members[0].telephone,'');
+  data.external[0][7]='0';
+  assert.match(reg.regAudit_(members,data)[0].issues.join(' '),/Téléphone absent dans .*Listing externe 2027/);
+});
+
+test('registre • pas d’alerte de coordonnées hors périmètre ni pour un e-mail de connexion distinct et lié',()=>{
+  const reg=server(),data=fixture(),{members:[m]}=reg.regSeed_(data);
+  data.presence[0][4]='connexion@example.invalid';
+  m.separateEmail=true;
+  assert.equal(reg.regAudit_([m],data)[0].issues.length,0);
+  data.presence[0][8]='MEM-2';
+  assert.match(reg.regAudit_([m],data)[0].issues.join(' '),/E-mail différent/);
+  m.actif=false;m.situation='Mutation';m.jeune=false;
+  data.external[0].splice(5,8,'','','','','','','','');
+  data.dg[0][6]='0600000000';
+  data.young[0][4]='';
+  data.contacts[0][17]='';
+  const issues=reg.regAudit_([m],data)[0].issues.join(' ');
+  assert.match(issues,/Écart d’activité/);
+  assert.doesNotMatch(issues,/Téléphone|E-mail|Champs non renseignés|Adresse, secteur|M du listing externe/);
 });
 
 test('registre fusionné • la DG avec les prénoms complets reste associée sans masquer les écarts de rang',()=>{

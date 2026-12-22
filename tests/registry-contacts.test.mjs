@@ -76,6 +76,16 @@ function fixture(permissions=[{type:'user',role:'owner'}]){
   return {sheets,writes,l,c,j,a,run:(op,dry=false)=>context.registryContacts_(book,op,dry)};
 }
 
+test('Publipostage • ne pas créer un contact si le même e-mail existe sous un autre nom et un autre matricule',()=>{
+  const {run,c,writes}=fixture();
+  c[1][24]=92;c[1][2]='Autre';c[1][3]='Léa-Inès';
+  for(const dry of [true,false]){
+    const r=run(operation('Synchronisation'),dry);
+    assert.equal(r.ok,false);assert.match(r.message,/autre fiche/);
+  }
+  assert.deepEqual(writes,[]);
+});
+
 test('Publipostage • correction du nom et du prénom avec formules liées, relance et annulation',()=>{
   const {run,l,c,j,a,sheets,writes}=fixture(),op=operation('Identité',{nom:'Durand',prenom:'Anaïs'});
   const snapshot=structuredClone({l,c,j,a,formulas:sheets.Contacts.formulas});
@@ -228,6 +238,64 @@ test('Publipostage • la synchronisation conserve les coordonnées vides du reg
   assert.equal(l[1][7],'0123');assert.equal(l[1][1],'Compagnons');assert.equal(c[1][24],14);
 });
 
+test('Publipostage • une synchronisation conserve les divergences des deux fiches, y compris le destinataire, et applique le rang',()=>{
+  for (const change of [
+    f=>f.c[1][5]='autre@example.org',
+    f=>f.l[1][8]='autre@example.org',
+    f=>{f.c[1][5]='tiers@example.org';delete f.sheets.Contacts.formulas['2,6'];},
+    f=>{f.l[1][8]='';f.c[1][5]='tiers@example.org';delete f.sheets.Contacts.formulas['2,6'];}
+  ]){
+    const f=fixture();change(f);
+    const op=operation('Synchronisation',{statut:'Compagnon',telephone:'0123456789',province:'Touraine',ville:'Nice'});
+    const [mail,formula,listed]=[f.c[1][5],f.sheets.Contacts.formulas['2,6'],f.l[1][8]];
+    const history=structuredClone(f.c[1].slice(6,16));
+    const preview=f.run(op,true);
+    assert.ok(preview.ok&&preview.incomplete);assert.equal(f.writes.length,0);
+    assert.match(preview.message,/téléphone.*e-mail.*ville/);
+    const result=f.run(op);
+    assert.ok(result.ok&&result.incomplete);assert.equal(result.ids.contactId,'14');
+    assert.equal(f.c[1][5],mail);assert.equal(f.sheets.Contacts.formulas['2,6'],formula);
+    assert.equal(f.l[1][8],listed);assert.equal(f.l[1][7],m.telephone);
+    assert.equal(f.l[1][11],'Paris');assert.equal(f.c[1][19],'Paris');
+    assert.equal(f.l[1][5],'Touraine');assert.equal(f.c[1][21],'Touraine');
+    assert.equal(f.l[1][1],'Compagnons');assert.equal(f.c[1][23],5);
+    assert.deepEqual(f.c[1].slice(6,16),history);
+    const count=f.writes.length;
+    assert.ok(f.run(op).incomplete);assert.equal(f.writes.length,count);
+    assert.equal(f.j.length,2);
+  }
+});
+
+test('Publipostage • une synchronisation ne réactive pas un destinataire contradictoire',()=>{
+  for(const missing of [true,false]){
+    const f=fixture();
+    if(missing)f.c.pop();else f.l[1][0]=0;
+    f.l[1][8]='autre@example.org';
+    const result=f.run(operation('Synchronisation'));
+    assert.equal(result.ok,false);assert.match(result.message,/E-mail/);assert.equal(f.writes.length,0);
+  }
+});
+
+test('Publipostage • le rang est actualisé malgré le partage public sans divulguer ni altérer les coordonnées',()=>{
+  const f=fixture([{type:'user',role:'owner'},{type:'anyone',role:'reader'}]);
+  const sync=operation('Synchronisation',{statut:'Compagnon',adresse:'10 rue privée',email:'privé@example.org'});
+  const result=f.run(sync);
+  assert.ok(result.ok&&result.incomplete);assert.match(result.message,/partage privé/);
+  assert.equal(f.l[1][1],'Compagnons');assert.equal(f.l[1][9],'');assert.equal(f.c[1][17],'');
+  assert.equal(f.c[1][5],m.email);assert.equal(f.j[1][11],m.email);
+  assert.doesNotMatch(JSON.stringify([f.l,f.c,f.j,f.a]),/10 rue privée|privé@example/);
+});
+
+test('Publipostage • le contrôle final de synchronisation refuse une saisie concurrente sans changer de clé',()=>{
+  const f=fixture(),tab=f.sheets['listing 2026'],range=tab.getRange;
+  tab.getRange=(...args)=>{
+    if(args[0]===2&&args[1]===13)f.l[1][9]='Ajout entre deux lectures';
+    return range(...args);
+  };
+  const result=f.run(operation('Synchronisation',{adresse:'Adresse du registre'}));
+  assert.equal(result.ok,false);assert.match(result.message,/vient de changer/);assert.equal(f.writes.length,0);
+});
+
 test('Publipostage • le partage public ou inconnu bloque les nouvelles données, pas la mutation à dater',()=>{
   for (const permissions of [null,[],[{type:'user',role:'owner'},{type:'anyone',role:'reader'}]]){
     const f=fixture(permissions);
@@ -311,7 +379,8 @@ test('Publipostage • le listing lié accepte la correction sans recréer un co
   const {l,c,run,writes}=fixture();
   c.pop();
   const op=operation('Coordonnées',{email:'unique@example.org'});
-  assert.equal(run(op,true).ok,true);assert.equal(writes.length,0);
+  const preview=run(op,true);
+  assert.ok(preview.ok&&preview.incomplete);assert.match(preview.message,/Contact lié manquant/);assert.equal(writes.length,0);
   assert.equal(run(op).ok,true);assert.equal(run(op).ok,true);
   assert.deepEqual(writes,[['listing 2026',2,9]]);
   assert.equal(c.length,1);assert.equal(l[1][8],'unique@example.org');

@@ -205,12 +205,18 @@
       <section id="screen-member-management" class="screen" aria-label="Ajouter, modifier ou supprimer un membre">
         <div id="memberManagementLocked" class="empty"><strong>Gestion réservée au bureau</strong><p>Ouvrez l’espace bureau avec votre code pour ajouter un membre ou gérer son départ.</p></div>
         <div class="access-management" id="memberAccessPanel" hidden>
-          <div class="section-head"><div><h2>Ajouter et gérer les membres</h2><p>Accès au suivi des présences. Pour une admission ou un départ, utilisez le registre.</p><button class="btn secondary" type="button" data-go="registre" hidden>Registre des membres</button></div><button id="sendAllAccessCodes" class="btn" type="button" data-protected disabled><span data-icon="arrow"></span>Envoyer tous les codes d’accès</button></div>
+          <div class="section-head"><div><h2>Ajouter et gérer les membres</h2>
+            <p>Pour une admission, une mutation, un changement de rang ou un départ, utilisez le registre avec un compte personnel autorisé.</p>
+            <div class="access-actions">
+              <button id="registerAdmission" class="btn" type="button" data-access-module="registre" data-access-mode="manage" hidden>Admission au registre</button>
+              <button class="btn secondary" type="button" data-go="registre" hidden>Registre des membres</button>
+            </div>
+          </div><button id="sendAllAccessCodes" class="btn" type="button" data-protected disabled><span data-icon="arrow"></span>Envoyer tous les codes d’accès</button></div>
           <p class="small muted">Lorsqu’un code est créé ou remplacé, il est envoyé automatiquement au membre si son adresse email est valide. L’envoi global remplace uniquement les codes temporaires ; les mots de passe personnels déjà choisis sont conservés.</p>
           <div id="accessNotice" class="notice" role="status" hidden></div>
           <div id="bulkAccessSummary" class="notice" role="status" hidden></div>
           <div id="memberAccessLoadNotice" class="notice error" role="status" hidden><p id="memberAccessLoadMessage"></p><button id="retryMemberAccess" class="text-button" type="button">Réessayer le chargement de la liste</button></div>
-          <details id="newMemberDetails" class="member-create-panel"><summary>Ajouter un membre</summary><p class="small">La fiche est ajoutée aux listes de présence qui la concernent. Son code est envoyé automatiquement si une adresse email valide est renseignée ; sinon, vous pourrez le copier pour le transmettre.</p>
+          <details id="newMemberDetails" class="member-create-panel"><summary>Présences uniquement · créer un compte local</summary><p class="small">Cette fiche ne sera pas ajoutée au registre ni aux autres listings. Pour une admission, passez par le registre. Si le membre figure déjà dans la liste ci-dessous, créez son accès depuis sa fiche. Le code est envoyé automatiquement si l’adresse e-mail est valide.</p>
             <form id="newMemberForm" class="fields">
               <div class="field"><label for="newPrenom">Prénom</label><input id="newPrenom" autocapitalize="words" enterkeyhint="next" name="prenom" maxlength="200" required></div>
               <div class="field"><label for="newNom">Nom</label><input id="newNom" autocapitalize="words" enterkeyhint="next" name="nom" maxlength="200" required></div>
@@ -221,7 +227,8 @@
               <button class="btn" id="newMemberBtn" type="submit" data-protected>Créer le membre et envoyer son code</button>
             </form>
           </details>
-          <form id="memberEmailForm" class="panel panel-pad" hidden><h3 id="memberEmailTitle">Modifier le membre</h3><div class="fields">
+          <form id="memberEmailForm" class="panel panel-pad" hidden><h3 id="memberEmailTitle">Modifier le membre</h3>
+            <p class="small"><strong>Présences uniquement.</strong> Ces modifications ne sont pas transmises aux autres listings. Pour un changement de rang, de Cayenne ou un départ, utilisez le registre.</p><div class="fields">
               <div class="field"><label for="memberEditPrenom">Prénom</label><input id="memberEditPrenom" autocapitalize="words" enterkeyhint="next" maxlength="200" required></div>
               <div class="field"><label for="memberEditNom">Nom</label><input id="memberEditNom" autocapitalize="words" enterkeyhint="next" maxlength="200" required></div>
               <div class="field"><label for="memberEditStatut">Statut</label><select id="memberEditStatut"><option>Sociétaire</option><option>Aspirant</option><option>Compagnon</option></select></div>
@@ -245,7 +252,7 @@
             <p>Le code est affiché une seule fois. Un code perdu peut être remplacé ici.</p>
             <button id="copyMemberCode" class="btn secondary" type="button">Copier le code</button><button id="dismissMemberCode" class="text-button" type="button">Masquer</button>
           </div>
-          <div class="member-management-list-head"><h3>Choisir un membre</h3><p class="small">Modifiez sa fiche, désactivez ou réactivez son accès, ou préparez sa suppression.</p></div>
+          <div class="member-management-list-head"><h3>Choisir un membre</h3><p class="small">Les commandes « Présences uniquement » ne mettent pas à jour les autres listings. N’y enregistrez aucun mouvement.</p></div>
           <div class="toolbar"><div class="search-box"><span data-icon="search"></span><label class="sr-only" for="accessMemberSearch">Rechercher par nom, prénom ou email</label><input id="accessMemberSearch" type="search" placeholder="Nom, prénom ou email…"></div><label class="sr-only" for="accessMemberActivity">Filtrer les membres par activité</label><select id="accessMemberActivity"><option value="all">Tous les membres</option><option value="active">Actifs</option><option value="inactive">Inactifs</option></select><label class="sr-only" for="accessMemberCredentialFilter">Filtrer selon les accès</label><select id="accessMemberCredentialFilter" aria-label="État des accès"><option value="all">Tous les accès</option><option value="no_access">Sans accès</option><option value="temporary">Code temporaire</option><option value="password">Mot de passe personnel</option><option value="no_email">Email à corriger</option><option value="delivery_issue">Envoi à vérifier</option></select></div>
           <div class="panel panel-pad" style="margin-top:12px"><strong>État des accès membres</strong><p id="memberAccessSummary" class="small" role="status" aria-live="polite">À charger après connexion.</p><p class="small">Un email indiqué comme envoyé signifie que Gmail a accepté l’envoi, pas que le destinataire l’a reçu ou a activé son compte.</p></div>
           <p id="accessMemberCount" class="result-count" role="status"></p>
@@ -884,7 +891,9 @@
   function year(){return Number(document.getElementById('adminYear').value);}
   function openMemberCreation(){
     if(state.token&&!isBureauAdministrator())return;
-    if(state.accessBusy)return;showScreen('member-management');
+    if(state.accessBusy)return;
+    if(bureauCan('registre','manage')){showScreen('registre',null,'Admission');return;}
+    showScreen('member-management');
     if(!state.token){
       Ui.notice('adminNotice','Ouvrez l’espace bureau avec votre code pour ajouter un membre.');
       const access=document.getElementById('accessPanel');access.hidden=false;access.scrollIntoView({block:'start'});
@@ -895,6 +904,9 @@
     document.getElementById('newPrenom').focus({preventScroll:true});
   }
   document.getElementById('openNewMember').addEventListener('click',openMemberCreation);
+  document.getElementById('registerAdmission').addEventListener('click',()=>{
+    if(bureauCan('registre','manage'))openMemberCreation();
+  });
   document.getElementById('retryMemberAccess').addEventListener('click',loadMemberAccess);
   document.getElementById('accessMemberSearch').addEventListener('input',renderMemberAccess);
   document.getElementById('accessMemberActivity').addEventListener('change',renderMemberAccess);
@@ -1060,6 +1072,7 @@
     return false;
   }
   function renderMemberAccess(){
+    const registry=bureauCan('registre','manage');
     const query=Ui.normalize(document.getElementById('accessMemberSearch').value),
       activity=document.getElementById('accessMemberActivity').value,
       credential=document.getElementById('accessMemberCredentialFilter').value;
@@ -1083,7 +1096,16 @@
     document.getElementById('memberAccessList').innerHTML=members.length?members.map(m=>{
       const access=!m.hasCode?'Sans accès':m.hasPassword?'Mot de passe choisi':'Code temporaire actif',key=Ui.escape(m.key);
       const delivery=m.active===false?'<span class="pill neutral">Accès personnel désactivé</span>':!m.hasCode?'<span class="pill amber">Créez un accès pour permettre la connexion</span>':renderAccessDelivery_(m);
-      return '<div class="history-row"><div><strong>'+Ui.escape(m.prenom+' '+m.nom)+'</strong><p>'+Ui.escape(m.statut+' · '+m.cayenne+' · '+(m.active===false?'Membre inactif':access))+'</p>'+(m.email?'<p>'+Ui.escape(m.email)+'</p>':'')+'<div style="margin-top:7px">'+delivery+'</div></div><div class="access-actions"><button class="text-button" type="button" data-email-member="'+key+'">Modifier</button><button class="btn secondary" type="button" data-toggle-member="'+key+'">'+(m.active===false?'Réactiver':'Désactiver')+'</button><button class="text-button danger" type="button" data-delete-member="'+key+'">Supprimer</button>'+(m.active!==false?'<button class="btn secondary" type="button" data-member-key="'+key+'" data-access-action="'+(m.hasCode?'reset':'issue')+'">'+(m.hasCode?'Réinitialiser l’accès':(m.email?'Créer et envoyer l’accès':'Créer l’accès'))+'</button>':'')+(m.hasCode?'<button class="text-button" type="button" data-member-key="'+key+'" data-access-action="revoke">Révoquer l’accès</button>':'')+'</div></div>';
+      const shortcuts=registry&&m.key?
+        '<button class="btn" type="button" data-register-member="'+key+'" data-register-action="Fiche">Fiche et mouvements</button>'+
+        '<button class="btn secondary" type="button" data-register-member="'+key+'" data-register-action="Coordonnées">Coordonnées</button>':'';
+      const local='<details><summary>Présences uniquement</summary><p class="small">Ces actions ne modifient pas les autres listings. Pour un mouvement, utilisez le registre.</p>'+
+        '<button class="text-button" type="button" data-email-member="'+key+'">Modifier</button>'+
+        '<button class="btn secondary" type="button" data-toggle-member="'+key+'">'+(m.active===false?'Réactiver':'Désactiver')+'</button>'+
+        '<button class="text-button danger" type="button" data-delete-member="'+key+'">Supprimer</button></details>';
+      return '<div class="history-row"><div><strong>'+Ui.escape(m.prenom+' '+m.nom)+'</strong><p>'+Ui.escape(m.statut+' · '+m.cayenne+' · '+(m.active===false?'Membre inactif':access))+'</p>'+(m.email?'<p>'+Ui.escape(m.email)+'</p>':'')+'<div style="margin-top:7px">'+delivery+'</div></div><div class="access-actions">'+shortcuts+
+        (m.active!==false?'<button class="btn secondary" type="button" data-member-key="'+key+'" data-access-action="'+(m.hasCode?'reset':'issue')+'">'+(m.hasCode?'Réinitialiser l’accès':(m.email?'Créer et envoyer l’accès':'Créer l’accès'))+'</button>':'')+
+        (m.hasCode?'<button class="text-button" type="button" data-member-key="'+key+'" data-access-action="revoke">Révoquer l’accès</button>':'')+local+'</div></div>';
     }).join(''):Ui.empty(state.accessMembers.length?'Aucun membre ne correspond':'Aucun membre',state.accessMembers.length?'Modifiez votre recherche ou le filtre.':'Ajoutez le premier membre pour créer son accès.','users');
     syncMemberManagementControls();
     renderBulkAccessSummary_();

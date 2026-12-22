@@ -139,6 +139,8 @@ function registryPresence_(book,op,dryRun) {
       return field==='email'?normalizePasswordResetEmail_(value):regRole_(value);
     };
     if(member&&comparable(current)===comparable(next))continue;
+    if(member&&sync&&field!=='statut'&&current)
+      return refused('Écart dans Présences ('+column+'). Coordonnées conservées. Vérifier la fiche avec un administrateur.');
     if(member&&!sync&&current&&comparable(current)!==comparable(before[field])&&!(visitorAdmission&&field==='statut'))
       return refused('Écart préexistant dans Présences ('+column+'). Vérifier avant de synchroniser.');
     changes[column]=next;

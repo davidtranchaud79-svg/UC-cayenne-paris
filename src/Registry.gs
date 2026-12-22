@@ -81,7 +81,7 @@ function regData_(books){
   source('links','young','Liaison publipostage',1606318393,1,[[1,2]],{0:'ID jeune',1:'N Mat listing'});
   source('dg','dg','listing 2027 dg',188426246,6,[[2,11]],{1:'Nom',2:'Prénom',4:'Situation 2027'});
   source('moves','dg','Mouvements',506151768,6,[[2,6],[9,3]],{1:'Nom',2:'Prénom',3:'Mouvement'});
-  source('external','external','listing 2026',1769495468,1,[[1,5],[9,1],[13,1]],{0:'Actif (1/0)',3:'Prénom',4:'Nom'});
+  source('external','external','listing 2026',1769495468,1,[[1,13]],{0:'Actif (1/0)',3:'Prénom',4:'Nom'});
   return data;
 }
 // Seuls les classeurs techniques créés par ce projet sont admissibles.
@@ -278,8 +278,9 @@ function regMaintenance_(){
     if(!regGet_('ready')){regInit_();return;}
     const book=regMain_(),journal=regJournal_(book);
     regDailySave_(journal,false);
-    const data=regData_(regBooks_());
+    const books=regBooks_(),data=regData_(books);
     if(data.missing.length)throw new Error('Une source est indisponible.');
+    regNumbersStatus_(books);
     regProjection_(book,regAudit_(journal.members,data));
     regSet_('checked',new Date().toISOString());
     regSet_('problem','');
@@ -290,7 +291,7 @@ function regClock_(){
 }
 function regEnsure_(){
   const now=Date.now();
-  if(regGet_('ready')&&Number(regGet_('next'))>now)return regGet_('clock')==='1'?'Ready':'Manual';
+  if(regGet_('ready')&&regGet_('numberInstall')==='1'&&Number(regGet_('next'))>now)return regGet_('clock')==='1'?'Ready':'Manual';
   if(Number(regGet_('tryAfter'))>now)return 'Waiting';
   const lock=LockService.getScriptLock();
   if(!lock.tryLock(150))return 'Waiting';
@@ -303,6 +304,15 @@ function regEnsure_(){
       if(!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='regClock_'))
         ScriptApp.newTrigger('regClock_').timeBased().atHour(3).everyDays(1).inTimezone('Europe/Paris').create();
       regSet_('clock','1');regSet_('next',now+86400000);
+      // Au premier déploiement, initialiser les deux colonnes dérivées par
+      // le même traitement que le contrôle quotidien, hors requête web.
+      if(regGet_('numberInstall')!=='1'){
+        try{
+          if(!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='regFirstNumbers_'))
+            ScriptApp.newTrigger('regFirstNumbers_').timeBased().after(60000).create();
+        }catch(_){/* Le contrôle quotidien et celui du gestionnaire restent disponibles. */}
+        regSet_('numberInstall','1');
+      }
     }catch(_){regSet_('clock','0');regSet_('next',now+3600000);}
     return regGet_('clock')==='1'?'Ready':'Manual';
   }catch(error){
@@ -375,15 +385,65 @@ function regProtectedKeys_(members){
   });
   return set;
 }
-function getMemberRegistry(token,focusKey){
+// Deux suggestions privées du Bureau. Aucun identifiant source dans le navigateur.
+// Le nom, le lien et la clé de la source doivent désigner une seule fiche.
+// Les propositions ne font jamais partie des écritures ou de la maintenance.
+function regPrepared_(members,history,rules){
+  const drafts=[];
+  for(const [field,signature] of rules||[
+    ['youngId','61c9673cc43b3c03b3c134cfb7481426d2c0d4b802c1cdc167171a0a99d51782'],
+    ['presenceKey','120d262dd4cfe64b8757612fee3d3d3fcb6bf0ddd534b16e338675a839aa350f']
+  ]){
+    const hits=members.filter(m=>m[field]&&m.contactId&&
+      accessHash_(['uc.draft.2027',regName_(m.nom,m.prenom),m[field],m.contactId].join('/'))===signature);
+    if(hits.length!==1)continue;
+    const m=hits[0],entry=field==='youngId';
+    if(m.ambiguous||members.some(x=>x!==m&&(x[field]===m[field]||x.contactId===m.contactId||
+        regName_(x.nom,x.prenom)===regName_(m.nom,m.prenom))))continue;
+    if(history.some(e=>!e.legacy&&e.memberId===m.id&&
+        (entry?['Confirmation','Réintégration','Changement de rang','Mutation','Démission','Décès']:['Mutation']).includes(e.type)))continue;
+    if(entry&&!m.actif&&['À confirmer','Inactif'].includes(m.situation)){
+      drafts.push({id:m.id,type:m.situation==='À confirmer'?'Confirmation':'Réintégration',
+        statut:'Sociétaire',secteur:m.secteur||'Métiers de bouche'});
+    }else if(!entry&&((m.actif&&regNorm_(m.cayenne)==='PARIS')||
+        (!m.actif&&m.situation==='Mutation à dater'&&regNorm_(m.cayenne)==='RENNES'))){
+      drafts.push({id:m.id,type:'Mutation',destination:'Rennes'});
+    }
+  }
+  return drafts;
+}
+// Les références dérivées sont indépendantes du journal des mouvements.
+// Le contrôle reste consultable si le tableur annuel n’est pas accessible.
+function regFirstNumbers_(){
+  return accessLocked_(function(){
+    if(!regGet_('ready'))return;
+    regOpen_();
+    regNumbersStatus_(regBooks_());
+  });
+}
+function regNumbersStatus_(books){
+  let notice;
+  try{
+    const r=regRefreshNumbers_(books);
+    notice='Listing 2027 · '+r.linked+' liaisons vérifiées, '+r.unresolved+' à contrôler dans Contacts.';
+  }catch(_){notice='Liaison des numéros du listing 2027 à vérifier. Relancez le contrôle des listes.';}
+  regSet_('numberStatus',notice);
+  return notice;
+}
+function getMemberRegistry(token,focusKey,checkNumbers){
   regAuth_(token,'read');
   return accessLocked_(function(){
     const session=regAuth_(token,'read'),canWrite=session.administrator===true||session.modules.registre==='manage';
     const book=regOpen_(),journal=regJournal_(book),notices=[],canMerge=regMayMerge_(session);
-    let members=journal.members,mergeIndex=null,directoryId='';
+    let members=journal.members,mergeIndex=null,directoryId='',drafts=[];
     try{
-      const data=regData_(regBooks_());
-      if(!data.missing.length)members=regAudit_(members,data);
+      const books=regBooks_(),data=regData_(books);
+      if(!data.missing.length){
+        members=regAudit_(members,data);
+        if(canWrite)drafts=regPrepared_(members,journal.history);
+      }
+      if(canWrite&&checkNumbers===true)regNumbersStatus_(books);
+      if(canWrite&&regGet_('numberStatus'))notices.push(regGet_('numberStatus'));
       if(canWrite&&focusKey&&typeof focusKey==='object')directoryId=regDirectoryFocus_(session,focusKey,members,data);
       if(!data.missing.length&&canMerge)mergeIndex=regMergeIndex_(members,data);
       if(data.missing.length)notices.push('Sources non contrôlées • '+data.missing.join(', '));
@@ -410,6 +470,6 @@ function getMemberRegistry(token,focusKey){
     if(regGet_('clock')!=='1')notices.push('Planification automatique à contrôler.');
     if(regGet_('problem'))notices.push(regGet_('problem'));
     if(!regGet_('saved')||Date.now()-regDate_(regGet_('saved')).getTime()>40*3600000)notices.push('Sauvegarde quotidienne à vérifier.');
-    return {members:visible,history:history,checkedAt:new Date().toISOString(),backup:regGet_('saved'),canWrite:canWrite,canMerge:canMerge,mergeAvailable:!!mergeIndex,focusId:focusId,notice:notices.join(' ')};
+    return {members:visible,drafts:drafts,history:history,checkedAt:new Date().toISOString(),backup:regGet_('saved'),canWrite:canWrite,canMerge:canMerge,mergeAvailable:!!mergeIndex,focusId:focusId,notice:notices.join(' ')};
   });
 }

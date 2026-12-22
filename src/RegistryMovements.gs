@@ -103,6 +103,7 @@ function regPlan_(input,journal,actor,nonce){
   after.issues=[];
   return {op:{id:nonce,memberId:after.id,type:type,date:date,actor:actor,reason:reason,destination:destination,
     nom:after.nom,prenom:after.prenom,before:before,after:after,fields:fields,results:[],pending:true,
+    logDG:!!(add||rank||exit||review||restore||undo&&last.event.logDG),
     reverses:undo?last.event.id:'',contactEdit:contactEdit,legacy:false},retry:false};
 }
 function regHandlers_(){
@@ -146,17 +147,24 @@ function regGuardDelegation_(op,session){
       throw new Error('Cette fiche est liée à un accès Bureau. Seul un administrateur peut la modifier.');
   }
 }
-function regTarget_(k,book,op,dryRun,session,publishExisting){
+function regTarget_(k,book,op,dryRun,session,publishExisting,publishAnnual){
   const fallback='Mise à jour à vérifier dans le classeur. Contrôlez les droits et la structure, puis relancez.';
   let r;
   if(!book)r={ok:false,message:'Classeur indisponible. Contrôler son accès et sa référence.'};
   else try{
     // Le contexte temporaire provient de la session vérifiée, jamais du journal ni du formulaire.
     r=regHandlers_()[k](book,Object.assign({},op,{delegated:session.administrator!==true,actorKey:session.key,
+      publishAnnual:!dryRun&&(k==='dg'||k==='external')&&publishAnnual===true,
       publishExisting:k==='contacts'&&regContactEdit_(op)&&!dryRun&&publishExisting===true}),dryRun);
     if(!dryRun)SpreadsheetApp.flush();
+    if(k==='dg'&&r&&r.ok&&!r.incomplete&&op.logDG===true){
+      const log=regDGLog_(book,op,dryRun);
+      r={...r,ok:log.ok===true,message:r.message+' '+log.message};
+      if(!dryRun)SpreadsheetApp.flush();
+    }
   }catch(_){r={ok:false,message:fallback};}
-  const out={key:k,label:REG_NAMES_[k],ok:!!r&&r.ok===true,message:clean_(r&&r.message||fallback).slice(0,370)};
+  const out={key:k,label:REG_NAMES_[k],ok:!!r&&r.ok===true&&r.incomplete!==true,message:clean_(r&&r.message||fallback).slice(0,370)};
+  if(dryRun&&['dg','external'].includes(k)&&r&&r.annualPublication===true)out.annualPublication=true;
   if(dryRun&&k==='contacts'&&r&&r.publication===true)out.publication=true;
   if(!dryRun&&k==='dg'&&r&&typeof r.dgProof==='string'&&/^(?:[a-f0-9]{64})?$/.test(r.dgProof)){
     if(r.dgProof)op.after.dgProof=r.dgProof;
@@ -184,14 +192,17 @@ function regPreflight_(plan,books,session){
   const op=plan.op,results=regTargets_(plan).map(k=>regTarget_(k,books[k],op,true,session));
   const impacts=results.filter(r=>r.ok).map(r=>r.label+' · '+r.message);
   const warnings=results.filter(r=>!r.ok).map(r=>r.label+' · '+r.message);
-  if(op.type==='Synchronisation')warnings.push('La fiche du registre sert de référence pour les champs non vides. Les écarts existants peuvent être remplacés.');
+  if(op.type==='Synchronisation')warnings.push('Vérifiez les écarts de rang et d’activité. Les coordonnées divergentes sont conservées et signalées.');
   if(!op.after.actif&&!regIdentityEdit_(op)&&!regContactEdit_(op))warnings.push('Les autorisations supprimées ne seront pas rétablies par une annulation.');
   const blocked=results.some(r=>r.key==='presence'&&!r.ok);
   const shown=op.after;
   const prior=regIdentityEdit_(op)?op.before.prenom+' '+op.before.nom+' → ':'';
   const summary=(plan.retry?'Relance du mouvement • ':'')+op.type+' · '+prior+shown.prenom+' '+shown.nom+
     ' · '+shown.statut+' · '+shown.situation+' · '+shown.cayenne;
-  return {summary:summary,impacts:impacts,warnings:warnings,blocked:blocked,publication:results.some(r=>r.publication===true)};
+  const view={summary:summary,impacts:impacts,warnings:warnings,blocked:blocked,publication:results.some(r=>r.publication===true)};
+  const targets=results.filter(r=>r.annualPublication).map(r=>r.key);
+  if(targets.length)view.annualTargets=targets;
+  return view;
 }
 function regApproval_(plan,preview,token){
   return accessHash_(JSON.stringify([token,plan.retry,plan.op,preview]));
@@ -253,6 +264,7 @@ function applyRegistryMovement(payload,token){
       throw new Error('Confirmez la correction du matricule de liaison avant de fusionner les fiches.');
     // L’accord ne concerne que les valeurs déjà publiées vues dans cet aperçu.
     // Ni le journal ni une relance ne peuvent réutiliser cette décision.
+    plan.annualTargets=payload.publishAnnual===true&&Array.isArray(preview.annualTargets)?preview.annualTargets:[];
     plan.publishExisting=preview.publication===true&&payload.publishExisting===true;
     return regCommitPlan_(plan,journal,book,books,session,key);
   });
@@ -274,7 +286,7 @@ function regCommitPlan_(plan,journal,book,books,session,approvalKey){
     // Rendre l’intention durable avant toute écriture externe, puis consigner chaque résultat.
     regWriteEvent_(sheet,row,op);
     for(const k of targets){
-      const result=merge?regMergeTarget_(k,books[k],op,false,session):regTarget_(k,books[k],op,false,session,plan.publishExisting);
+      const result=merge?regMergeTarget_(k,books[k],op,false,session):regTarget_(k,books[k],op,false,session,plan.publishExisting,(plan.annualTargets||[]).includes(k));
       op.results=op.results.filter(r=>r.key!==k).concat([result]);
       regWriteEvent_(sheet,row,op);
       if((k==='presence'||merge&&op.relink&&k==='contacts')&&!result.ok)break;
@@ -282,6 +294,7 @@ function regCommitPlan_(plan,journal,book,books,session,approvalKey){
     op.pending=op.results.length!==Object.keys(REG_NAMES_).length||merge&&op.results.some(r=>!r.ok);
     regWriteEvent_(sheet,row,op);
     const partial=regCanRetry_(op);
+    if(targets.some(k=>k==='contacts'||k==='external'))regNumbersStatus_(books);
     try{
       const data=regData_(books);
       regProjection_(book,regAudit_(regJournal_(book).members,data));

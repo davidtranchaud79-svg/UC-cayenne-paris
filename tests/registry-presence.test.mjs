@@ -168,8 +168,13 @@ test('Présences · conserver les données locales non concernées, ne jamais ef
   assert.equal(run(movement('Coordonnées',{email:'neuf@example.test'})).ok,false);
   assert.equal(run(movement('Synchronisation',{email:'',telephone:''})).ok,true);
   assert.equal(grid[3][4],'local@example.test');assert.equal(grid[3][5],'0600000000');
-  assert.equal(run(movement('Synchronisation',{})).ok,true);
-  assert.equal(grid[3][4],profile.email);assert.equal(grid[3][5],profile.telephone);
+  for(const dry of [true,false]){
+    assert.equal(run(movement('Synchronisation',{}),dry).ok,false);
+    assert.equal(grid[3][4],'local@example.test');assert.equal(grid[3][5],'0600000000');
+  }
+  grid[3][4]=profile.email;
+  assert.equal(run(movement('Synchronisation',{})).ok,false);
+  assert.equal(grid[3][5],'0600000000');
 });
 
 test('Présences · doublons, identité incompatible ou saisie de formule bloqués, sorties absentes et visiteurs sans création',()=>{
