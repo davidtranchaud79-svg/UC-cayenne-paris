@@ -25,7 +25,7 @@ function bureauModuleCatalog_() {
     {id:'caisse_jourj',label:'Caisse Express et Jour J',group:'Applications séparées',modes:['open'],external:true}
   ].map(function(item) {
     return Object.assign({},item,{description:item.external ?
-      'Autorise le raccourci dans le portail. Les autorisations de cette application séparée restent applicables, y compris par lien direct.' :
+      'Le profil personnel transmet ce choix au registre privé. L’application contrôle ses propres autorisations.' :
       'Autorisation vérifiée par le serveur pour les données et les actions de ce module.'});
   });
 }
@@ -211,6 +211,7 @@ function bureauMemberHasPrivilegedAccess_(key) {
   return bureauProfileGrant_(key).enabled||youthGrant_(key).enabled;
 }
 function deleteBureauAccessForMember_(key) {
+  if(typeof droitsRetirer_==='function')droitsRetirer_(key);
   const props=PropertiesService.getScriptProperties(),code=bureauPersonalCodeRecord_(key);
   if(bureauIsEnrolled_(key))props.setProperty(bureauEnrollmentProperty_(key),'1');
   bureauCancelInvitationForMember_(key);
@@ -229,7 +230,7 @@ function listBureauAccessProfiles(token) {
 }
 function saveBureauAccessProfile(payload,token) {
   const work=accessLocked_(function(){
-    assertAdmin_(token);ensureAuditSchema_();payload=payload||{};
+    const actor=assertAdmin_(token);ensureAuditSchema_();payload=payload||{};
     const key=clean_(payload.key),member=bureauFindMember_(key);bureauRequireProfileVersion_(member,payload.version);
     if(payload.sendInvitation!=null&&typeof payload.sendInvitation!=='boolean')throw new Error('Choix d’invitation invalide.');
     const previousGrants=bureauGrantFingerprint_(key);
@@ -244,8 +245,12 @@ function saveBureauAccessProfile(payload,token) {
     if(!bureau.enabled||!bureau.administrator)assertBureauAdministratorRetained_(key,'demote');
     const record={v:1,enabled:bureau.enabled,administrator:bureau.enabled&&bureau.administrator,
       modules:bureau.enabled?modules:{},revision:Utilities.getUuid()};
-    PropertiesService.getScriptProperties().setProperty(bureauProfileProperty_(key),JSON.stringify(record));
-    saveYouthGrant_(key,youth.enabled,youth.enabled?youth.rights:[]);
+    const saveProfile=function(){
+      PropertiesService.getScriptProperties().setProperty(bureauProfileProperty_(key),JSON.stringify(record));
+      saveYouthGrant_(key,youth.enabled,youth.enabled?youth.rights:[]);
+    };
+    if(typeof droitsEnregistrer_==='function')droitsEnregistrer_(key,member,'profil',actor,saveProfile);
+    else saveProfile();
     if(previousGrants!==bureauGrantFingerprint_(key))bureauCancelInvitationForMember_(key);
     let prepared=null;
     if(payload.sendInvitation===true){
@@ -319,7 +324,7 @@ function getBureauLaunchTarget(id,token) {
   }
   const targets=bureauLaunchTargets_();
   if(!Object.prototype.hasOwnProperty.call(targets,id))throw new Error('Application introuvable.');
-  return {url:targets[id],external:true,notice:'Cette application conserve ses propres autorisations. Le portail autorise uniquement son ouverture depuis vos raccourcis.'};
+  return {url:targets[id],external:true,notice:'Les applications vérifient leurs propres autorisations et, une fois reliées, celles du registre privé.'};
 }
 function bureauLaunchTargets_(){
   return {

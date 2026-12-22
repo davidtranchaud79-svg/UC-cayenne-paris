@@ -174,9 +174,11 @@ function registryPresence_(book,op,dryRun) {
     else if(removeYouth){
       // Les droits indépendants du Bureau des compagnons sont conservés.
       bureauCancelInvitationForMember_(key);
-      saveYouthGrant_(key,false,[]);
+      if(typeof droitsEnregistrer_==='function')droitsEnregistrer_(key,member,'sortieJeunes',null,()=>saveYouthGrant_(key,false,[]));
+      else saveYouthGrant_(key,false,[]);
     }
     if(mailChange&&!restore){
+      if(typeof droitsRetirer_==='function')droitsRetirer_(key);
       bureauCancelInvitationForMember_(key);
       aliases.forEach(prunePasswordResetTokens_);
     }

@@ -493,6 +493,7 @@ function updateMemberProfile(payload, token) {
     const bureauEmailChanged = changes.Email.toLowerCase() !== clean_(m.Email).toLowerCase();
     if (bureauEmailChanged) assertBureauAdministratorRetained_(memberKey_(m), 'change-email');
     if (changes.Actif === 'Non') assertBureauAdministratorRetained_(memberKey_(m), 'deactivate');
+    if ((bureauEmailChanged||changes.Actif==='Non')&&typeof droitsRetirer_==='function')droitsRetirer_(memberKey_(m));
     queueFollowup_(calendarRows_().map(function(e) { return e.ID_Evenement; }));
     writeRecord_(UC_APP.sheets.membres, table.rowNumbers[index], changes);
     if (bureauEmailChanged) bureauCancelInvitationForMember_(memberKey_(m), 'cancelled');

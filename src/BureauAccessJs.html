@@ -71,7 +71,7 @@ function renderYouthCashHelp(root,profile){
   root.hidden=!profile||!isBureauAdministrator();
   if(root.hidden)return;
   const note=document.createElement('p');
-  note.textContent='La case affiche les boutons de caisse sur le profil personnel. Pour ajouter ou retirer l’accès Google, utilisez le compte propriétaire de la caisse. L’ajout peut donner un accès éditeur au tableur.';
+  note.textContent='L’enregistrement du profil transmet les droits sans partager le tableur. Pour retirer la caisse des jeunes, décochez-la dans les deux Bureaux. Compte Google à utiliser';
   const email=document.createElement('strong');
   email.textContent=String(profile.email||'').trim()||'Adresse e-mail non renseignée';
   email.style.cssText='display:block;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;margin:8px 0';
@@ -86,7 +86,7 @@ function renderYouthCashHelp(root,profile){
   const link=document.createElement('a');
   link.dataset.youthCashAccess='';link.href=url;link.target='_blank';link.rel='noopener noreferrer';
   link.className='btn secondary compact';link.style.cssText='min-height:44px;max-width:100%;white-space:normal;text-align:center';
-  link.textContent='Autoriser ou retirer un compte Google';
+  link.textContent='Consulter les anciens accès de la caisse';
   link.addEventListener('click',event=>{
     if(!link.isConnected||link.closest('[hidden]')||link.href!==youthCashAccessUrl())event.preventDefault();
   });
@@ -197,7 +197,7 @@ function selectBureauAccessPerson(key){
     const label=document.createElement('label');label.htmlFor='access-module-'+item.id;label.textContent=item.label||item.id;
     const select=document.createElement('select');select.id=label.htmlFor;select.dataset.accessModuleChoice=item.id;
     const none=document.createElement('option');none.value='';none.textContent='Aucun accès';select.appendChild(none);
-    const labels={read:'Consulter',manage:'Gérer',open:'Ouvrir le raccourci'};
+    const labels={read:'Consulter',manage:'Gérer',open:'Autoriser l’ouverture'};
     if(item.id==='fusion_registre')labels.manage='Autoriser';
     (item.modes||[]).filter(mode=>Object.prototype.hasOwnProperty.call(labels,mode)).forEach(mode=>{const option=document.createElement('option');option.value=mode;option.textContent=labels[mode];select.appendChild(option);});
     select.value=profile.bureau?.modules?.[item.id]||'';row.appendChild(label);row.appendChild(select);
@@ -212,7 +212,7 @@ function selectBureauAccessPerson(key){
       note.id='bureauMergeHelp';select.setAttribute('aria-describedby',note.id);
       row.appendChild(note);
     }
-    if(item.external){const note=document.createElement('small');note.textContent='Application séparée · autorisation propre à vérifier';row.appendChild(note);}modules.appendChild(row);
+    if(item.external){const note=document.createElement('small');note.textContent=['caisse_jeunes','premier_en_ville'].includes(item.id)?'Accès synchronisé à l’enregistrement du profil, sans partage du tableur.':'Choix enregistré dans le registre privé. Contrôle propre au module à vérifier.';row.appendChild(note);}modules.appendChild(row);
   });
   document.getElementById('bureauAccessIssueCode').textContent=profile.hasBureauCode?'Remplacer le code personnel':'Créer un code personnel';
   document.getElementById('bureauAccessRevokeCode').hidden=!profile.hasBureauCode&&!profile.hasBureauPassword;

@@ -335,3 +335,53 @@ test('fusion nominative · la consultation suffit, le retrait s’applique immé
   assert.throws(()=>f.ctx.assertBureauAccess_(token,'fusion_registre','manage'),/non autorisé/);
   assert.equal(f.sent.length,0);
 });
+
+function fixtureDroits(){
+  const f=fixture(),admin=f.admin(),rows=[["Identifiant membre (empreinte)","Compte Google","Autorisations des applications","Enregistré le (UTC)"]];
+  let broken=false;
+  const sh={getLastRow:()=>rows.length,getSheetId:()=>724318922,getRange:(line,col,n,w)=>({
+    getValues:()=>rows.slice(line-1,line-1+n).map(v=>v.slice()),
+    clearContent:()=>{rows.splice(line-1,1);},
+    setValues:values=>{if(broken){broken=false;throw Error('Échec simulé');}rows[line-1]=values[0].slice();}
+  })};
+  f.ctx.getSpreadsheet_=()=>({getId:()=>'source'});
+  f.ctx.integrationRegistry_=()=>({getParent:()=>({getId:()=>'prive',getSheetByName:n=>n==='ACCES_APPLICATIONS'?sh:null})});
+  f.ctx.SpreadsheetApp={flush:()=>{}};
+  f.ctx.mailAddressValid_=s=>s.includes('@');
+  vm.runInContext(read('DroitsApplications.gs'),f.ctx);
+  const grant=(modules={},youth=[])=>f.save('MEM-OP',{modules},{enabled:!!youth.length,rights:youth},admin.token);
+  return {...f,grant,rows,flags:()=>JSON.parse(rows[1][2]),breakNext:()=>{broken=true;}};
+}
+test('registre privé · application nominative au prochain enregistrement uniquement',()=>{
+  const f=fixtureDroits();
+  assert.equal(f.rows.length,1);
+  f.grant({premier_en_ville:'open',inventaire:'open'});
+  assert.equal(f.flags().premier_en_ville,true);
+  assert.equal(f.flags().inventaire,true);
+  assert.equal(f.flags().comptabilite,false);
+  assert.equal(f.rows[1][1],'camille@example.test');
+  f.grant({});
+  assert.equal(f.rows.length,2);
+  assert.equal(f.flags().premier_en_ville,false);
+  assert.equal(f.sent.length,0);
+});
+test('registre privé · cumul des deux Bureaux et retrait de la personne',()=>{
+  const f=fixtureDroits();
+  f.grant({caisse_jeunes:'open'},['caisse_jeunes']);assert.ok(f.flags().caisse_jeunes);
+  f.grant({},['caisse_jeunes']);assert.ok(f.flags().caisse_jeunes);
+  f.grant({caisse_jeunes:'open'});assert.ok(f.flags().caisse_jeunes);
+  f.ctx.deleteBureauAccessForMember_('MEM-OP');
+  assert.equal(f.flags().caisse_jeunes,false);
+});
+test('registre privé · compte commun, adresse dupliquée et indisponibilité du registre',()=>{
+  const f=fixtureDroits();
+  assert.throws(()=>f.save('MEM-OP'),/personnel/);
+  f.grant({quittances:'open'});
+  f.breakNext();
+  assert.throws(()=>f.grant({comptabilite:'open'}),/enregistrés/);
+  assert.ok(f.flags().quittances);
+  assert.ok(f.profile('MEM-OP').bureau.modules.quittances);
+  f.members.push({...f.members[1],ID_Membre:'nouveau-test'});
+  assert.throws(()=>f.grant({comptabilite:'open'}),/unique/);
+  assert.equal(f.flags().comptabilite,false);
+});

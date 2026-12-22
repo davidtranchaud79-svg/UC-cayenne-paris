@@ -448,10 +448,11 @@ function listYouthProfiles(token) {
 }
 function saveYouthProfile(payload, token) {
   return accessLocked_(function(){
-    assertAdmin_(token);ensureAuditSchema_();payload=payload||{};
+    const actor=assertAdmin_(token);ensureAuditSchema_();payload=payload||{};
     const key=clean_(payload.key),member=getRowsAsObjects_(UC_APP.sheets.membres).find(function(m){return memberKey_(m)===key;});
     if(!member||!isActive_(member.Actif)||!youthMemberAllowed_(member))throw new Error('Profil jeune introuvable ou non éligible.');
-    const previousGrants=bureauGrantFingerprint_(key),grant=saveYouthGrant_(key,payload.enabled===true,Array.isArray(payload.rights)?payload.rights:[]);
+    const previousGrants=bureauGrantFingerprint_(key),saveYouth=()=>saveYouthGrant_(key,payload.enabled===true,Array.isArray(payload.rights)?payload.rights:[]);
+    const grant=typeof droitsEnregistrer_==='function'?droitsEnregistrer_(key,member,'jeunesse',actor,saveYouth):saveYouth();
     if(previousGrants!==bureauGrantFingerprint_(key))bureauCancelInvitationForMember_(key);
     return {ok:true,profile:Object.assign(memberProfile_(member),{key:key,enabled:grant.enabled,rights:grant.rights,hasAccess:bureauMemberAccessForBureau_(member)||!!bureauPersonalCodeRecord_(key)||bureauPasswordUsable_(member)}),
       message:grant.enabled?'Profil Bureau des jeunes activé pour '+clean_(member.Prenom+' '+member.Nom)+'.':'Profil Bureau des jeunes désactivé.'};
