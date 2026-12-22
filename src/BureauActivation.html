@@ -33,6 +33,12 @@
     <h1 id="bureauActivationTitle">Créer mon accès Bureau</h1>
     <p id="bureauActivationIntro">Vérification de votre invitation…</p>
     <div id="bureauActivationStatus" class="notice" role="status" aria-live="polite" hidden></div>
+    <section id="inviteRecovery" hidden>
+      <label for="inviteCopy">Lien personnel reçu par e-mail</label>
+      <p class="small" id="inviteHelp">Dans le dernier mail d’invitation, faites un clic droit ou un appui long sur le bouton d’activation, puis choisissez « Copier le lien ». Collez-le ici sans le partager.</p>
+      <input id="inviteCopy" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="4096" aria-describedby="inviteHelp" placeholder="Collez votre lien ici" style="-webkit-text-security:disc">
+      <button class="btn" type="button" id="checkCopy" style="margin-top:16px">Vérifier mon invitation</button>
+    </section>
     <form id="bureauActivationForm" hidden>
       <div class="rights"><p id="bureauActivationRights"></p><p class="small">Les fonctions disponibles sont celles attribuées par votre administrateur.</p></div>
       <fieldset id="bureauActivationFields">
@@ -91,7 +97,7 @@
     function hidePasswords(){for(const id of ['bureauActivationPassword','bureauActivationConfirmation'])$(id).type='password';$('bureauActivationShowPassword').setAttribute('aria-pressed','false');$('bureauActivationShowPassword').textContent='Afficher les mots de passe';}
     function clearPasswords(){for(const id of ['bureauActivationPassword','bureauActivationConfirmation'])$(id).value='';hidePasswords();}
     function setBusy(value){busy=value;fields.disabled=value;submit.disabled=value;submit.setAttribute('aria-busy',String(value));submit.textContent=value?(resetMode?'Enregistrement du nouveau mot de passe…':'Création de votre accès…'):idleButton;}
-    function invalid(message){invitation='';ready=false;form.hidden=true;clearPasswords();$('bureauActivationIntro').textContent=resetMode?'Ce lien ne permet pas de réinitialiser votre mot de passe.':'Cette invitation ne permet pas de créer votre accès.';$('bureauActivationSupport').hidden=false;notice(message||(resetMode?'Ouvrez le lien complet reçu dans votre email de réinitialisation.':'Ouvrez le lien complet reçu dans votre email d’invitation.'));}
+    function invalid(message){showRecovery();invitation='';ready=false;form.hidden=true;clearPasswords();$('bureauActivationIntro').textContent=resetMode?'Ce lien ne permet pas de réinitialiser votre mot de passe.':'Cette invitation ne permet pas de créer votre accès.';$('bureauActivationSupport').hidden=false;notice(message||(resetMode?'Ouvrez le lien complet reçu dans votre email de réinitialisation.':'Ouvrez le lien complet reçu dans votre email d’invitation.'));}
     $('bureauActivationShowPassword').addEventListener('click',function(){const show=$('bureauActivationPassword').type==='password';for(const id of ['bureauActivationPassword','bureauActivationConfirmation'])$(id).type=show?'text':'password';this.setAttribute('aria-pressed',String(show));this.textContent=show?'Masquer les mots de passe':'Afficher les mots de passe';});
     form.addEventListener('submit',function(event){
       event.preventDefault();if(!ready||busy||!invitation)return;
@@ -113,11 +119,37 @@
       });
       if(resetMode)runner.completeBureauPasswordReset(invitation,email,password,confirmation);else runner.completeBureauInvitation(invitation,email,password,confirmation);
     });
+    function showRecovery(){
+      if(resetMode)return;
+      $('inviteRecovery').hidden=false;
+      $('bureauActivationIntro').textContent='Si le lien du mail ne s’ouvre pas, vérifiez votre invitation ici.';
+    }
+    function checkCopy(){
+      if(resetMode||ready||busy||$('inviteRecovery').hidden)return;
+      const copy=$('inviteCopy').value.trim();
+      $('inviteCopy').value='';
+      let fragment='';
+      try{
+        const link=new URL(copy);
+        if(link.origin==='https://script.google.com' && /^\/macros\/(?:u\/\d+\/)?s\/AKfy[\w-]+\/exec$/.test(link.pathname)
+          && link.searchParams.get('page')==='activation-bureau' && /^#invite=[a-f0-9]{64}$/i.test(link.hash))fragment=link.hash;
+      }catch(_){}
+      if(!fragment){notice('Lien incomplet. Copiez le lien du bouton dans le mail original, avec la partie qui commence par #invite=.');return;}
+      $('inviteRecovery').hidden=true;
+      $('bureauActivationSupport').hidden=true;
+      $('bureauActivationIntro').textContent='Vérification de votre invitation…';
+      notice('');
+      readInvitation({hash:fragment});
+    }
+    $('checkCopy').addEventListener('click',checkCopy);
+    $('inviteCopy').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();checkCopy();}});
+    window.addEventListener('pagehide',function(){$('inviteCopy').value='';});
     function readInvitation(location){
       const request=++epoch;
       let raw='';try{const fragment=String(location&&location.hash||'').replace(/^#/,'');if(fragment.length>200)throw Error();const values=new URLSearchParams(fragment).getAll(resetMode?'reset':'invite');if(values.length===1)raw=values[0];}catch(_){}
       // L’invitation reste seulement en mémoire pendant ce formulaire, jamais dans le stockage local.
       try{if(google.script.history&&google.script.history.replace)google.script.history.replace({}, {page:resetMode?'mot-de-passe-bureau':'activation-bureau'}, '');}catch(_){}
+      if(!raw&&!resetMode){showRecovery();return;}
       if(!/^[a-f0-9]{64}$/i.test(raw)){invalid();return;}
       invitation=raw;
       const runner=google.script.run.withSuccessHandler(function(info){
