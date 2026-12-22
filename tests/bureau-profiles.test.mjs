@@ -350,7 +350,7 @@ function fixtureDroits(){
   f.ctx.mailAddressValid_=s=>s.includes('@');
   vm.runInContext(read('DroitsApplications.gs'),f.ctx);
   const grant=(modules={},youth=[])=>f.save('MEM-OP',{modules},{enabled:!!youth.length,rights:youth},admin.token);
-  return {...f,grant,rows,flags:()=>JSON.parse(rows[1][2]),breakNext:()=>{broken=true;}};
+  return {...f,adminInfo:admin,sh,grant,rows,flags:()=>JSON.parse(rows[1][2]),breakNext:()=>{broken=true;}};
 }
 test('registre privé · application nominative au prochain enregistrement uniquement',()=>{
   const f=fixtureDroits();
@@ -384,4 +384,26 @@ test('registre privé · compte commun, adresse dupliquée et indisponibilité d
   f.members.push({...f.members[1],ID_Membre:'nouveau-test'});
   assert.throws(()=>f.grant({comptabilite:'open'}),/unique/);
   assert.equal(f.flags().comptabilite,false);
+});
+
+test('Bureau · passage privé pour les réservations limité au profil enregistré',()=>{
+  const f=fixtureDroits(),base=f.ctx.bureauLaunchTargets_().reservations;
+  const journal=[['Empreinte du passage','Application','Profil','Expiration (ms)','Version des droits']];
+  const log={getSheetId:()=>1648287352,getLastRow:()=>journal.length,getRange:(line,col,n,w)=>({
+    getValues:()=>journal.slice(line-1,line-1+n).map(r=>r.slice(col-1,col-1+w)),
+    setValues:rows=>{journal[line-1]=rows[0];}
+  })};
+  f.sh.getParent=()=>({getSheetByName:n=>n==='PASSAGES_BUREAU'?log:null});
+  const launch=t=>f.ctx.getBureauLaunchTarget('reservations',t).url;
+  assert.equal(launch(f.adminInfo.token),base);
+  assert.equal(launch(f.shared),base);
+  f.grant({reservations:'open'});
+  const token=f.ctx.loginBureau(f.issue('MEM-OP',f.adminInfo.token).code).token;
+  const url=launch(token);assert.ok(url.startsWith(base+'#bureau='));
+  const ticket=url.split('#bureau=')[1];assert.match(ticket,/^[a-f0-9]{64}$/);
+  assert.equal(journal[1][0],f.ctx.accessHash_(ticket));assert.equal(journal[1][1],'reservations');
+  assert.equal(journal[1][2],f.rows[1][0]);assert.equal(journal[1][4],f.ctx.accessHash_(JSON.stringify(f.rows[1])));
+  assert.ok(journal[1][3]>Date.now());assert.ok(!JSON.stringify(journal).includes(ticket));
+  journal[1][3]=Date.now()-1;assert.notEqual(launch(token),url);assert.equal(journal.length,2);
+  f.grant({});assert.throws(()=>launch(token),/non autorisé/);
 });

@@ -316,7 +316,11 @@ function setBureauAccessPolicy(payload,token) {
   });
 }
 function getBureauLaunchTarget(id,token) {
-  assertBureauAccess_(token,clean_(id),'open');
+  const actor=assertBureauAccess_(token,clean_(id),'open');
+  if(id==='reservations'&&actor.personal&&!actor.test){
+    const ticket=passageReservations_(actor);
+    return {url:bureauLaunchTargets_().reservations+(ticket?'#bureau='+ticket:''),external:true};
+  }
   if(id==='caisse_jourj'){
     const base=bureauCashDeployment_();
     if(!base)throw new Error('Adresse de la caisse indisponible dans le registre privé.');

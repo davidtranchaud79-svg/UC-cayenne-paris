@@ -77,3 +77,29 @@ function droitsEnregistrer_(key,member,mode,session,action){
   }
 }
 function droitsRetirer_(key){droitsPreparer_(key,null,'retrait',null)();}
+
+function passageReservations_(session){
+  if(session.personal!==true || session.test || !session.key)return '';
+  return accessLocked_(function(){
+    const table=droitsTable_(), count=table.getLastRow(), id=accessHash_('droits-v1:'+session.key);
+    if(count<2)return '';
+    const records=table.getRange(2,1,count-1,4).getValues().filter(r=>r[0]===id);
+    if(!records.length)return '';
+    if(records.length!==1)throw Error('Profil à vérifier.');
+    const row=records[0],flags=JSON.parse(row[2]);
+    if(!Object.prototype.hasOwnProperty.call(flags,'reservations'))return '';
+    if(flags.reservations!==true || bureauNormalizeEmail_(bureauFindMember_(session.key).Email)!==row[1])
+      throw Error('Accès aux réservations non autorisé.');
+    const log=table.getParent().getSheetByName('PASSAGES_BUREAU');
+    if(!log||log.getSheetId()!==1648287352||log.getRange(1,1,1,5).getValues()[0].join('|')!=='Empreinte du passage|Application|Profil|Expiration (ms)|Version des droits')throw Error('Registre des passages indisponible.');
+    const now=Date.now(), n=log.getLastRow()-1;
+    const free=n?log.getRange(2,4,n,1).getValues().findIndex(r=>Number(r[0])<=now):-1;
+    const target=2+(free<0?n:free);
+    if(target>301)throw Error('Trop de demandes simultanées. Réessayez dans une minute.');
+    const ticket=(Utilities.getUuid()+Utilities.getUuid()).replace(/-/g,'');
+    const version=accessHash_(JSON.stringify(row));
+    log.getRange(target,1,1,5).setValues([[accessHash_(ticket),'reservations',id,now+90000,version]]);
+    SpreadsheetApp.flush();
+    return ticket;
+  });
+}

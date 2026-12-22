@@ -212,7 +212,7 @@ function selectBureauAccessPerson(key){
       note.id='bureauMergeHelp';select.setAttribute('aria-describedby',note.id);
       row.appendChild(note);
     }
-    if(item.external){const note=document.createElement('small');note.textContent=['caisse_jeunes','premier_en_ville'].includes(item.id)?'Accès synchronisé à l’enregistrement du profil, sans partage du tableur.':'Choix enregistré dans le registre privé. Contrôle propre au module à vérifier.';row.appendChild(note);}modules.appendChild(row);
+    if(item.external){const note=document.createElement('small');note.textContent=['caisse_jeunes','premier_en_ville','reservations'].includes(item.id)?'Accès synchronisé à l’enregistrement du profil, sans partage du tableur.':'Choix enregistré dans le registre privé. Contrôle propre au module à vérifier.';row.appendChild(note);}modules.appendChild(row);
   });
   document.getElementById('bureauAccessIssueCode').textContent=profile.hasBureauCode?'Remplacer le code personnel':'Créer un code personnel';
   document.getElementById('bureauAccessRevokeCode').hidden=!profile.hasBureauCode&&!profile.hasBureauPassword;
@@ -390,6 +390,18 @@ document.body.addEventListener('click',event=>{
     event.preventDefault();
     Ui.notice('adminNotice','Lien indisponible pour cette session. Reconnectez-vous pour actualiser vos accès.');
     return;
+  }
+  if(link.dataset.bureauLaunch==='reservations' && state.bureauAuth?.personal===true){
+    event.preventDefault();
+    const token=state.token, session=state.session, target=window.open('about:blank','_blank');
+    if(!target){Ui.notice('adminNotice','Autorisez l’ouverture d’un nouvel onglet pour accéder aux réservations.');return;}
+    target.opener=null;
+    const failed=()=>{target.close();if(session===state.session)Ui.notice('adminNotice','Impossible d’ouvrir les réservations. Vérifiez vos droits ou reconnectez-vous.');};
+    google.script.run.withFailureHandler(failed).withSuccessHandler(result=>{
+      if(session!==state.session || token!==state.token || !result || typeof result.url!=='string' ||
+          !(result.url===url || (result.url.startsWith(url+'#bureau=')&&/^[a-f0-9]{64}$/.test(result.url.slice(url.length+8))))){failed();return;}
+      if(!target.closed)target.location.replace(result.url);
+    }).getBureauLaunchTarget('reservations',token);
   }
 });
 </script>
