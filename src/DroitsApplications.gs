@@ -78,7 +78,7 @@ function droitsEnregistrer_(key,member,mode,session,action){
 }
 function droitsRetirer_(key){droitsPreparer_(key,null,'retrait',null)();}
 
-function passageReservations_(session){
+function passageReservations_(session,verification){
   if(session.personal!==true || session.test || !session.key)return '';
   return accessLocked_(function(){
     const table=droitsTable_(), count=table.getLastRow(), id=accessHash_('droits-v1:'+session.key);
@@ -90,6 +90,7 @@ function passageReservations_(session){
     if(!Object.prototype.hasOwnProperty.call(flags,'reservations'))return '';
     if(flags.reservations!==true || bureauNormalizeEmail_(bureauFindMember_(session.key).Email)!==row[1])
       throw Error('Accès aux réservations non autorisé.');
+    if(verification===true)return true;
     const log=table.getParent().getSheetByName('PASSAGES_BUREAU');
     if(!log||log.getSheetId()!==1648287352||log.getRange(1,1,1,5).getValues()[0].join('|')!=='Empreinte du passage|Application|Profil|Expiration (ms)|Version des droits')throw Error('Registre des passages indisponible.');
     const now=Date.now(), n=log.getLastRow()-1;

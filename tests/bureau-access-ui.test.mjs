@@ -589,3 +589,20 @@ test('Administration des accès · la fusion se choisit séparément de la gesti
   a.change('bureauAccessAdministrator',true);assert.equal(fusion().disabled,true);
   assert.match(a.doc.getElementById('bureauMergeHelp').textContent,/administrateur personnel/);
 });
+
+test('Compte nominatif · ouverture des réservations par passage sur la seule adresse approuvée',t=>{
+ const base='https://script.google.com/macros/s/CHAMBRES/exec?view=admin';
+ const ticket='#bureau='+'a'.repeat(64);
+ for(const url of [base+ticket,base+'#bureau=refuse','https://example.test/'+ticket]){
+   const login={token:'TEST-MEMBRE',personal:true,passageReservations:true,administrator:false,key:'MEM-ONE',modules:{reservations:'open'},launchTargets:{reservations:base}};
+   const a=fixture({login,getBureauLaunchTarget:()=>({url})});t.after(()=>a.dom.window.close());
+   a.login();
+   const link=a.doc.querySelector('[data-bureau-launch="reservations"]');
+   let destination='',closed=false;
+   a.dom.window.open=()=>({opener:null,location:{replace:x=>{destination=x;}},close:()=>{closed=true;}});
+   link.click();a.flush();
+   assert.equal(destination,url===base+ticket?url:'');assert.equal(closed,url!==base+ticket);
+   assert.equal(link.href,base);
+   assert.deepEqual(Array.from(a.calls.find(e=>e.method==='getBureauLaunchTarget').args),['reservations','TEST-MEMBRE']);
+ }
+});

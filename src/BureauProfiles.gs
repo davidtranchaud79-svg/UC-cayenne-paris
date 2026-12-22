@@ -151,6 +151,10 @@ function getBureauSessionInfo(token){
   const session=assertBureauSession_(token),info=bureauPublicSession_(session);
   const targets=bureauLaunchTargets_();
   info.launchTargets={};
+  if(session.personal && !session.test && (session.administrator||session.modules.reservations==='open') && typeof passageReservations_==='function'){
+    try{info.passageReservations=passageReservations_(session,true)===true;}
+    catch(_){info.passageReservations=true;} // Contrôle lors du clic si la lecture a échoué.
+  }
   Object.keys(targets).forEach(function(id){
     if(session.administrator||session.modules[id]==='open')info.launchTargets[id]=targets[id];
   });

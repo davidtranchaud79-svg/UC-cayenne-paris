@@ -399,6 +399,7 @@ test('Bureau · passage privé pour les réservations limité au profil enregist
   assert.equal(launch(f.shared),base);
   f.grant({reservations:'open'});
   const token=f.ctx.loginBureau(f.issue('MEM-OP',f.adminInfo.token).code).token;
+  assert.equal(f.ctx.getBureauSessionInfo(token).passageReservations,true);assert.equal(journal.length,1);
   const url=launch(token);assert.ok(url.startsWith(base+'#bureau='));
   const ticket=url.split('#bureau=')[1];assert.match(ticket,/^[a-f0-9]{64}$/);
   assert.equal(journal[1][0],f.ctx.accessHash_(ticket));assert.equal(journal[1][1],'reservations');

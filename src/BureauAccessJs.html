@@ -391,7 +391,7 @@ document.body.addEventListener('click',event=>{
     Ui.notice('adminNotice','Lien indisponible pour cette session. Reconnectez-vous pour actualiser vos accès.');
     return;
   }
-  if(link.dataset.bureauLaunch==='reservations' && state.bureauAuth?.personal===true){
+  if(link.dataset.bureauLaunch==='reservations' && state.bureauAuth?.personal===true && state.bureauAuth.passageReservations===true){
     event.preventDefault();
     const token=state.token, session=state.session, target=window.open('about:blank','_blank');
     if(!target){Ui.notice('adminNotice','Autorisez l’ouverture d’un nouvel onglet pour accéder aux réservations.');return;}
