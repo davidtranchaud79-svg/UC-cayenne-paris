@@ -162,7 +162,7 @@ test('profil sans droit : le lien HTML est bloqué avant la navigation',()=>{
 
 test('toutes les cartes ouvrent leur écran ou leur lien final et les liens privés sont effacés au verrouillage',()=>{
  const base='https://script.google.com/macros/s/SALES/exec';
- const launchTargets={caisse_express:base+'?page=caisse',caisse_jourj:base+'?page=jourj',acces_caisse:base+'?page=acces'};
+ const launchTargets={caisse_express:base+'?page=caisse',caisse_jourj:base+'?page=jourj',acces_caisse:base+'?page=acces',mouvements:base+'?page=mouvements'};
  const a=fixture({login:{token:'ADMIN-TEST',personal:true,administrator:true,youthEnabled:true,modules:{},launchTargets}});
  const q=s=>a.doc.querySelector(s);
  assert.equal(q('.bureau-nav').hidden,true);

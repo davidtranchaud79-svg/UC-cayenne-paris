@@ -25,7 +25,7 @@ function bureauModuleCatalog_() {
     {id:'caisse_jourj',label:'Caisse Express et Jour J',group:'Applications séparées',modes:['open'],external:true}
   ].map(function(item) {
     return Object.assign({},item,{description:item.external ?
-      'Le profil personnel transmet ce choix au registre privé. L’application contrôle ses propres autorisations.' :
+      'L’application vérifie ses propres autorisations à chaque opération en tenant compte du profil enregistré.' :
       'Autorisation vérifiée par le serveur pour les données et les actions de ce module.'});
   });
 }
@@ -162,9 +162,10 @@ function getBureauSessionInfo(token){
   if(session.administrator && !session.test) {
     info.launchTargets.acces_caisse_jeunes=targets.caisse_jeunes.replace('?page=mouvements','?page=acces');
   }
-  if(session.administrator||session.modules.caisse_jourj==='open'){
+  if(session.administrator||session.modules.mouvements==='open'||session.modules.caisse_jourj==='open'){
     const base=bureauCashDeployment_();
-    if(base){
+    if(base&&(session.administrator||session.modules.mouvements==='open'))info.launchTargets.mouvements=base+'?page=mouvements';
+    if(base&&(session.administrator||session.modules.caisse_jourj==='open')){
       info.launchTargets.caisse_jourj=base+'?page=jourj';
       info.launchTargets.caisse_express=base+'?page=caisse';
       if(session.administrator)info.launchTargets.acces_caisse=base+'?page=acces';
@@ -325,6 +326,10 @@ function getBureauLaunchTarget(id,token) {
     const ticket=passageReservations_(actor);
     return {url:bureauLaunchTargets_().reservations+(ticket?'#bureau='+ticket:''),external:true};
   }
+  if(id==='mouvements'){
+    const base=bureauCashDeployment_();
+    if(base)return {url:base+'?page=mouvements',external:true};
+  }
   if(id==='caisse_jourj'){
     const base=bureauCashDeployment_();
     if(!base)throw new Error('Adresse de la caisse indisponible dans le registre privé.');
@@ -332,7 +337,7 @@ function getBureauLaunchTarget(id,token) {
   }
   const targets=bureauLaunchTargets_();
   if(!Object.prototype.hasOwnProperty.call(targets,id))throw new Error('Application introuvable.');
-  return {url:targets[id],external:true,notice:'Les applications vérifient leurs propres autorisations et, une fois reliées, celles du registre privé.'};
+  return {url:targets[id],external:true,notice:'Les applications vérifient leurs propres autorisations à partir des profils enregistrés dans le registre privé.'};
 }
 function bureauLaunchTargets_(){
   return {

@@ -212,7 +212,7 @@ function selectBureauAccessPerson(key){
       note.id='bureauMergeHelp';select.setAttribute('aria-describedby',note.id);
       row.appendChild(note);
     }
-    if(item.external){const note=document.createElement('small');note.textContent=['caisse_jeunes','premier_en_ville','reservations'].includes(item.id)?'Accès synchronisé à l’enregistrement du profil, sans partage du tableur.':'Choix enregistré dans le registre privé. Contrôle propre au module à vérifier.';row.appendChild(note);}modules.appendChild(row);
+    if(item.external){const note=document.createElement('small');note.textContent='Accès synchronisé à l’enregistrement du profil, sans partage du tableur.';row.appendChild(note);}modules.appendChild(row);
   });
   document.getElementById('bureauAccessIssueCode').textContent=profile.hasBureauCode?'Remplacer le code personnel':'Créer un code personnel';
   document.getElementById('bureauAccessRevokeCode').hidden=!profile.hasBureauCode&&!profile.hasBureauPassword;

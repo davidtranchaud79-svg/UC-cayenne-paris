@@ -408,3 +408,19 @@ test('Bureau · passage privé pour les réservations limité au profil enregist
   journal[1][3]=Date.now()-1;assert.notEqual(launch(token),url);assert.equal(journal.length,2);
   f.grant({});assert.throws(()=>launch(token),/non autorisé/);
 });
+
+test('Mouvements · accès distinct de la caisse et de Jour J sur le service commun',()=>{
+  const f=fixtureDroits(),base='https://script.google.com/macros/s/TEST_SALES/exec';
+  f.ctx.bureauCashDeployment_=()=>base;
+  f.grant({mouvements:'open'});
+  const token=f.ctx.loginBureau(f.issue('MEM-OP',f.adminInfo.token).code).token;
+  const links=f.ctx.getBureauSessionInfo(token).launchTargets;
+  assert.equal(links.mouvements,base+'?page=mouvements');
+  assert.equal(links.caisse_jourj,undefined);assert.equal(links.caisse_express,undefined);
+  assert.equal(f.flags().mouvements,true);assert.equal(f.flags().caisse_jourj,false);
+  assert.equal(f.ctx.getBureauLaunchTarget('mouvements',token).url,links.mouvements);
+  f.grant({caisse_jourj:'open'});
+  assert.equal(f.ctx.getBureauSessionInfo(token).launchTargets.mouvements,undefined);
+  assert.throws(()=>f.ctx.getBureauLaunchTarget('mouvements',token),/non autorisé/);
+  assert.equal(f.flags().mouvements,false);assert.equal(f.flags().caisse_jourj,true);
+});
