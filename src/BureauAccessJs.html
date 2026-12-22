@@ -71,7 +71,7 @@ function renderYouthCashHelp(root,profile){
   root.hidden=!profile||!isBureauAdministrator();
   if(root.hidden)return;
   const note=document.createElement('p');
-  note.textContent='L’enregistrement du profil transmet les droits sans partager le tableur. Pour retirer la caisse des jeunes, décochez-la dans les deux Bureaux. Compte Google à utiliser';
+  note.textContent='Le profil donne accès à la caisse sans ajouter d’éditeur au tableur. Seul le propriétaire gère les anciens partages Drive. Pour retirer la caisse des jeunes, décochez-la dans les deux Bureaux. Compte Google à utiliser';
   const email=document.createElement('strong');
   email.textContent=String(profile.email||'').trim()||'Adresse e-mail non renseignée';
   email.style.cssText='display:block;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;margin:8px 0';
