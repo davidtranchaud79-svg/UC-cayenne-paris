@@ -16,6 +16,11 @@
           <p id="bureauAccessEmpty" class="empty-state">Choisissez une personne dans la liste pour consulter ou modifier ses accès.</p>
           <form id="bureauAccessEditor" class="access-admin-editor" hidden>
             <div class="section-head"><div><h3 id="bureauAccessName"></h3><p id="bureauAccessIdentity" class="small"></p></div><span id="bureauAccessMemberState" class="pill neutral"></span></div>
+            <div class="access-admin-external-note" id="bureauApplicationAccountBox" hidden>
+              <label for="bureauApplicationAccount">Compte Google des applications</label>
+              <select id="bureauApplicationAccount" disabled></select>
+              <p class="small">Les applications utiliseront le compte choisi. L’autre compte perdra les droits de ce profil dès l’enregistrement. L’adresse de contact et les invitations Bureau resteront inchangées.</p>
+            </div>
             <p id="bureauAccessCredentialStatus" class="small"></p>
             <fieldset><legend>Bureau principal</legend>
               <label class="remember-choice"><input id="bureauAccessEnabled" type="checkbox"><span>Autoriser l’accès au Bureau principal</span></label>

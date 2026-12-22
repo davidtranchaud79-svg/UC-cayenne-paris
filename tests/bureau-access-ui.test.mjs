@@ -606,3 +606,15 @@ test('Compte nominatif · ouverture des réservations par passage sur la seule a
    assert.deepEqual(Array.from(a.calls.find(e=>e.method==='getBureauLaunchTarget').args),['reservations','TEST-MEMBRE']);
  }
 });
+
+test('Droits · choix explicite entre deux comptes connus sans changement de contact',t=>{
+ const comptesGoogle={fiche:'a@example.test',autre:'b@example.test',choix:''};
+ const a=fixture({login:cashAdminLogin,profiles:[{...profile('MEM-ONE','Camille'),comptesGoogle}]});
+ t.after(()=>a.dom.window.close());a.login();a.openAdmin();a.select('MEM-ONE');
+ const q=id=>a.doc.getElementById(id);
+ assert.equal(q('bureauApplicationAccountBox').hidden,false);assert.equal(q('bureauAccessSave').disabled,true);
+ q('bureauApplicationAccount').value='autre';q('bureauApplicationAccount').dispatchEvent(new a.dom.window.Event('change',{bubbles:true}));assert.equal(q('bureauAccessSave').disabled,false);
+ a.submit('bureauAccessEditor');a.flush();
+ assert.equal(a.calls.find(e=>e.method==='saveBureauAccessProfile').args[0].compteApplications,'autre');
+ q('lockSession').click();a.flush();assert.equal(q('bureauApplicationAccount').options.length,0);
+});

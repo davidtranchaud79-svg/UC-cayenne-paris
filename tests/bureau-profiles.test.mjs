@@ -338,19 +338,21 @@ test('fusion nominative · la consultation suffit, le retrait s’applique immé
 
 function fixtureDroits(){
   const f=fixture(),admin=f.admin(),rows=[["Identifiant membre (empreinte)","Compte Google","Autorisations des applications","Enregistré le (UTC)"]];
+  const pairs=[["Identifiant membre (empreinte)","Adresse de la fiche","Autre compte Google","Choix initial"]];
+  const identites={getLastRow:()=>pairs.length,getSheetId:()=>1850326711,getRange:()=>({getValues:()=>pairs.slice()})};
   let broken=false;
   const sh={getLastRow:()=>rows.length,getSheetId:()=>724318922,getRange:(line,col,n,w)=>({
     getValues:()=>rows.slice(line-1,line-1+n).map(v=>v.slice()),
-    clearContent:()=>{rows.splice(line-1,1);},
-    setValues:values=>{if(broken){broken=false;throw Error('Échec simulé');}rows[line-1]=values[0].slice();}
+    clearContent:()=>{rows.splice(line-1,n);},
+    setValues:values=>{if(broken){broken=false;throw Error('Échec simulé');}values.forEach((v,i)=>{rows[line-1+i]=v.slice();});}
   })};
   f.ctx.getSpreadsheet_=()=>({getId:()=>'source'});
-  f.ctx.integrationRegistry_=()=>({getParent:()=>({getId:()=>'prive',getSheetByName:n=>n==='ACCES_APPLICATIONS'?sh:null})});
+  f.ctx.integrationRegistry_=()=>({getParent:()=>({getId:()=>'prive',getSheetByName:n=>n==='ACCES_APPLICATIONS'?sh:n==='IDENTITES_APPLICATIONS'?identites:null})});
   f.ctx.SpreadsheetApp={flush:()=>{}};
   f.ctx.mailAddressValid_=s=>s.includes('@');
   vm.runInContext(read('DroitsApplications.gs'),f.ctx);
   const grant=(modules={},youth=[])=>f.save('MEM-OP',{modules},{enabled:!!youth.length,rights:youth},admin.token);
-  return {...f,adminInfo:admin,sh,grant,rows,flags:()=>JSON.parse(rows[1][2]),breakNext:()=>{broken=true;}};
+  return {...f,adminInfo:admin,sh,grant,rows,pairs,flags:()=>JSON.parse(rows[1][2]),breakNext:()=>{broken=true;}};
 }
 test('registre privé · application nominative au prochain enregistrement uniquement',()=>{
   const f=fixtureDroits();
@@ -423,4 +425,19 @@ test('Mouvements · accès distinct de la caisse et de Jour J sur le service com
   assert.equal(f.ctx.getBureauSessionInfo(token).launchTargets.mouvements,undefined);
   assert.throws(()=>f.ctx.getBureauLaunchTarget('mouvements',token),/non autorisé/);
   assert.equal(f.flags().mouvements,false);assert.equal(f.flags().caisse_jourj,true);
+});
+
+test('Deux adresses · aucun droit avant le choix, une seule identité après enregistrement et retrait',()=>{
+  const f=fixtureDroits(),key='MEM-OP',mail=f.members[1].Email,autre='google@example.test';
+  f.pairs.push([f.ctx.accessHash_('droits-v1:'+key),mail,autre,'']);
+  const save=choice=>f.ctx.saveBureauAccessProfile({key,version:f.profile(key).version,compteApplications:choice,
+    bureau:{enabled:true,administrator:false,modules:{premier_en_ville:'open'}},youth:{enabled:false,rights:[]}},f.adminInfo.token);
+  assert.throws(()=>save(''),/Choisissez/);assert.throws(()=>save('inconnu@example.test'),/incorrect/);
+  assert.equal(f.rows.length,1);save('autre');
+  assert.equal(f.rows[1][1],autre);assert.equal(f.rows[2][1],mail);
+  assert.ok(f.flags().premier_en_ville);assert.ok(Object.values(JSON.parse(f.rows[2][2])).every(x=>x===false));
+  assert.equal(f.profile(key).email,mail);assert.equal(f.profile(key).comptesGoogle.choix,'autre');
+  f.breakNext();assert.throws(()=>save('fiche'),/enregistrés/);assert.equal(f.rows[1][1],autre);
+  save('fiche');assert.equal(f.rows[1][1],mail);assert.equal(f.rows[2][1],autre);assert.equal(f.rows.length,3);
+  f.ctx.deleteBureauAccessForMember_(key);assert.equal(f.flags().premier_en_ville,false);assert.equal(f.sent.length,0);
 });

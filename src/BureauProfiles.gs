@@ -181,7 +181,7 @@ function bureauProfileVersion_(member) {
 }
 function bureauProfileView_(member,members) {
   const key=memberKey_(member),grant=bureauProfileGrant_(key),youth=youthGrant_(key);
-  return Object.assign(memberProfile_(member),{key:key,active:isActive_(member.Actif),hasBureauCode:!!bureauPersonalCodeRecord_(key),
+  return Object.assign(memberProfile_(member),{key:key,comptesGoogle:typeof droitsIdentite_==='function'?droitsIdentite_(key,member):null,active:isActive_(member.Actif),hasBureauCode:!!bureauPersonalCodeRecord_(key),
     hasMemberAccess:bureauMemberCredentialAvailable_(member),memberAccessForBureau:bureauMemberAccessForBureau_(member),memberAccessType:memberCredentialKind_(member),
     hasBureauPassword:bureauPasswordUsable_(member,members),invitation:bureauInvitationView_(member,members),
     bureau:{enabled:grant.enabled,administrator:grant.administrator,modules:grant.modules},
@@ -250,11 +250,17 @@ function saveBureauAccessProfile(payload,token) {
     if(!bureau.enabled||!bureau.administrator)assertBureauAdministratorRetained_(key,'demote');
     const record={v:1,enabled:bureau.enabled,administrator:bureau.enabled&&bureau.administrator,
       modules:bureau.enabled?modules:{},revision:Utilities.getUuid()};
+    if(typeof droitsIdentite_==='function'){
+      const pair=droitsIdentite_(key,member);
+      const choix=payload.compteApplications||(pair&&pair.choix)||'';
+      if(choix&&(!pair||!['fiche','autre'].includes(choix)))throw Error('Choix du compte Google incorrect.');
+      if(pair)record.compteApplications=choix;
+    }
     const saveProfile=function(){
       PropertiesService.getScriptProperties().setProperty(bureauProfileProperty_(key),JSON.stringify(record));
       saveYouthGrant_(key,youth.enabled,youth.enabled?youth.rights:[]);
     };
-    if(typeof droitsEnregistrer_==='function')droitsEnregistrer_(key,member,'profil',actor,saveProfile);
+    if(typeof droitsEnregistrer_==='function')droitsEnregistrer_(key,member,'profil',actor,saveProfile,record.compteApplications);
     else saveProfile();
     if(previousGrants!==bureauGrantFingerprint_(key))bureauCancelInvitationForMember_(key);
     let prepared=null;
