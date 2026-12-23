@@ -111,6 +111,11 @@ function node(parent,tag,txt,cls){const e=document.createElement(tag);if(cls)e.c
 function button(parent,label,fn,cls){const b=node(parent,'button',label,cls);b.type='button';b.onclick=fn;return b}
 function link(parent,label,url){try{const u=new URL(url);if(u.protocol!=='https:'||u.username||u.password)return;const a=node(parent,'a',label,'frLink');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer'}catch(_){}}
 async function call(data){const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),55000);try{const r=await fetch(web,{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(data),signal:ctl.signal});if(!r.ok)throw Error();return await r.json()}finally{clearTimeout(timer)}}
+// Conserver le zéro initial lors du transfert vers le registre de la fête.
+function telephoneReservation(value){
+ const tel=value.trim();
+ return /^0[1-9]\d{8}$/.test(tel)?tel.match(/\d{2}/g).join(' '):tel;
+}
 function token(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')}
 const pending=new Map();let sequence=0;
 function close(){dialog.close();dialog.hidden=true}
@@ -143,6 +148,12 @@ function paint(c,root){
   if(type==='LIST'){if(!Array.isArray(choices))throw Error();field.add(new Option('Sélectionner',''));choices.forEach(choice=>{field.add(new Option(choice==='Offert'?'Offert · à valider par le Bureau':({Societaire:'Sociétaire',Vsiteur:'Visiteur','Inviter Cayenne':'Invité Cayenne','MERE/Dame Hotesse':'Mère / Dame hôtesse'}[choice]||choice),choice))})}
   else {if(type==='TEXT')field.type=i===5?'email':i===6?'tel':'text';field.maxLength=type==='PARAGRAPH_TEXT'||/notes|observations/i.test(label)?1000:i===5?254:100;if(i>=3&&i<=6)field.autocomplete=['family-name','given-name','email','tel'][i-3]}
   if(i>=8&&i<8+names.length){const j=i-8;node(lab,'small',euros(cents[j]/100)+' par personne');if(Number.isInteger(c.places?.[j]))for(const o of field.options||[])if(Number(o.value)>c.places[j])o.disabled=true}
+  if(field.type==='tel'){
+   field.name='tel';
+   field.inputMode='tel';
+   field.placeholder='Avec le 0 initial ou l’indicatif';
+   field.addEventListener('blur',()=>{field.value=telephoneReservation(field.value)});
+  }
   controls[i]=field;items.push({field,index:i,page:pages.length-1});
  });
  const trap=node(form,'input',null,'frTrap');trap.name='website';trap.tabIndex=-1;trap.autocomplete='off';trap.setAttribute('aria-hidden','true');
@@ -155,7 +166,7 @@ function paint(c,root){
  form.onsubmit=async ev=>{
   ev.preventDefault();if(sending)return;
   if(!frozen){
-   for(const {field,index,page} of items){if(page>active)continue;const val=field.value.trim();field.setCustomValidity(field.required&&!val?'Merci de remplir ce champ.':'');if(!field.checkValidity()){if(active!==page)go(page);field.reportValidity();return}values[index]=val}
+   for(const {field,index,page} of items){if(page>active)continue;const val=field.type==='tel'?telephoneReservation(field.value):field.value.trim();field.setCustomValidity(field.required&&!val?'Merci de remplir ce champ.':'');if(!field.checkValidity()){if(active!==page)go(page);field.reportValidity();return}values[index]=val}
    if(active<pages.length-1){go(active+1);return}
    body={action:'reservation',event:c.event,year:c.year,rev:c.rev,website:trap.value,request,answers:values.slice()};
   }
