@@ -590,21 +590,97 @@ test('Administration des accès · la fusion se choisit séparément de la gesti
   assert.match(a.doc.getElementById('bureauMergeHelp').textContent,/administrateur personnel/);
 });
 
-test('Compte nominatif · ouverture des réservations par passage sur la seule adresse approuvée',t=>{
- const base='https://script.google.com/macros/s/CHAMBRES/exec?view=admin';
- const ticket='#bureau='+'a'.repeat(64);
- for(const url of [base+ticket,base+'#bureau=refuse','https://example.test/'+ticket]){
-   const login={token:'TEST-MEMBRE',personal:true,passageReservations:true,administrator:false,key:'MEM-ONE',modules:{reservations:'open'},launchTargets:{reservations:base}};
-   const a=fixture({login,getBureauLaunchTarget:()=>({url})});t.after(()=>a.dom.window.close());
-   a.login();
-   const link=a.doc.querySelector('[data-bureau-launch="reservations"]');
-   let destination='',closed=false;
-   a.dom.window.open=()=>({opener:null,location:{replace:x=>{destination=x;}},close:()=>{closed=true;}});
-   link.click();a.flush();
-   assert.equal(destination,url===base+ticket?url:'');assert.equal(closed,url!==base+ticket);
-   assert.equal(link.href,base);
-   assert.deepEqual(Array.from(a.calls.find(e=>e.method==='getBureauLaunchTarget').args),['reservations','TEST-MEMBRE']);
- }
+const roomsBase='https://script.google.com/macros/s/CHAMBRES/exec?view=admin';
+const roomsTarget=roomsBase+'#bureau='+'a'.repeat(64);
+function roomFixture(t,getBureauLaunchTarget=()=>({url:roomsTarget}),administrator=false){
+  const login={token:'TEST-MEMBRE',personal:true,passageReservations:true,administrator,key:'MEM-ONE',
+    modules:administrator?{}:{reservations:'open'},launchTargets:{reservations:roomsBase}};
+  const a=fixture({login,getBureauLaunchTarget});
+  t.after(()=>a.dom.window.close());
+  a.login();
+  a.card=a.doc.querySelector('[data-bureau-launch="reservations"]');
+  a.panel=()=>a.doc.querySelector('dialog.room-launch[open]');
+  return a;
+}
+for(const administrator of [true,false])test('Chambres · lien natif après vérification, sans fenêtre vide · '+(administrator?'administrateur':'habilité'),t=>{
+  const a=roomFixture(t,undefined,administrator);
+  const event=new a.dom.window.MouseEvent('click',{bubbles:true,cancelable:true});
+  a.card.querySelector('strong').dispatchEvent(event);
+  assert.equal(event.defaultPrevented,true);
+  a.card.click();
+  assert.ok(a.panel().querySelector('a').hidden);
+  assert.equal(a.panel().querySelector('a').hasAttribute('href'),false);
+  a.flush();
+  assert.equal(a.popups.length,0);
+  assert.deepEqual(a.calls.filter(e=>e.method==='getBureauLaunchTarget').map(e=>Array.from(e.args)),[['reservations','TEST-MEMBRE']]);
+  const open=a.panel().querySelector('a');
+  assert.equal(open.hidden,false);
+  assert.equal(open.href,roomsBase);
+  assert.equal(open.target,'_blank');
+  assert.equal(open.rel,'noopener noreferrer');
+  assert.equal(a.card.href,roomsBase);
+  assert.equal(a.dom.window.localStorage.length+a.dom.window.sessionStorage.length,0);
+  // Observer le lien que le navigateur suivrait, sans sortir du test.
+  let destination='';
+  a.doc.addEventListener('click',e=>{if(!e.defaultPrevented)destination=e.target.href;e.preventDefault();},{once:true});
+  open.click();
+  assert.equal(destination,roomsTarget);
+  assert.equal(a.popups.length,0);
+  a.dom.window.dispatchEvent(new a.dom.window.Event('pagehide'));
+  assert.equal(a.panel(),null);
+  assert.equal(open.hasAttribute('href'),false);
+});
+test('Chambres · pas de redirection vers le PIN ou une destination inattendue, nouvel essai possible',t=>{
+  for(const url of [null,roomsBase,roomsBase+'#bureau=refuse',roomsTarget+'x',roomsTarget.replace('CHAMBRES','AUTRE'),'https://example.test/']){
+    let first=true;
+    const a=roomFixture(t,()=>{if(first){first=false;return {url};}return {url:roomsTarget};});
+    a.card.click();a.flush();
+    assert.equal(a.panel().querySelector('a').hasAttribute('href'),false);
+    assert.equal(a.panel().querySelector('button').hidden,false);
+    a.panel().querySelector('button').click();a.flush();
+    assert.equal(a.panel().querySelector('a').hidden,false);
+    assert.equal(a.popups.length,0);
+  }
+});
+test('Chambres · annulation, déconnexion ou masquage de la carte pendant la vérification',t=>{
+  for(const action of ['cancel','logout','hide']){
+    const a=roomFixture(t);
+    a.card.click();
+    if(action==='cancel')a.panel().querySelector('.secondary').click();
+    if(action==='logout')a.doc.getElementById('lockSession').click();
+    if(action==='hide')a.card.hidden=true;
+    a.flush();
+    assert.equal(a.panel(),null);
+    assert.equal(a.popups.length,0);
+  }
+});
+test('Chambres · expiration en arrière-plan et changement d’adresse au second toucher',t=>{
+  for(const action of ['expired','changed']){
+    const a=roomFixture(t);
+    a.card.click();a.flush();
+    const open=a.panel().querySelector('a');
+    if(action==='expired')a.dom.window.Date.now=()=>Date.now()+71000;
+    else a.card.href='https://example.test/';
+    const event=new a.dom.window.MouseEvent('click',{bubbles:true,cancelable:true});
+    open.dispatchEvent(event);
+    assert.equal(event.defaultPrevented,true);
+    assert.equal(open.hasAttribute('href'),false);
+    if(action==='expired')assert.match(a.panel().textContent,/expiré/);
+  }
+});
+test('Chambres · la réponse tardive de la première tentative ne remplace jamais la seconde',t=>{
+  const a=roomFixture(t);
+  let timeout;
+  const schedule=a.dom.window.setTimeout;
+  a.dom.window.setTimeout=(fn,ms)=>{if(ms===25000)timeout=fn;else return schedule(fn,ms);};
+  a.card.click();timeout();
+  assert.match(a.panel().textContent,/trop de temps/);
+  a.panel().querySelector('button').click();
+  a.flushMethod('getBureauLaunchTarget');
+  assert.ok(a.panel().querySelector('a').hidden);
+  a.flush();
+  assert.equal(a.panel().querySelector('a').hidden,false);
+  assert.equal(a.popups.length,0);
 });
 
 test('Droits · choix explicite entre deux comptes connus sans changement de contact',t=>{

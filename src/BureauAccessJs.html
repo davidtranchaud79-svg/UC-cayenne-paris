@@ -363,6 +363,7 @@ document.getElementById('bureauAccessPolicyForm').addEventListener('submit',even
 // Le serveur fournit les destinations autorisées avec la session.
 // Un lien natif garde le geste utilisateur sur Safari.
 function clearBureauLinks(){
+  closeRoomLaunch?.();
   document.querySelectorAll('a[data-bureau-launch]').forEach(link=>{
     if(!link.hasAttribute('data-destination')&&link.hasAttribute('href')&&!link.dataset.defaultHref)link.dataset.defaultHref=link.getAttribute('href');
     link.removeAttribute('href');
@@ -385,6 +386,7 @@ function approvedBureauLink(link){
   }catch(_){return '';}
 }
 function prepareBureauLinks(){
+  closeRoomLaunch?.();
   document.querySelectorAll('a[data-bureau-launch]').forEach(link=>{
     const url=approvedBureauLink(link);
     if(url){
@@ -400,6 +402,100 @@ function prepareBureauLinks(){
     link.rel='noopener noreferrer';
   });
 }
+// Sur iPhone, la fenêtre d’attente peut rester vide. Le deuxième toucher
+// suit un vrai lien, une fois la réponse du Bureau vérifiée.
+let closeRoomLaunch=null;
+window.addEventListener('pagehide',()=>closeRoomLaunch?.());
+function prepareRoomLaunch(link,url){
+  if(closeRoomLaunch)return;
+  const {token,session}=state;
+  const panel=document.createElement('dialog');
+  panel.className='room-launch';
+  panel.setAttribute('aria-labelledby','roomLaunchTitle');
+  panel.innerHTML=`
+    <h2 id="roomLaunchTitle">Réservations de chambres</h2>
+    <p role="status" aria-live="polite">Vérification de vos droits en cours…</p>
+    <a class="btn" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Ouvrir les réservations</a>
+    <button class="btn" type="button" hidden>Réessayer</button>
+    <button class="btn secondary" type="button">Fermer</button>`;
+  const status=panel.querySelector('p'),open=panel.querySelector('a');
+  const [retry,cancel]=panel.querySelectorAll('button');
+  let destination='',timer,expires=0;
+  function close(){
+    if(closeRoomLaunch!==close)return;
+    closeRoomLaunch=null;
+    clearTimeout(timer);
+    destination='';
+    open.removeAttribute('href');
+    panel.close?.();
+    panel.remove();
+  }
+  function current(){
+    return closeRoomLaunch===close && session===state.session && token===state.token &&
+      state.bureauAuth?.personal===true && state.bureauAuth.passageReservations===true &&
+      link.isConnected && !link.closest('[hidden]') && link.href===url && approvedBureauLink(link)===url;
+  }
+  function error(message){
+    if(closeRoomLaunch!==close)return;
+    clearTimeout(timer);
+    destination='';
+    open.removeAttribute('href');
+    open.hidden=true;
+    status.textContent=message;
+    retry.hidden=false;
+  }
+  const expired=()=>error('Ce lien a expiré. Réessayez pour obtenir un nouveau lien.');
+  closeRoomLaunch=close;
+  cancel.onclick=close;
+  panel.addEventListener('cancel',close);
+  retry.onclick=()=>{
+    const valid=current();
+    close();
+    if(valid)prepareRoomLaunch(link,url);
+    else Ui.notice('adminNotice','Reconnectez-vous au Bureau pour actualiser vos droits.');
+  };
+  open.onclick=event=>{
+    if(!current()||!destination||Date.now()>=expires){
+      event.preventDefault();
+      if(current())expired();else close();
+      return;
+    }
+    // Le passage reste en mémoire jusqu’au toucher, hors du lien copiable.
+    open.href=destination;
+    destination='';
+    clearTimeout(timer);
+    timer=setTimeout(close,0); // après la navigation native
+  };
+  document.body.appendChild(panel);
+  if(panel.showModal)panel.showModal();
+  else {panel.setAttribute('open','');cancel.focus();}
+  // Le serveur accorde 90 s. Compter depuis la demande et garder une marge.
+  expires=Date.now()+70000;
+  timer=setTimeout(()=>error('Le Bureau met trop de temps à répondre. Réessayez.'),25000);
+  const failed=()=>{
+    if(!retry.hidden)return;
+    if(!current()){close();return;}
+    error('Impossible de vérifier vos droits. Réessayez ou reconnectez-vous au Bureau.');
+  };
+  try{
+    google.script.run.withFailureHandler(failed).withSuccessHandler(result=>{
+      if(!retry.hidden)return;
+      if(!current()){close();return;}
+      const prefix=url+'#bureau=',target=result?.url;
+      if(typeof target!=='string'||!target.startsWith(prefix)||!/^[a-f0-9]{64}$/.test(target.slice(prefix.length))){
+        failed();return;
+      }
+      if(Date.now()>=expires){expired();return;}
+      clearTimeout(timer);
+      timer=setTimeout(expired,expires-Date.now());
+      destination=target;
+      status.textContent='Accès vérifié. Ouvrez la gestion des chambres dans un nouvel onglet.';
+      open.href=url;
+      open.hidden=false;
+      open.focus();
+    }).getBureauLaunchTarget('reservations',token);
+  }catch(_){failed();}
+}
 document.body.addEventListener('click',event=>{
   const link=event.target.closest('a[data-bureau-launch]');
   if(!link)return;
@@ -411,15 +507,7 @@ document.body.addEventListener('click',event=>{
   }
   if(link.dataset.bureauLaunch==='reservations' && state.bureauAuth?.personal===true && state.bureauAuth.passageReservations===true){
     event.preventDefault();
-    const token=state.token, session=state.session, target=window.open('about:blank','_blank');
-    if(!target){Ui.notice('adminNotice','Autorisez l’ouverture d’un nouvel onglet pour accéder aux réservations.');return;}
-    target.opener=null;
-    const failed=()=>{target.close();if(session===state.session)Ui.notice('adminNotice','Impossible d’ouvrir les réservations. Vérifiez vos droits ou reconnectez-vous.');};
-    google.script.run.withFailureHandler(failed).withSuccessHandler(result=>{
-      if(session!==state.session || token!==state.token || !result || typeof result.url!=='string' ||
-          !(result.url===url || (result.url.startsWith(url+'#bureau=')&&/^[a-f0-9]{64}$/.test(result.url.slice(url.length+8))))){failed();return;}
-      if(!target.closed)target.location.replace(result.url);
-    }).getBureauLaunchTarget('reservations',token);
+    prepareRoomLaunch(link,url);
   }
 });
 </script>
