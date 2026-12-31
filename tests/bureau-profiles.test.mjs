@@ -393,7 +393,7 @@ test('Bureau · passage privé pour les réservations limité au profil enregist
   const journal=[['Empreinte du passage','Application','Profil','Expiration (ms)','Version des droits']];
   const log={getSheetId:()=>1648287352,getLastRow:()=>journal.length,getRange:(line,col,n,w)=>({
     getValues:()=>journal.slice(line-1,line-1+n).map(r=>r.slice(col-1,col-1+w)),
-    setValues:rows=>{journal[line-1]=rows[0];}
+    setValues:rows=>{journal[line-1]=Array.from(rows[0]);}
   })};
   f.sh.getParent=()=>({getSheetByName:n=>n==='PASSAGES_BUREAU'?log:null});
   const launch=t=>f.ctx.getBureauLaunchTarget('reservations',t).url;
@@ -402,6 +402,15 @@ test('Bureau · passage privé pour les réservations limité au profil enregist
   f.grant({reservations:'open'});
   const token=f.ctx.loginBureau(f.issue('MEM-OP',f.adminInfo.token).code).token;
   assert.equal(f.ctx.getBureauSessionInfo(token).passageReservations,true);assert.equal(journal.length,1);
+  const flush=f.ctx.SpreadsheetApp.flush,uuid=f.ctx.Utilities.getUuid;
+  f.ctx.SpreadsheetApp.flush=()=>{throw Error('refus Google');};
+  assert.throws(()=>launch(token),/CHAMBRES_JOURNAL_INDISPONIBLE/);
+  journal.length=1;
+  f.ctx.SpreadsheetApp.flush=()=>{journal[1][1]='autre';};
+  assert.throws(()=>launch(token),/CHAMBRES_JOURNAL_INDISPONIBLE/);
+  journal.length=1;
+  f.ctx.SpreadsheetApp.flush=flush;
+  f.ctx.Utilities.getUuid=()=>uuid().toUpperCase();
   const url=launch(token);assert.ok(url.startsWith(base+'#bureau='));
   const ticket=url.split('#bureau=')[1];assert.match(ticket,/^[a-f0-9]{64}$/);
   assert.equal(journal[1][0],f.ctx.accessHash_(ticket));assert.equal(journal[1][1],'reservations');

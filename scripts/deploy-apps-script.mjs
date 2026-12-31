@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -21,6 +22,22 @@ function runClasp(args) {
     timeout: 120_000,
     maxBuffer: 1024 * 1024
   }));
+}
+
+// Le Bureau s'exécute avec le compte qui le publie. Le compte en lecture
+// seule peut publier du code mais ne peut pas écrire dans PASSAGES_BUREAU.
+// Ne jamais imprimer l'adresse Google ni la sortie brute de clasp.
+const registryOwner = 'f32b1d118290dbdb464674cf9755bff0aae5bad6285e92c8f2975c084b6fe234';
+export function requireRegistryOwner(run = runClasp, expected = registryOwner) {
+  const identity = run(['show-authorized-user']);
+  const email = typeof identity?.email === 'string' ? identity.email.trim().toLowerCase() : '';
+  if (identity?.loggedIn !== true || !email) {
+    throw new Error('Compte Google de publication non vérifié. Le Bureau en ligne est conservé.');
+  }
+  const actual = createHash('sha256').update('uc-registry-publisher-v1:' + email).digest('hex');
+  if (actual !== expected) {
+    throw new Error('Publication suspendue pour préserver les réservations. Reconnecter clasp avec le propriétaire du registre privé des applications.');
+  }
 }
 
 export function findExistingDeployment(deploymentId, run = runClasp) {
@@ -69,6 +86,8 @@ export async function deployExisting({
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
+    // Vérifier avant le transfert des fichiers et de nouveau avant la publication.
+    requireRegistryOwner();
     if (process.argv.includes('--check-only')) {
       findExistingDeployment(process.env.CLASP_DEPLOYMENT_ID);
       console.log('Déploiement retrouvé dans le projet Google avant le transfert des sources.');

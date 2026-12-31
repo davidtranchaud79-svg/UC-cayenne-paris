@@ -143,10 +143,18 @@ function passageReservations_(session,verification){
     const free=n?log.getRange(2,4,n,1).getValues().findIndex(r=>Number(r[0])<=now):-1;
     const target=2+(free<0?n:free);
     if(target>301)throw Error('Trop de demandes simultanées. Réessayez dans une minute.');
-    const ticket=(Utilities.getUuid()+Utilities.getUuid()).replace(/-/g,'');
+    const ticket=(Utilities.getUuid()+Utilities.getUuid()).replace(/-/g,'').toLowerCase();
     const version=accessHash_(JSON.stringify(row));
-    log.getRange(target,1,1,5).setValues([[accessHash_(ticket),'reservations',id,now+90000,version]]);
-    SpreadsheetApp.flush();
+    const values=[accessHash_(ticket),'reservations',id,now+90000,version];
+    try{
+      const dest=log.getRange(target,1,1,5);
+      dest.setValues([values]);
+      SpreadsheetApp.flush();
+      const saved=dest.getValues()[0];
+      if(!saved||values.some((v,i)=>saved[i]!==v))throw Error('Écriture non confirmée');
+    }catch(_){
+      throw Error('CHAMBRES_JOURNAL_INDISPONIBLE');
+    }
     return ticket;
   });
 }

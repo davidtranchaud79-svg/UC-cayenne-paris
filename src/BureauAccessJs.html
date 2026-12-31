@@ -472,9 +472,18 @@ function prepareRoomLaunch(link,url){
   // Le serveur accorde 90 s. Compter depuis la demande et garder une marge.
   expires=Date.now()+70000;
   timer=setTimeout(()=>error('Le Bureau met trop de temps à répondre. Réessayez.'),25000);
-  const failed=()=>{
+  const failed=reason=>{
     if(!retry.hidden)return;
     if(!current()){close();return;}
+    const code=String(reason?.message||reason||'');
+    if(code.includes('CHAMBRES_JOURNAL_INDISPONIBLE')){
+      error('Vos droits sont confirmés. Le Bureau ne peut pas enregistrer le passage vers les chambres. Signalez ce problème à l’administrateur.');
+      return;
+    }
+    if(code.includes('SESSION_EXPIRED')){
+      error('Votre session a expiré. Fermez cette fenêtre et reconnectez-vous au Bureau.');
+      return;
+    }
     error('Impossible de vérifier vos droits. Réessayez ou reconnectez-vous au Bureau.');
   };
   try{

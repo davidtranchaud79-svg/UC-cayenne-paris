@@ -642,6 +642,16 @@ test('Chambres · pas de redirection vers le PIN ou une destination inattendue, 
     assert.equal(a.popups.length,0);
   }
 });
+test('Chambres · distinguer un journal indisponible et une session expirée sans exposer de détails',t=>{
+  for(const [code,expected] of [['CHAMBRES_JOURNAL_INDISPONIBLE',/droits sont confirmés/],['SESSION_EXPIRED',/session a expiré/]]){
+    const a=roomFixture(t,()=>{throw Error('Exception: '+code+' DETAILS_PRIVES');});
+    a.card.click();a.flush();
+    assert.match(a.panel().textContent,expected);
+    assert.doesNotMatch(a.panel().textContent,/DETAILS_PRIVES/);
+    assert.equal(a.panel().querySelector('a').hasAttribute('href'),false);
+    assert.equal(a.popups.length,0);
+  }
+});
 test('Chambres · annulation, déconnexion ou masquage de la carte pendant la vérification',t=>{
   for(const action of ['cancel','logout','hide']){
     const a=roomFixture(t);

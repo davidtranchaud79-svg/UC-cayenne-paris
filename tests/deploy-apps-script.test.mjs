@@ -1,11 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deployExisting, findExistingDeployment, parseClaspResult } from '../scripts/deploy-apps-script.mjs';
+import { createHash } from 'node:crypto';
+import { deployExisting, findExistingDeployment, parseClaspResult, requireRegistryOwner } from '../scripts/deploy-apps-script.mjs';
 
 const deploymentId = 'AKfy-test-deployment';
 const description = 'GitHub test-commit';
 const old = { deploymentId, versionNumber: 4, description: 'Previous release' };
 const fresh = { deploymentId, versionNumber: 5, description };
+
+test('publication du Bureau avec le propriétaire du registre uniquement', () => {
+  const owner = createHash('sha256').update('uc-registry-publisher-v1:owner@example.invalid').digest('hex');
+  const calls = [];
+  requireRegistryOwner(args => {
+    calls.push(args);
+    return {loggedIn:true, email:'  Owner@Example.invalid '};
+  }, owner);
+  assert.deepEqual(calls, [['show-authorized-user']]);
+  assert.throws(() => requireRegistryOwner(() => ({loggedIn:true, email:'reader@example.invalid'}),owner),
+    error => /Publication suspendue/.test(error.message) && !error.message.includes('@'));
+});
+
+test('publication impossible sans compte Google identifié et connecté', () => {
+  for (const info of [null, {}, {loggedIn:false,email:'owner@example.invalid'}, {loggedIn:true}, {loggedIn:true,email:' '}]) {
+    assert.throws(() => requireRegistryOwner(() => info), /non vérifié/);
+  }
+});
 
 test('preflight only reads deployment metadata and rejects a different project', () => {
   const calls = [];
